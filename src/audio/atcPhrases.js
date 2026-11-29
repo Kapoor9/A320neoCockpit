@@ -6,8 +6,7 @@
 
 const D = { 0: 'zero', 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'niner' };
 const NATO = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo Lima Mike November'.split(' ').concat(['Papa', 'Sierra', 'Tango', 'Victor', 'Whiskey', 'Yankee', 'Zulu']);
-// Variable parts of a message (numbers, callsigns, runways, taxiways, places) are marked ‹like this›. The voice
-// library (src/audio/units.js) speaks fixed phrases as whole recorded pieces and slots word by word; plain() is the text.
+// Variable parts of a message (numbers, callsigns, runways, taxiways, places) are marked ‹like this›; plain() is the text.
 export const S = (x) => '\u2039' + x + '\u203a';
 export const plain = (t) => String(t).replace(/[\u2039\u203a]/g, '');
 const digw = (s) => [...String(s)].map((c) => D[c] ?? c).join(' ');
@@ -37,18 +36,33 @@ const FLOWS = {
 export const GROUND = '121.8', TOWER = '118.7', DEPARTURE = '126.35';
 
 // ------------------------------------------------------------------ voices
-const MALE = { in: ['hm_omega', 'hm_psi'], us: ['am_adam', 'am_echo', 'am_eric', 'am_liam', 'am_michael', 'am_onyx', 'am_puck', 'am_fenrir'], gb: ['bm_daniel', 'bm_fable', 'bm_george', 'bm_lewis'], fr: ['ff_siwis'], jp: ['jm_kumo'], cn: ['zm_yunjian', 'zm_yunxi'] };
-const FEMALE = { in: ['hf_alpha', 'hf_beta'], us: ['af_heart', 'af_bella', 'af_sarah', 'af_nicole', 'af_kore', 'af_aoede', 'af_river'], gb: ['bf_emma', 'bf_isabella', 'bf_alice', 'bf_lily'], fr: ['ff_siwis'], jp: ['jf_alpha'], cn: ['zf_xiaoxiao'] };
+// VCTK speakers in the radio voice (src/audio/ttsWorker.js), by accent. A voice is speaker a, or a blend w*a + (1-w)*b.
+const V = {
+  in: { m: ['p251', 'p376'], f: ['p248'] },
+  gb: { m: ['p226', 'p227', 'p232', 'p243', 'p254', 'p256', 'p258', 'p259', 'p270', 'p273', 'p274', 'p278', 'p279', 'p286', 'p287'],
+    f: ['p225', 'p228', 'p229', 'p231', 'p233', 'p236', 'p239', 'p240', 'p244', 'p250', 'p257', 'p267', 'p268', 'p269', 'p276', 'p277', 'p282'] },
+  us: { m: ['p311', 'p334', 'p345', 'p360', 'p302', 'p316', 'p363'],
+    f: ['p294', 'p297', 'p299', 'p300', 'p301', 'p305', 'p306', 'p308', 'p310', 'p318', 'p329', 'p330', 'p333', 'p339', 'p341', 'p361', 'p362', 'p303', 'p307', 'p312', 'p317', 'p343'] },
+  ot: { m: ['p237', 'p241', 'p245', 'p246', 'p247', 'p252', 'p255', 'p260', 'p263', 'p271', 'p272', 'p275', 'p281', 'p284', 'p285', 'p292', 'p298', 'p304', 'p326', 'p347', 'p364', 'p374'],
+    f: ['p234', 'p238', 'p249', 'p253', 'p261', 'p262', 'p264', 'p265', 'p266', 'p283', 'p288', 'p293', 'p295', 'p313', 'p314', 'p323', 'p335', 'p336', 'p340', 'p351'] },
+};
+const anyOf = (sex, ...g) => g.flatMap((k) => V[k][sex]);
 export function crewVoice(grp) {
-  if (grp === 'mix') grp = pick(['in', 'gb', 'us', 'us', 'gb']);
-  const pool = chance(0.18) ? FEMALE : MALE, other = [...pool.us, ...pool.gb];
-  const a = pick(pool[grp]), b = pick([...pool[grp], ...other].filter((v) => v !== a));
-  const accented = ['fr', 'jp', 'cn'].includes(grp);
-  return { voice: { a, b, w: accented ? 0.35 + R() * 0.2 : 0.5 + R() * 0.38 }, lang: grp === 'gb' ? 'en-gb' : 'en-us', speed: 1.0 + R() * 0.3 };
+  if (grp === 'mix') grp = pick(['in', 'in', 'gb', 'us', 'ot']);
+  const sex = chance(0.18) ? 'f' : 'm', speed = 0.84 + R() * 0.14;
+  if (grp === 'in') return { voice: { a: pick(V.in[sex]), b: pick(anyOf(sex, 'gb', 'ot', 'us')), w: 0.55 + R() * 0.3 }, speed };
+  if (grp === 'fr' && sex === 'f') return { voice: { a: 'p280', b: pick(V.gb.f), w: 0.7 + R() * 0.2 }, speed };
+  if (grp === 'fr' || grp === 'jp' || grp === 'cn') return { voice: { a: pick(anyOf(sex, 'gb', 'ot')), b: pick(anyOf(sex, 'us', 'in')), w: 0.5 + R() * 0.3 }, speed };
+  const pool = V[grp] ? V[grp][sex] : anyOf(sex, 'gb', 'us');
+  return chance(0.5) ? { voice: { a: pick(pool) }, speed } : { voice: { a: pick(pool), b: pick(pool), w: 0.5 + R() * 0.3 }, speed };
 }
-export function controllerVoice() {   // Indian controller, new for each session
-  const pool = chance(0.6) ? MALE : FEMALE;
-  return { voice: { a: pick(pool.in), b: pick([...pool.gb, ...pool.us]), w: 0.62 + R() * 0.25 }, lang: 'en-us', speed: 1.12 + R() * 0.16 };
+// Delhi's controllers for this session: Indian, quick, Ground and Tower clearly different people
+export function controllerVoices() {
+  const bases = [...V.in.m, ...V.in.f].sort(() => Math.random() - 0.5);
+  return bases.slice(0, 2).map((a) => {
+    const sex = V.in.f.includes(a) ? 'f' : 'm';
+    return { voice: { a, b: pick(anyOf(sex, 'gb', 'ot')), w: 0.7 + Math.random() * 0.15 }, speed: 0.8 + Math.random() * 0.08 };
+  });
 }
 
 // ------------------------------------------------------------------ phraseology

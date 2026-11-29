@@ -28,13 +28,12 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
 - `src/cockpit/` — the 3D flight deck: dimensions (`dims.js`), geometry (`build.js`), camera (`camera.js`)
 - `vendor/three/` — the Three.js 3D library (MIT licence)
 - `src/audio/` — the audio engine (ambience, engines, APU, warnings, clicks) and the VHF radio: background traffic
-  (`atcPhrases.js`), the controller you talk to (`atcBrain.js`, push-to-talk `atcPilot.js`), spoken from the recorded
-  voice library (`voiceBank.js`, `units.js`)
-- `public/sounds/voices/` — the voice library: 4 controller and 6 pilot voices, every phrase and word the radio can
-  say, recorded with the Kokoro neural voice and joined as messages play (rebuild: `tools/audio/atc/inventory.mjs`,
-  `build_voices.py`, `tighten.py`; `coverage.mjs` checks that every possible message can be spoken)
-- `vendor/tts/` — backup in-browser voice (Kokoro-82M int8, onnxruntime-web, phonemizer), used only for a callsign word
-  the library has no recording of (rebuild with `tools/audio/atc/pack_tts.py`)
+  (`atcPhrases.js`), the controller you talk to (`atcBrain.js`, push-to-talk `atcPilot.js`), the radio sound and
+  playback (`radio.js`), the voice (`ttsWorker.js`)
+- `vendor/tts/` — the in-browser radio voice: Piper en_GB-vctk-medium (109 speakers of many accents; blends of two
+  speakers give every crew a voice of its own), weights stored as float16, the speaker as an input vector (rebuild with
+  `tools/audio/atc/pack_piper.py`); onnxruntime-web and phonemizer.js. It runs on the processor alone (no graphics
+  card), several times faster than real time on one core, so it can say anything the moment it is needed
 - `vendor/stt/` — in-browser speech recognition of your radio calls: Whisper tiny.en int8 (rebuild with
   `tools/audio/atc/pack_stt.py`); the controller you talk to is `src/audio/atcBrain.js`, push-to-talk `src/audio/atcPilot.js`
 - `public/sounds/` — the sounds the site plays (loops as WAV so they join with no gap, the rest as MP3)
@@ -66,7 +65,9 @@ Aircraft and cockpit design: **Airbus** (A320neo). All geometry in this reposito
 original, modelled in code from real-aircraft references; no third-party model files,
 meshes or textures are included.
 
-Radio voices: [Kokoro-82M](https://github.com/thewh1teagle/kokoro-onnx) (Apache-2.0), run with
+Radio voices: [Piper](https://github.com/rhasspy/piper) (MIT) voice en_GB-vctk-medium, trained on the
+[CSTR VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443) (CC BY 4.0), ONNX export from
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), run with
 [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT); phonemes by eSpeak NG through
 [phonemizer.js](https://github.com/xenova/phonemizer.js). The ATC exchanges are generated at random in the browser;
 stands, taxiways, fixes and SIDs are invented. Your own radio calls are recognised by

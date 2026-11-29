@@ -13,37 +13,56 @@
 </script>
 <title>Radio self-test</title>
 <style>body{font:14px/1.5 monospace;background:#111;color:#ddd;padding:16px}.e{color:#ff6b6b}.ok{color:#8be28b}button{font:14px monospace;margin:8px 0;padding:6px 12px}</style></head>
-<body><h3>A320 radio self-test</h3><button id="play">Play the test message</button><div id="log"></div>
+<body><h3>A320 radio self-test</h3><button id="play">Play the test messages</button><div id="log"></div>
 <script type="module">
-// Checks, in this browser: the recorded voice library (controllers and pilots), building a message from it, and
-// speech recognition hearing that message back.
-import { VoiceBank, CONTROLLERS, PILOTS } from './src/audio/voiceBank.js';
-import { S, dig, rwy } from './src/audio/atcPhrases.js';
-const log = (t, cls) => { const d = document.createElement('div'); d.textContent = t; if (cls) d.className = cls; document.getElementById('log').appendChild(d); };
+// Checks, in this browser: the radio voice model (loading, speed on this machine, first phrase of a reply, several
+// different voices) and speech recognition hearing a message back.
+import { SESSION_VOICES } from './src/audio/radio.js';
+import { crewVoice } from './src/audio/atcPhrases.js';
+const log = (t, cls) => { const d = document.createElement('div'); d.textContent = t; if (cls) d.className = cls; document.getElementById('log').appendChild(d); return d; };
 const t0 = performance.now(), s = () => ((performance.now() - t0) / 1000).toFixed(1) + 's';
 log('browser: ' + navigator.userAgent);
 log('multi-core: ' + crossOriginIsolated + ', cores ' + navigator.hardwareConcurrency);
 const ctx = new (window.AudioContext || window.webkitAudioContext)();
-const bank = new VoiceBank(ctx);
-const ids = [...CONTROLLERS, ...new Set(Object.values(PILOTS).flat())];
-const ok = await Promise.all(ids.map((id) => bank.load(id).ready));
-ids.forEach((id, i) => log(`voice ${id}: ${ok[i] ? 'loaded, ' + Object.keys(bank.voices.get(id).index).length + ' pieces' : 'FAILED'}`, ok[i] ? '' : 'e'));
-const text = `${S('Indigo')} ${dig('245')}, cleared to ${S('Mumbai')}, ${S('PARVA')} ${dig('2')} ${S('Alpha')} departure, runway ${rwy('29R')}, climb four thousand feet, squawk ${dig('4521')}.`;
-const tb = performance.now(); const sp = await bank.speech('c1', text);
-const parts = sp ? sp.parts.filter((p) => p.buf) : [];
-const dur = parts.reduce((a, p) => a + p.buf.duration + p.gap, 0);
-log(`message built in ${((performance.now() - tb) / 1000).toFixed(2)} s: ${parts.length} pieces, ${dur.toFixed(1)} s of speech, missing: ${sp ? sp.missing.length : 'all'}`, sp && !sp.missing.length ? 'ok' : 'e');
-// the message as one track (16 kHz) for speech recognition and the play button
-const off = new OfflineAudioContext(1, Math.ceil((dur + 0.5) * 16000), 16000); let at = 0.1;
-for (const p of parts) { const src = off.createBufferSource(); src.buffer = p.buf; src.connect(off.destination); src.start(at); at += p.buf.duration + p.gap; }
-const track = await off.startRendering();
-document.getElementById('play').onclick = () => { ctx.resume(); const src = ctx.createBufferSource(); src.buffer = track; src.connect(ctx.destination); src.start(); };
+const tts = new Worker('./src/audio/ttsWorker.js', { type: 'module' }); let fails = 0;
+const prog = log('voice: loading…'), jobs = new Map();
+tts.onerror = (e) => { log('voice worker error: ' + e.message, 'e'); fails++; };
+const ready = new Promise((res) => { tts.onmessage = (e) => { const m = e.data;
+  if (m.type === 'step') log('voice: ' + m.msg + ' ' + s());
+  else if (m.type === 'progress') prog.textContent = 'voice: downloading ' + m.pct + '%';
+  else if (m.type === 'ready') { log(`voice ready ${s()}: ${m.rtf.toFixed(1)}x faster than real time on ${m.threads} thread(s)`, m.rtf > 1.3 ? 'ok' : 'e'); res(); }
+  else if (m.type === 'error' && m.id == null) { log('voice FAILED: ' + m.msg, 'e'); fails++; res(); }
+  else jobs.get(m.id)?.(m); }; });
+tts.postMessage({ type: 'init', base: new URL('vendor/tts/', location.href).href, threads: crossOriginIsolated && navigator.hardwareConcurrency >= 4 ? 2 : 1 });
+await ready;
+let seq = 0;
+const say = (text, v, stream) => new Promise((res) => { const id = ++seq, t = performance.now(), got = []; let first = 0;
+  jobs.set(id, (m) => { if (m.type === 'chunk') { if (!first) first = performance.now() - t; got.push(m.pcm); if (m.last) res({ got, first, total: performance.now() - t }); } else { log('speech FAILED: ' + m.msg, 'e'); fails++; res({ got, first, total: 0 }); } });
+  tts.postMessage({ type: 'say', id, text, voice: v.voice, speed: v.speed, priority: 2, stream }); });
+const clips = [];
+const msgs = [[SESSION_VOICES.ground, 'Indigo two four five, cleared to Mumbai, PARVA two Alpha departure, runway two niner right, climb four thousand feet, squawk four five two one.'],
+  [SESSION_VOICES.tower, 'Indigo two four five, wind two seven zero degrees eight knots, runway two niner right, cleared for take off.'],
+  [crewVoice('in'), 'Cleared to Mumbai, PARVA two Alpha, runway two niner right, four thousand feet, squawk four five two one, Indigo two four five.'],
+  [crewVoice('gb'), 'Delhi Ground, Speedbird one niner, stand three two, request push and start.'],
+  [crewVoice('us'), 'Ground, United eight two, request taxi.']];
+for (const [v, text] of msgs) {
+  const r = await say(text, v, true), sec = r.got.reduce((a, p) => a + p.length, 0) / 22050;
+  log(`${v.voice.a}${v.voice.b ? '+' + v.voice.b : ''}: first words ready in ${(r.first / 1000).toFixed(2)} s, ${sec.toFixed(1)} s of speech made in ${(r.total / 1000).toFixed(2)} s, ${r.got.length} phrase(s)`, r.first < 1500 ? 'ok' : 'e');
+  clips.push(r.got);
+}
+// the messages as one track for the play button and (the first, at 16 kHz) for speech recognition
+const track = (list, rate) => { const n = list.reduce((a, c) => a + c.reduce((b, p) => b + p.length + 2600, 0) + 9000, 0), b = new AudioBuffer({ length: n, sampleRate: 22050, numberOfChannels: 1 }), d = b.getChannelData(0); let o = 4000;
+  for (const c of list) { for (const p of c) { d.set(p, o); o += p.length + 2600; } o += 9000; } return b; };
+const all = track(clips);
+document.getElementById('play').onclick = () => { ctx.resume(); const src = ctx.createBufferSource(); src.buffer = all; src.connect(ctx.destination); src.start(); };
+const one = track([clips[0]]), off = new OfflineAudioContext(1, Math.ceil(one.duration * 16000), 16000), so = off.createBufferSource(); so.buffer = one; so.connect(off.destination); so.start();
+const pcm16 = (await off.startRendering()).getChannelData(0).slice();
 const stt = new Worker('./src/audio/sttWorker.js', { type: 'module' });
 stt.onerror = (e) => log('speech recognition worker error: ' + e.message, 'e');
 stt.onmessage = (e) => { const m = e.data; if (m.type === 'progress') return;
-  if (m.type === 'ready') { log('speech recognition ready ' + s()); window.T2 = performance.now(); const pcm = track.getChannelData(0).slice(); stt.postMessage({ type: 'stt', id: 1, pcm }, [pcm.buffer]); }
-  else if (m.type === 'text') { log('speech recognition OK in ' + ((performance.now() - T2) / 1000).toFixed(1) + ' s, heard: "' + m.text + '"', 'ok'); log(ok.every(Boolean) && sp && !sp.missing.length ? 'ALL OK' : 'SOME CHECKS FAILED', ok.every(Boolean) ? 'ok' : 'e'); }
-  else log('speech recognition FAILED: ' + m.msg, 'e'); };
+  if (m.type === 'ready') { log('speech recognition ready ' + s()); window.T2 = performance.now(); stt.postMessage({ type: 'stt', id: 1, pcm: pcm16 }, [pcm16.buffer]); }
+  else if (m.type === 'text') { log('speech recognition OK in ' + ((performance.now() - T2) / 1000).toFixed(1) + ' s, heard: "' + m.text + '"', 'ok'); log(fails ? 'SOME CHECKS FAILED' : 'ALL OK', fails ? 'e' : 'ok'); }
+  else { log('speech recognition FAILED: ' + m.msg, 'e'); } };
 stt.postMessage({ type: 'init', ort: new URL('vendor/tts/ort.wasm.min.mjs', location.href).href, base: new URL('vendor/stt/', location.href).href });
 log('loading speech recognition…');
 </script></body></html>

@@ -1,65 +1,85 @@
 // VHF radio: Delhi Ground (121.800) and Delhi Tower (118.700).
-// Background traffic: every exchange is made up on the spot (atcPhrases.js) and every reply to you comes from the
-// controller logic (atcBrain.js). Both are spoken from the recorded voice library (voiceBank.js): pieces joined as
-// they play, so speech starts at once and never stalls. Each transmission gets its own radio sound: carrier hiss and
-// squelch, band-limited overdriven voice, signal strength, fading on weak signals, squelch tail.
-// A station runs on its own timeline while somebody listens; while you and the controller talk, it waits.
-import { AtcGen } from './atcPhrases.js';
-import { VoiceBank, CONTROLLERS, PILOTS } from './voiceBank.js';
+// Background traffic is made up on the spot (atcPhrases.js) and replies to you come from the controller logic
+// (atcBrain.js). Everything is spoken by one in-browser voice model (ttsWorker.js: Piper, a light model that runs
+// several times faster than real time on a single ordinary CPU core, no graphics card), so anything can be said,
+// including sentences nobody wrote in advance. Every crew has a voice of its own; each station keeps its controller
+// for the session. A reply to you is streamed: the first phrase plays while the rest is being made, and it always
+// goes ahead of the background traffic.
+// Each transmission gets its own radio sound: carrier hiss and squelch, band-limited overdriven voice, signal
+// strength, fading on weak signals, squelch tail.
+import { AtcGen, crewVoice, controllerVoices, plain } from './atcPhrases.js';
 
 export const STATIONS = { '121.8': 'ground', '118.7': 'tower' };   // frequency (MHz, as the RMP shows it) -> position
-const rnd = (a, b) => a + Math.random() * (b - a), pickOf = (a) => a[Math.floor(Math.random() * a.length)];
+const rnd = (a, b) => a + Math.random() * (b - a);
 const TTS = new URL('../../vendor/tts/', import.meta.url).href;
+const [cg, ct] = controllerVoices();
+export const SESSION_VOICES = { ground: cg, tower: ct };   // this session's two controllers
 
-// this session's controllers: two different voices for Ground and Tower
-const ground = pickOf(CONTROLLERS);
-export const SESSION_VOICES = { ground, tower: pickOf(CONTROLLERS.filter((c) => c !== ground)) };
-
-// The voice library is fetched in the background as soon as the page opens (the controllers first), so it is there
-// when the batteries go on. ~2 MB a voice.
-let bank = null, readyState = 'off';
-export const voiceState = () => readyState;
-export const replyVoiceReady = () => readyState === 'ready';
-export function preloadVoice(ctx) {
-  if (bank) { if (ctx && !bank.ctx) bank.ctx = ctx; return bank; }
-  bank = new VoiceBank(ctx || null); readyState = 'loading';   // fetching needs no audio yet; decoding waits for it
-  Promise.all([bank.load(SESSION_VOICES.ground).ready, bank.load(SESSION_VOICES.tower).ready]).then((ok) => {
-    readyState = ok.every(Boolean) ? 'ready' : 'failed';
+// ------------------------------------------------------------------ the voice model, in a worker thread
+// loads at page open (main.js), from the browser's own copy after the first visit
+const V = { w: null, state: 'off', pct: 0, step: '', rtf: 0, threads: 1, jobs: new Map(), seq: 0 };
+export const voiceState = () => V.state;
+export const voiceInfo = () => ({ state: V.state, pct: V.pct, step: V.step, rtf: V.rtf, threads: V.threads });
+let oneCore = false;
+try { oneCore = localStorage.getItem('a320.radio.oneCore') === '1'; } catch { /* storage unavailable */ }
+export function preloadVoice() {
+  if (!V.w) startVoice(!oneCore && self.crossOriginIsolated && (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1);
+  return V;
+}
+function startVoice(threads) {
+  let w;
+  try { w = new Worker(new URL('./ttsWorker.js', import.meta.url), { type: 'module' }); } catch (e) { V.state = 'failed'; console.warn('radio voice', e); window.dispatchEvent(new Event('radio-voice-ready')); return; }
+  V.w = w; V.state = 'loading'; V.threads = threads;
+  const failed = (msg) => {
+    console.warn('radio voice', msg); V.state = 'failed'; V.step = String(msg);
+    for (const j of V.jobs.values()) j.end('no voice'); V.jobs.clear();
     window.dispatchEvent(new Event('radio-voice-ready'));
-    for (const id of Object.values(PILOTS).flat()) bank.load(id);   // then the pilots
-  });
-  return bank;
+  };
+  w.onerror = (e) => failed(e.message || 'worker error');
+  w.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'step') { V.step = m.msg; return; }
+    if (m.type === 'progress') { V.pct = m.pct; return; }
+    if (m.type === 'ready') { V.state = 'ready'; V.rtf = m.rtf; V.threads = m.threads; window.dispatchEvent(new Event('radio-voice-ready')); return; }
+    if (m.type === 'error' && m.id == null) {
+      if (m.msg === 'warmup-stalled' && threads > 1) {   // this browser stalls on several cores (Safari): one core, remembered
+        oneCore = true; try { localStorage.setItem('a320.radio.oneCore', '1'); } catch { /* storage unavailable */ }
+        const keep = [...V.jobs.entries()]; w.terminate(); V.w = null; startVoice(1);
+        for (const [id, j] of keep) V.w?.postMessage({ ...j.msg, id });   // queued speech is asked again
+        return;
+      }
+      failed(m.msg); return;
+    }
+    const j = V.jobs.get(m.id); if (!j) return;
+    if (m.type === 'chunk') { if (m.last) V.jobs.delete(m.id); j.chunk({ pcm: m.pcm, rate: m.rate, last: m.last, text: m.text }); if (m.last) j.end(null); return; }
+    if (m.type === 'error') { V.jobs.delete(m.id); j.end(m.msg); }
+  };
+  w.postMessage({ type: 'init', base: TTS, threads });
+  setTimeout(() => { if (V.state === 'loading') window.dispatchEvent(new Event('radio-voice-ready')); }, 45000);   // slow first download: speech recognition does not wait for ever
 }
-
-// Backup voice for a word the library has no recording of (only ever a callsign word you made up): the neural
-// model, fetched only if that happens. Never waited on: until it has the word, the controller just leaves it out.
-const neural = { w: null, ready: false, jobs: new Map(), seq: 0 };
-function neuralSay(text, meta) {
-  if (!neural.w) {
-    try {
-      neural.w = new Worker(new URL('./ttsWorker.js', import.meta.url), { type: 'module' });
-      neural.w.onmessage = (e) => {
-        const m = e.data;
-        if (m.type === 'ready') { neural.ready = true; return; }
-        if (m.type === 'error' && m.msg === 'warmup-stalled') { neural.w.terminate(); neural.w = null; neural.ready = false; neural.one = true; return; }
-        const j = neural.jobs.get(m.id); if (!j) return; neural.jobs.delete(m.id); j(m.type === 'audio' ? m.pcm : null);
-      };
-      neural.w.postMessage({ type: 'init', base: TTS, threads: neural.one ? 1 : 2 });
-    } catch { return Promise.resolve(null); }
-  }
-  const id = ++neural.seq;
-  return new Promise((r) => { neural.jobs.set(id, r); neural.w.postMessage({ type: 'say', id, text, priority: 2, voice: { a: meta.mix[0], b: meta.mix[1], w: meta.mix[2] }, lang: meta.lang, speed: meta.speed }); });
+// speech for one transmission: chunk(c) for every phrase as it is made, end(err) once at the end
+function speak(text, v, priority, stream, chunk, end) {
+  if (!V.w || V.state === 'failed') { end('no voice'); return 0; }
+  const id = ++V.seq, msg = { type: 'say', text: plain(text), voice: v.voice, speed: v.speed, priority, stream };
+  V.jobs.set(id, { chunk, end, msg }); V.w.postMessage({ ...msg, id }); return id;
 }
+// the whole of it (background traffic): phrases, or null if it was dropped or failed
+function utter(text, v, priority = 0) {
+  return new Promise((res) => { const got = []; speak(text, v, priority, false, (c) => got.push(c), (err) => res(err ? null : got)); });
+}
+const cancelBackground = () => V.w?.postMessage({ type: 'cancel', below: 1 });
+const within = (p, ms) => Promise.race([p, wait(Math.max(0, ms)).then(() => null)]);
+const gapAfter = (t) => (/[.!?]$/.test(t || '') ? rnd(0.22, 0.36) : /[,;:]$/.test(t || '') ? rnd(0.09, 0.18) : rnd(0.04, 0.08));
 
 export class RadioChatter {
   constructor(ctx, out) {
     this.ctx = ctx; this.flow = Math.random() < 0.5 ? 'west' : 'east'; this.gen = new AtcGen(this.flow);   // runway direction for this session
-    this.bank = preloadVoice(ctx);
+    preloadVoice();
     this.bus = ctx.createGain(); this.bus.gain.value = 1.5;
     // cockpit loudspeaker: small cone, a little boxy
     const spk = ctx.createBiquadFilter(); spk.type = 'peaking'; spk.frequency.value = 950; spk.Q.value = 0.9; spk.gain.value = 2.5;
     this.bus.connect(spk).connect(out);
-    this.stations = {}; this.started = false; this.extra = new Map();
+    this.stations = {}; this.started = false;
     const n = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = n.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.noise = n;
@@ -77,82 +97,84 @@ export class RadioChatter {
     if (this.started) return; this.started = true;
     for (const pos of ['ground', 'tower']) {
       const out = this.ctx.createGain(); out.gain.value = 0; out.connect(this.bus);
-      const st = this.stations[pos] = { pos, out, g: 0, atc: SESSION_VOICES[pos], hold: 0, busy: false };
+      const st = this.stations[pos] = { pos, out, g: 0, atc: SESSION_VOICES[pos], hold: 0, next: null };
       this.run(st).catch((e) => console.warn('radio', e));
     }
   }
-  start0() { this.start(); }
-  // the frequency is busy with your own exchange: background traffic waits until the hold has passed (capped)
   async clear(st) { while (Date.now() < st.hold) await wait(150); }
+  // you keyed the mic: background traffic waits, a transmission still going is cut off, its queued speech dropped
   holdFor(pos, ms) {
     this.start(); const st = this.stations[pos]; if (!st) return;
     st.hold = Date.now() + Math.min(ms, 30000);
-    // you keyed the mic: a background transmission still going is cut off, so the controller can answer you at once
-    if (ms > 2000 && st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; }
+    if (ms > 2000) { if (st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; } st.next = null; cancelBackground(); }
   }
+  radioFor() { return { atc: { strength: rnd(0.8, 1), rate: rnd(0.985, 1.015) }, plt: { strength: Math.random() < 0.3 ? rnd(0.3, 0.65) : rnd(0.68, 1), rate: rnd(0.97, 1.035) } }; }
+  toBuf(c) { const b = this.ctx.createBuffer(1, Math.max(1, c.pcm.length), c.rate); b.copyToChannel(c.pcm, 0); return b; }
 
-  crewFor(grp) { return pickOf(PILOTS[grp] || Object.values(PILOTS).flat()); }
-  radioFor() { return { atc: { strength: rnd(0.8, 1), rate: rnd(1.0, 1.04) }, plt: { strength: Math.random() < 0.3 ? rnd(0.3, 0.65) : rnd(0.68, 1), rate: rnd(0.95, 1.06) } }; }
-
-  // background traffic on one station
+  // ------------------------------------------------------------------ background traffic
+  // one exchange, every line voiced in full before it plays (so there are no gaps inside it); a new voice per crew
+  prepareExchange(st) {
+    const ex = st.pos === 'ground' ? this.gen.ground() : this.gen.tower(), crew = crewVoice(ex.cs.grp);
+    const lines = ex.lines.map(([who, text]) => ({ who, text, p: utter(text, who === 'atc' ? st.atc : crew, 0) }));
+    return { lines, ready: Promise.all(lines.map((l) => l.p)) };
+  }
   async run(st) {
     for (;;) {
       try {
-        if (st.g <= 0 || !this.bank.isReady(st.atc)) { await wait(500); continue; }   // nobody listening, or voice not here yet
+        if (st.g <= 0 || V.state !== 'ready') { st.next = null; await wait(500); continue; }   // nobody listening, or no voice yet
         await this.clear(st);
-        const ex = st.pos === 'ground' ? this.gen.ground() : this.gen.tower();
-        const crew = this.crewFor(ex.cs.grp), radio = this.radioFor();
-        const lines = await Promise.all(ex.lines.map(([who, text]) => this.bank.speech(who === 'atc' ? st.atc : crew, text).then((s) => ({ who, s }))));
-        for (let i = 0; i < lines.length; i++) {
-          await this.clear(st);   // you keyed the mic: the rest of this exchange waits
-          const { who, s } = lines[i]; if (!s) continue;
-          if (Date.now() < st.hold) continue;   // the frequency was taken meanwhile
-          const dur = this.speak(st, s.parts, radio[who], true);
-          await wait(dur * 1000 + (i < lines.length - 1 ? rnd(300, 1100) : 0));
+        const ex = st.next || this.prepareExchange(st); st.next = null;
+        const got = await within(ex.ready, 45000) || [];
+        if (Date.now() < st.hold || !got[0]) { await wait(400); continue; }   // you keyed the mic meanwhile, or it was dropped
+        st.next = this.prepareExchange(st);   // the next one is voiced while this one plays
+        const radio = this.radioFor();
+        for (let i = 0; i < ex.lines.length; i++) {
+          await this.clear(st); if (st.next === null || !got[i]) break;   // you keyed the mic: the rest of this exchange is dropped
+          const dur = this.speakBufs(st, got[i], radio[ex.lines[i].who], true);
+          await wait(dur * 1000 + (i < ex.lines.length - 1 ? rnd(250, 900) : 0));
         }
       } catch (e) { console.warn('radio', e); await wait(1000); }
-      // a busy frequency: mostly short pauses, now and then a longer one
-      await wait(Math.random() < 0.45 ? rnd(700, 2600) : rnd(2600, 9000));
+      await wait(Math.random() < 0.5 ? rnd(600, 2200) : rnd(2200, 8000));   // a busy frequency, now and then a lull
     }
   }
-
-  // pieces on one carrier; returns the transmission's length in seconds
-  speak(st, parts, who, background = false) {
+  speakBufs(st, chunks, who, background = false) {
     const k = this.carrier(st, who);
-    for (const p of parts) if (p.buf) k.voice(p.buf, p.gap);
+    chunks.forEach((c, i) => k.voice(this.toBuf(c), i < chunks.length - 1 ? gapAfter(c.text) : 0));
     const dur = k.end();
     if (background) { st.bg = k; st.bgUntil = this.ctx.currentTime + dur; }
     return dur;
   }
 
-  // a word the library has no recording of (a callsign you made up): voice it in the background for next time
-  learn(pos, text) {
-    const st = this.stations[pos] || { atc: SESSION_VOICES[pos] };
-    this.bank.speech(st.atc, text).then((s) => {
-      const meta = this.bank.voices.get(st.atc)?.meta; if (!s || !meta) return;
-      for (const w of s.missing) {
-        const key = st.atc + '|' + w.toLowerCase(); if (this.extra.has(key)) continue;
-        this.extra.set(key, neuralSay(w, meta).then((pcm) => { if (!pcm) { this.extra.delete(key); return null; } const b = this.ctx.createBuffer(1, pcm.length, 24000); b.copyToChannel(pcm, 0); return b; }));
-      }
-    }).catch(() => {});
-  }
-
-  // the controller answers you: instant, from the library. Returns once the transmission has ended.
-  async atcSay(pos, text) {
+  // ------------------------------------------------------------------ the controller talking to you
+  // Streamed at top priority: the carrier opens with the first phrase, later phrases follow as they are made (if one
+  // is late, the carrier simply stays open a moment, as when a controller pauses). Nothing waits for ever.
+  async atcSay(pos, text, thinkMs = 0) {
     this.start(); const st = this.stations[pos]; if (!st) return 0;
-    st.hold = Date.now() + 20000;
-    for (let i = 0; !this.bank.isReady(st.atc) && i < 40; i++) await wait(250);   // first seconds after page open only
-    const t0 = performance.now(), s = await this.bank.speech(st.atc, text); if (!s) return 0;
-    if (st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; }   // never talk over traffic
-    // words without a recording: the backup voice if it already has them, otherwise left out (the subtitle shows them)
-    for (const p of s.parts) if (p.missing) { const b = this.extra.get(st.atc + '|' + p.missing.toLowerCase()); p.buf = b ? await Promise.race([b, wait(1500).then(() => null)]) : null; }
-    if (s.missing.length) this.learn(pos, text);
-    const buildMs = Math.round(performance.now() - t0);
-    const dur = this.speak(st, s.parts, { strength: rnd(0.85, 1), rate: rnd(1.02, 1.05) });
-    this.timing = { spokeAt: performance.now(), buildMs, pieces: s.parts.length, voiced: s.parts.filter((p) => p.buf).length, missing: s.missing, seconds: +dur.toFixed(2) };   // last reply, for testing
+    st.hold = Date.now() + 25000; if (st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; }
+    cancelBackground();
+    const t0 = performance.now(), q = []; let done = false, wake = null;
+    const poke = () => { const w = wake; wake = null; w?.(); };
+    speak(text, st.atc, 2, true, (c) => { q.push(c); if (c.last) done = true; poke(); }, () => { done = true; poke(); });
+    const next = (ms) => new Promise((r) => { if (q.length || done) { r(); return; } wake = r; setTimeout(r, ms); });
+    await wait(thinkMs);   // the controller keying the mic; the voice is already being made
+    while (!q.length && !done && performance.now() - t0 < 20000) await next(250);   // first visit: the voice may still be loading
+    const firstMs = Math.round(performance.now() - t0 - thinkMs);
+    if (!q.length) { this.timing = { failed: true, firstMs }; st.hold = Date.now() + 1500; return 0; }
+    const k = this.carrier(st, { strength: rnd(0.85, 1), rate: rnd(0.99, 1.02) }); let n = 0;
+    for (;;) {
+      while (q.length) { const c = q.shift(); k.voice(this.toBuf(c), c.last ? 0 : gapAfter(c.text)); n++; }
+      if (done) break;
+      await next(200);
+      if (!q.length && !done && this.ctx.currentTime > k.at() + 6) break;   // a phrase that never comes: the carrier drops
+    }
+    const dur = k.end();
+    this.timing = { spokeAt: performance.now(), firstMs, chunks: n, seconds: +dur.toFixed(2), rtf: V.rtf };   // last reply, for testing
     st.hold = Date.now() + dur * 1000 + 2000;
     await wait(dur * 1000); return dur;
   }
+
+  // a phrase the controller will start his replies with (your callsign), made ahead and kept by the voice
+  prime(pos, text) { this.start(); const st = this.stations[pos]; if (st && text) speak(text, st.atc, 1, true, () => {}, () => {}); }
 
   // a carrier: opens with a squelch click and hiss, carries one or more pieces of voice, drops with a squelch tail.
   // Pieces can arrive while it is open (the controller's reply is spoken while the rest is still being generated).
@@ -188,6 +210,7 @@ export class RadioChatter {
         setTimeout(() => nodes.forEach((n) => { try { n.disconnect(); } catch { /* already gone */ } }), (end - c.currentTime + 0.3) * 1000);
         return end - c.currentTime;
       },
+      at: () => cursor,   // where the next piece would start (audio clock)
       cut: () => {   // stopped mid-transmission (you keyed your mic over it)
         const t = c.currentTime; tg.gain.cancelScheduledValues(t); tg.gain.setValueAtTime(tg.gain.value, t); tg.gain.linearRampToValueAtTime(0, t + 0.06);
         setTimeout(() => nodes.forEach((n) => { try { n.stop?.(); } catch { /* not started or done */ } try { n.disconnect(); } catch { /* already gone */ } }), 120);

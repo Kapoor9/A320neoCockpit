@@ -107,11 +107,12 @@ export class AtcPilot {
     let r = null;
     try { r = brain.handle(text, pos, this.ctx()); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
     this.show(ch);
+    const cs = brain.f.cs?.say && plain(brain.f.cs.say) + ',';   // both controllers get your callsign ready: replies start at once
+    if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower']) this.radio.prime(p, cs); }
     if (!r?.say) { this.release(pos, QUIET_AFTER); return; }
     this.busy = true; this.say('atc', plain(r.say));
     try {
-      await wait(rnd(350, 800));   // the controller keying the mic
-      await Promise.race([this.radio.atcSay(pos, r.say), wait(60000)]);
+      await Promise.race([this.radio.atcSay(pos, r.say, rnd(350, 750)), wait(60000)]);   // voicing starts now; the pause is the controller keying the mic
     } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(pos, QUIET_AFTER); }
   }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
