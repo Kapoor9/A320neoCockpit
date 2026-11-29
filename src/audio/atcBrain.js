@@ -318,7 +318,7 @@ const H = {
   clearance(t, stn) {
     const f = this.f;
     if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
-    const city = cityIn(t); if (city) f.dest = city;
+    const city = cityIn(t); if (city && !f.clr) f.dest = city;   // once cleared, the clearance stands as given
     if (f.clr) return { say: this.line('clearanceAgain', this.vars(stn, this.clrVars())) };
     if (!f.dest) { f.askedDest = true; return { say: this.line('askDest', this.vars(stn)) }; }
     return this.giveClearance(stn);

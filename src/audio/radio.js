@@ -84,7 +84,12 @@ export class RadioChatter {
   start0() { this.start(); }
   // the frequency is busy with your own exchange: background traffic waits until the hold has passed (capped)
   async clear(st) { while (Date.now() < st.hold) await wait(150); }
-  holdFor(pos, ms) { this.start(); const st = this.stations[pos]; if (st) st.hold = Date.now() + Math.min(ms, 30000); }
+  holdFor(pos, ms) {
+    this.start(); const st = this.stations[pos]; if (!st) return;
+    st.hold = Date.now() + Math.min(ms, 30000);
+    // you keyed the mic: a background transmission still going is cut off, so the controller can answer you at once
+    if (ms > 2000 && st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; }
+  }
 
   crewFor(grp) { return pickOf(PILOTS[grp] || Object.values(PILOTS).flat()); }
   radioFor() { return { atc: { strength: rnd(0.8, 1), rate: rnd(1.0, 1.04) }, plt: { strength: Math.random() < 0.3 ? rnd(0.3, 0.65) : rnd(0.68, 1), rate: rnd(0.95, 1.06) } }; }
@@ -101,7 +106,8 @@ export class RadioChatter {
         for (let i = 0; i < lines.length; i++) {
           await this.clear(st);   // you keyed the mic: the rest of this exchange waits
           const { who, s } = lines[i]; if (!s) continue;
-          const dur = this.speak(st, s.parts, radio[who]);
+          if (Date.now() < st.hold) continue;   // the frequency was taken meanwhile
+          const dur = this.speak(st, s.parts, radio[who], true);
           await wait(dur * 1000 + (i < lines.length - 1 ? rnd(300, 1100) : 0));
         }
       } catch (e) { console.warn('radio', e); await wait(1000); }
@@ -111,10 +117,12 @@ export class RadioChatter {
   }
 
   // pieces on one carrier; returns the transmission's length in seconds
-  speak(st, parts, who) {
+  speak(st, parts, who, background = false) {
     const k = this.carrier(st, who);
     for (const p of parts) if (p.buf) k.voice(p.buf, p.gap);
-    const dur = k.end(); st.txUntil = this.ctx.currentTime + dur; return dur;
+    const dur = k.end();
+    if (background) { st.bg = k; st.bgUntil = this.ctx.currentTime + dur; }
+    return dur;
   }
 
   // a word the library has no recording of (a callsign you made up): voice it in the background for next time
@@ -135,13 +143,13 @@ export class RadioChatter {
     st.hold = Date.now() + 20000;
     for (let i = 0; !this.bank.isReady(st.atc) && i < 40; i++) await wait(250);   // first seconds after page open only
     const t0 = performance.now(), s = await this.bank.speech(st.atc, text); if (!s) return 0;
-    // a background transmission still going: the controller lets it finish (never more than 6 s)
-    for (let i = 0; (st.txUntil || 0) > this.ctx.currentTime + 0.05 && i < 60; i++) await wait(100);
+    if (st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; }   // never talk over traffic
     // words without a recording: the backup voice if it already has them, otherwise left out (the subtitle shows them)
     for (const p of s.parts) if (p.missing) { const b = this.extra.get(st.atc + '|' + p.missing.toLowerCase()); p.buf = b ? await Promise.race([b, wait(1500).then(() => null)]) : null; }
     if (s.missing.length) this.learn(pos, text);
+    const buildMs = Math.round(performance.now() - t0);
     const dur = this.speak(st, s.parts, { strength: rnd(0.85, 1), rate: rnd(1.02, 1.05) });
-    this.timing = { buildMs: Math.round(performance.now() - t0), pieces: s.parts.length, voiced: s.parts.filter((p) => p.buf).length, missing: s.missing, seconds: +dur.toFixed(2) };   // last reply, for testing
+    this.timing = { spokeAt: performance.now(), buildMs, pieces: s.parts.length, voiced: s.parts.filter((p) => p.buf).length, missing: s.missing, seconds: +dur.toFixed(2) };   // last reply, for testing
     st.hold = Date.now() + dur * 1000 + 2000;
     await wait(dur * 1000); return dur;
   }
@@ -156,7 +164,8 @@ export class RadioChatter {
     const hp = filt('highpass', rnd(300, 460), 0.8), lp = filt('lowpass', rnd(2500, 3300), 0.9), mid = filt('peaking', rnd(1200, 2100), 1, rnd(3, 8));
     const sh = N(c.createWaveShaper()); sh.curve = curve(rnd(1.6, 3.4) + (1 - s) * 2.5); sh.oversample = '2x';
     const post = filt('lowpass', rnd(3200, 3800), 0.7), vg = N(c.createGain()); vg.gain.value = 0.55 * (0.55 + 0.45 * s);
-    hp.connect(lp).connect(mid).connect(sh).connect(post).connect(vg).connect(st.out);
+    const tg = N(c.createGain()); tg.connect(st.out);   // the whole transmission, so it can be cut short
+    hp.connect(lp).connect(mid).connect(sh).connect(post).connect(vg).connect(tg);
     let lfo = null;   // weak signals fade a little
     if (s < 0.7) { lfo = N(c.createOscillator()); const od = N(c.createGain()); lfo.frequency.value = rnd(3, 8); od.gain.value = (0.7 - s) * 0.5; lfo.connect(od).connect(vg.gain); lfo.start(t0); }
     // carrier hiss, louder on weak signals; squelch click at the start
@@ -164,7 +173,7 @@ export class RadioChatter {
     const nh = filt('highpass', 380, 0.7), nl = filt('lowpass', rnd(2600, 3400), 0.7), ng = N(c.createGain());
     const hiss = (0.012 + (1 - s) * 0.05) * rnd(0.7, 1.3), g = ng.gain;
     g.setValueAtTime(0, t0); g.linearRampToValueAtTime(hiss * 6, t0 + 0.004); g.linearRampToValueAtTime(hiss, t0 + 0.03);
-    ns.connect(nh).connect(nl).connect(ng).connect(st.out); ns.start(t0, rnd(0, 1.5));
+    ns.connect(nh).connect(nl).connect(ng).connect(tg); ns.start(t0, rnd(0, 1.5));
     let cursor = t0 + rnd(0.08, 0.22);
     return {
       voice: (buf, gap = rnd(0.03, 0.1)) => {   // plays after whatever is already on this carrier, then `gap` of silence
@@ -178,6 +187,10 @@ export class RadioChatter {
         g.setValueAtTime(hiss * rnd(4, 7), end - 0.02); g.linearRampToValueAtTime(0, end); ns.stop(end + 0.01); lfo?.stop(end);
         setTimeout(() => nodes.forEach((n) => { try { n.disconnect(); } catch { /* already gone */ } }), (end - c.currentTime + 0.3) * 1000);
         return end - c.currentTime;
+      },
+      cut: () => {   // stopped mid-transmission (you keyed your mic over it)
+        const t = c.currentTime; tg.gain.cancelScheduledValues(t); tg.gain.setValueAtTime(tg.gain.value, t); tg.gain.linearRampToValueAtTime(0, t + 0.06);
+        setTimeout(() => nodes.forEach((n) => { try { n.stop?.(); } catch { /* not started or done */ } try { n.disconnect(); } catch { /* already gone */ } }), 120);
       },
     };
   }
