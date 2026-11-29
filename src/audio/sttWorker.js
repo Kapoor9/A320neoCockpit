@@ -41,6 +41,8 @@ async function init(ortUrl, base) {
   const opt = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
   enc = await ort.InferenceSession.create(e, opt);
   dec = await ort.InferenceSession.create(d, { ...opt, externalData: [{ path: 'emb.bin', data: emb }] });
+  // the first recognition is always slow (the engine warms up): do it now on a second of quiet, not on your first call
+  try { await stt({ id: 0, pcm: new Float32Array(16000), silent: true }); } catch { /* warm-up only */ }
   self.postMessage({ type: 'ready' }); pump();
 }
 
@@ -62,7 +64,7 @@ function logMel(pcm) {
   return out;
 }
 
-async function stt({ id, pcm }) {
+async function stt({ id, pcm, silent }) {
   const m = logMel(pcm);
   const eo = await enc.run({ mel: new ort.Tensor('float32', m, [1, 80, FRAMES]) });
   const ck = eo.n_layer_cross_k, cv = eo.n_layer_cross_v, S = cfg.layers * cfg.ctx * cfg.state;
@@ -79,7 +81,7 @@ async function stt({ id, pcm }) {
     out.push(best); tok = [best];
   }
   const n = out.reduce((s, t) => s + tokens[t].length, 0), b = new Uint8Array(n); let o = 0; for (const t of out) { b.set(tokens[t], o); o += tokens[t].length; }
-  self.postMessage({ type: 'text', id, text: new TextDecoder().decode(b).trim() });
+  if (!silent) self.postMessage({ type: 'text', id, text: new TextDecoder().decode(b).trim() });
 }
 
 async function pump() {

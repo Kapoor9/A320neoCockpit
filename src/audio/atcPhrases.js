@@ -6,9 +6,14 @@
 
 const D = { 0: 'zero', 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'niner' };
 const NATO = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo Lima Mike November'.split(' ').concat(['Papa', 'Sierra', 'Tango', 'Victor', 'Whiskey', 'Yankee', 'Zulu']);
-export const dig = (s) => [...String(s)].map((c) => D[c] ?? c).join(' ');
-export const rwy = (r) => dig(r.slice(0, 2)) + ({ L: ' left', R: ' right' }[r.slice(2)] || '');
-export const freq = (f, short) => { const [a, b] = f.split('.'); return dig(a) + (short ? ' ' : ' decimal ') + dig(b); };
+// Variable parts of a message (numbers, callsigns, runways, taxiways, places) are marked ‹like this›. The voice
+// library (src/audio/units.js) speaks fixed phrases as whole recorded pieces and slots word by word; plain() is the text.
+export const S = (x) => '\u2039' + x + '\u203a';
+export const plain = (t) => String(t).replace(/[\u2039\u203a]/g, '');
+const digw = (s) => [...String(s)].map((c) => D[c] ?? c).join(' ');
+export const dig = (s) => S(digw(s));
+export const rwy = (r) => S(digw(r.slice(0, 2)) + ({ L: ' left', R: ' right' }[r.slice(2)] || ''));
+export const freq = (f, short) => { const [a, b] = f.split('.'); return S(digw(a) + (short ? ' ' : ' decimal ') + digw(b)); };
 let RNG = Math.random;
 export const setRng = (f) => { RNG = f || Math.random; };   // the ATC brain plugs in its own seeded generator
 const R = () => RNG(), pick = (a) => a[Math.floor(R() * a.length)], chance = (p) => R() < p, int = (a, b) => a + Math.floor(R() * (b - a + 1));
@@ -52,25 +57,25 @@ export class AtcGen {
   callsign() {
     const [name, grp, , lo, hi] = wpick(AIRLINES, AIRLINES.map((a) => a[2]));
     let n = String(int(1, 9)); const len = int(lo, hi); while (n.length < len) n += int(0, 9);
-    return { say: name + ' ' + dig(n), grp, name };
+    return { say: S(name) + ' ' + dig(n), grp, name };
   }
   wind() { const [lo, hi] = this.f.wind; const d = lo + 10 * int(0, (hi - lo) / 10); return chance(0.12) ? 'wind calm' : `wind ${dig(String(d).padStart(3, '0'))} degrees, ${dig(int(3, 16))} knots`; }
   qnh() { return 'Q N H ' + dig(this.f.qnh + pick([0, 0, 0, 1, -1])); }
-  stand() { return pick(['stand', 'stand', 'bay']) + ' ' + dig(int(1, 58)) + (chance(0.15) ? ' ' + pick(['Alpha', 'Bravo', 'Right', 'Left']) : ''); }
-  twy() { return pick(NATO) + (chance(0.3) ? ' ' + dig(int(1, 9)) : ''); }
+  stand() { return pick(['stand', 'stand', 'bay']) + ' ' + dig(int(1, 58)) + (chance(0.15) ? ' ' + S(pick(['Alpha', 'Bravo', 'Right', 'Left'])) : ''); }
+  twy() { return S(pick(NATO)) + (chance(0.3) ? ' ' + dig(int(1, 9)) : ''); }
   route(n = int(2, 4)) { const out = []; while (out.length < n) { const t = this.twy(); if (!out.includes(t)) out.push(t); } return out; }
-  sid() { return [pick(FIXES), String(int(1, 7)), pick(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Golf'])]; }
+  sid() { return [S(pick(FIXES)), String(int(1, 7)), S(pick(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Golf']))]; }
   bye() { return pick(['good day', 'good day', 'namaste', 'bye bye', 'thank you', 'have a good flight', '']); }
   pbye() { return pick(['good day', 'namaste', 'bye', 'thank you', 'cheers', '']); }
-  static fin(t) { t = t.replace(/ ,/g, ',').replace(/,,/g, ',').replace(/^[ ,]+|[ ,]+$/g, ''); return t[0].toUpperCase() + t.slice(1) + (/[.?]$/.test(t) ? '' : '.'); }
+  static fin(t) { t = t.replace(/ ,/g, ',').replace(/,,/g, ',').replace(/^[ ,]+|[ ,]+$/g, ''); t = t.replace(/^(\u2039?)(.)/, (m, a, b) => a + b.toUpperCase()); return t + (/[.?]\u203a?$/.test(t) ? '' : '.'); }
 
   ground() {
     const cs = this.callsign(), c = cs.say, f = this.f, dep = pick(f.dep), ex = [];
     const A = (t) => ex.push(['atc', AtcGen.fin(t)]), P = (t) => ex.push(['plt', AtcGen.fin(t)]);
     const kind = wpick(['clr', 'push', 'taxi', 'arr', 'giveway', 'handoff', 'hold', 'standby', 'sayagain', 'expect', 'radio'], [12, 16, 18, 14, 8, 12, 6, 5, 3, 5, 1]);
     if (kind === 'clr') {
-      const dest = pick(DEST), [fx, n, l] = this.sid(), sq = int(0, 7) + '' + int(0, 7) + int(0, 7) + int(0, 7), alt = pick(['four thousand feet', 'six thousand feet', 'flight level one one zero', 'seven thousand feet']);
-      if (chance(0.6)) P(`Delhi Ground, ${c}, ${this.stand()}, ` + pick([`request start up clearance to ${dest}`, 'request clearance', 'ready to copy clearance']) + (chance(0.6) ? `, information ${f.atis}` : ''));
+      const dest = S(pick(DEST)), [fx, n, l] = this.sid(), sq = int(0, 7) + '' + int(0, 7) + int(0, 7) + int(0, 7), alt = pick(['four thousand feet', 'six thousand feet', 'flight level one one zero', 'seven thousand feet']);
+      if (chance(0.6)) P(`Delhi Ground, ${c}, ${this.stand()}, ` + pick([`request start up clearance to ${dest}`, 'request clearance', 'ready to copy clearance']) + (chance(0.6) ? `, information ${S(f.atis)}` : ''));
       A(`${c}, cleared to ${dest}, ${fx} ${dig(n)} ${l} departure, runway ${rwy(dep)}, ` + pick(['climb', 'initial climb', 'climb and maintain']) + ` ${alt}, squawk ${dig(sq)}`);
       P(`Cleared to ${dest}, ${fx} ${dig(n)} ${l}, runway ${rwy(dep)}, ` + pick(['climb', 'initial']) + ` ${alt}, squawk ${dig(sq)}, ${c}`);
       if (chance(0.5)) A(`${c}, readback correct` + pick([', report ready for push back', ', start up approved', '']));
@@ -88,10 +93,10 @@ export class AtcGen {
     } else if (kind === 'arr') {
       const ar = pick(f.arr), out = this.twy(), rt = this.route(int(2, 3)), st = this.stand();
       P(`${pick(['Delhi Ground', 'Ground, good evening', 'Delhi Ground, namaste'])}, ${c}, ` + pick([`vacated runway ${rwy(ar)} via ${out}`, `runway vacated via ${out}`, `clear of runway ${rwy(ar)} on ${out}`]));
-      A(`${c}, Delhi Ground, taxi to ${st} via ${rt.join(', ')}` + (chance(0.25) ? ', give way to the ' + pick(TYPES) + ' on your right' : ''));
+      A(`${c}, Delhi Ground, taxi to ${st} via ${rt.join(', ')}` + (chance(0.25) ? ', give way to the ' + S(pick(TYPES)) + ' on your right' : ''));
       P(`${st} via ${rt.join(', ')}, ${c}`);
     } else if (kind === 'giveway') {
-      const ty = pick(TYPES), al = this.callsign().name, side = pick(['left to right', 'right to left', 'from your left', 'from your right', 'ahead']), nx = this.twy();
+      const ty = S(pick(TYPES)), al = S(this.callsign().name), side = pick(['left to right', 'right to left', 'from your left', 'from your right', 'ahead']), nx = this.twy();
       A(`${c}, give way to the ${al} ${ty} passing ${side}, then continue on ${nx}`);
       P(pick([`Give way to the ${al}, then ${nx}, ${c}`, `Traffic in sight, give way, then continue ${nx}, ${c}`, `Give way, then continue ${nx}, ${c}`]));
     } else if (kind === 'handoff') {
@@ -144,7 +149,7 @@ export class AtcGen {
     } else if (kind === 'dep') {
       A(`${c}, contact Delhi Departure ${freq(DEPARTURE)}, ${this.bye()}`); P(`${freq(DEPARTURE, chance(0.4))}, ${c}, ${this.pbye()}`);
     } else if (kind === 'behind') {
-      const ty = pick(TYPES);
+      const ty = S(pick(TYPES));
       A(`${c}, behind the landing ${ty} on short final, line up runway ${rwy(dep)} behind`); P(`Behind the landing ${ty}, line up ${rwy(dep)} behind, ${c}`);
     } else if (kind === 'goaround') {
       A(`${c}, go around, I say again, go around, ` + pick(['vehicle on the runway', 'preceding traffic not vacated'])); P(`Going around, ${c}`);

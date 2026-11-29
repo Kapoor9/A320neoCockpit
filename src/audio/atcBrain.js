@@ -4,7 +4,7 @@
 // The first call fixes the callsign for the flight; the flight is kept for this browser session only.
 // Everything is rules and phrase banks: no network, no outside service. To add a call: add a pattern in INTENTS and
 // an entry in the handler table (H) below; wording lives in BANK.
-import { dig, rwy, freq, GROUND, TOWER, DEPARTURE, setRng } from './atcPhrases.js';
+import { dig, rwy, freq, GROUND, TOWER, DEPARTURE, setRng, S, plain } from './atcPhrases.js';
 
 // Every choice the controller makes (wording, squawk, route, runway roll...) comes from a seeded generator kept in the
 // flight state. Replaying the same state gives the same reply, so likely replies can be voiced before you call.
@@ -99,13 +99,14 @@ const INTENTS = [
   ['readyDep', /\bready for (departure|takeoff)\b|\bready\b.*\bholding\b|\bholding (point|short)\b.*\bready\b|\brequest(ing)? (takeoff|departure)\b/],
   ['linedUp', /\blined up\b|\bon the runway\b|\bready on runway\b/],
   ['freq', /\bfrequency\b/],
-  ['info', /\b(qnh|weather|atis|wind check|temperature|runway in use|active runway|metar)\b/],
+  ['qnh', /\bqnh\b/],
+  ['info', /\b(weather|atis|wind check|temperature|runway in use|active runway|metar|information)\b/],
   ['bye', /\bgood ?day\b|\bbye\b|\bnamaste\b|\bthank(s| you)\b|\bcheers\b|\bsee you\b/],
   ['ack', /^(.* )?(roger|wilco|copy|copied|standing by|standby|stand by|affirm|affirmative|will do)( .*)?$/],
 ];
 
 // ------------------------------------------------------------------ wording: several ways to say each thing
-const BANK = {
+export const BANK = {
   noCallsign: [() => 'Station calling Delhi, say again your callsign.', () => 'Aircraft calling, say again callsign.', () => 'Last station calling, your callsign was not readable, say again.'],
   unreadable: [(v) => `${v.cs}, say again, you were broken.`, (v) => `${v.cs}, you are unreadable, say again.`, (v) => `${v.cs}, say again your request.`, (v) => `${v.cs}, I did not get that, say again.`],
   contact: [(v) => `${v.cs}, ${v.stn}, ${v.hi}go ahead.`, (v) => `${v.cs}, ${v.stn}, good ${v.tod}, pass your message.`, (v) => `${v.cs}, ${v.stn}, ${v.hi}go ahead with your request.`, (v) => `${v.cs}, ${v.stn}, good ${v.tod}, go ahead.`],
@@ -114,6 +115,7 @@ const BANK = {
   info: [(v) => `${v.cs}, Delhi information ${v.atis}, runway ${v.rwy} in use, ${v.wind}, visibility ${v.vis} kilometres, temperature ${v.temp}, Q N H ${v.qnh}.`,
     (v) => `${v.cs}, ${v.wind}, Q N H ${v.qnh}, departure runway ${v.rwy}, information ${v.atis} is current.`,
     (v) => `${v.cs}, current Q N H ${v.qnh}, ${v.wind}, temperature ${v.temp}, runway ${v.rwy}.`],
+  qnh: [(v) => `${v.cs}, Q N H ${v.qnh}.`, (v) => `${v.cs}, Q N H ${v.qnh}, ${v.wind}.`, (v) => `${v.cs}, current Q N H ${v.qnh}.`],
   askDest: [(v) => `${v.cs}, say your destination.`, (v) => `${v.cs}, confirm destination?`, (v) => `${v.cs}, what is your destination?`],
   clearance: [(v) => `${v.cs}, cleared to ${v.dest}, ${v.sid} departure, runway ${v.rwy}, climb ${v.alt}, squawk ${v.sq}.`,
     (v) => `${v.cs}, cleared to destination ${v.dest} via ${v.sid}, runway ${v.rwy}, initial climb ${v.alt}, squawk ${v.sq}.`,
@@ -179,7 +181,7 @@ export class AtcBrain {
   vars(stn, extra = {}) {
     const f = this.f, d = new Date(), g = this.gen;
     return { cs: f.cs?.say || 'Station calling', stn: STATION[stn], tod: f.greet && f.greet !== 'namaste' && f.greet !== 'day' ? f.greet : d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening',
-      rwy: rwy(f.rwy), qnh: dig(f.qnh), atis: f.atis, temp: dig(f.temp), vis: f.vis, wind: g.wind(), hhmm: dig(String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0')),
+      rwy: rwy(f.rwy), qnh: dig(f.qnh), atis: S(f.atis), temp: dig(f.temp), vis: dig(f.vis), wind: g.wind(), hhmm: dig(String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0')),
       twr: freq(TOWER), gnd: freq(GROUND), dep: freq(DEPARTURE), depf: freq(DEPARTURE), bye: pick(['good day', 'namaste', 'bye bye', 'have a good flight']), next: '', hi: f.greet === 'namaste' ? 'namaste, ' : f.greet ? `good ${f.greet === 'day' ? 'day' : f.greet}, ` : '', ...extra };
   }
 
@@ -192,7 +194,7 @@ export class AtcBrain {
     if (!f.cs) {   // first call of the flight: the callsign is whatever the pilot says
       const c = parseCallsign(t); if (!c) return { say: this.line('noCallsign', {}) };
       const words = c.name.split(' ').map((w) => SPOKEN[w] || w[0].toUpperCase() + w.slice(1)).join(' ');
-      f.cs = { display: words + ' ' + c.num.toUpperCase(), say: words + ' ' + c.num.replace(/\d+/g, (n) => dig(n)) };
+      f.cs = { display: words + ' ' + c.num.toUpperCase(), say: S(words) + ' ' + c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' ') };
     }
     let intent = (f.pending && this.isReadback(t)) ? 'readback' : (INTENTS.find(([, re]) => re.test(t))?.[0] || null);
     if (!intent) intent = this.guess(t, stn);
@@ -225,7 +227,7 @@ export class AtcBrain {
   }
   goodReadback() {
     const p = this.f.pending;
-    return p.keys.map((k) => (k.item === 'squawk' ? 'squawk ' + k.val : k.item.includes('runway') ? 'runway ' + k.val.slice(0, 2) : k.item === 'direction' ? 'facing ' + k.val : String(k.val).toLowerCase())).join(' ') + ' ' + (this.f.cs?.say.toLowerCase() || '');
+    return p.keys.map((k) => (k.item === 'squawk' ? 'squawk ' + k.val : k.item.includes('runway') ? 'runway ' + k.val.slice(0, 2) : k.item === 'direction' ? 'facing ' + k.val : String(k.val).toLowerCase())).join(' ') + ' ' + plain(this.f.cs?.say || '').toLowerCase();
   }
 
   // no clear request: use where the flight is to work out what the pilot most likely means
@@ -242,6 +244,7 @@ export class AtcBrain {
 
   // readbacks: the pilot repeats the instruction's numbers / key words
   isReadback(t) {
+    if (/\b(mayday|pan pan|reject(ing)?|abort(ing)?|stopping|going around|emergency)\b/.test(t)) return false;   // urgent calls always come first
     const p = this.f.pending, own = this.f.cs?.num?.split(' ')[0];
     const nums = numbers(t).filter((n) => n !== own);   // the callsign's own digits are not a readback
     if (p.keys.some((k) => new RegExp(k.src).test(t))) return true;
@@ -299,6 +302,7 @@ const H = {
   radio(t, stn) { return { say: this.line('radio', this.vars(stn)) }; },
   time(t, stn) { return { say: this.line('time', this.vars(stn)) }; },
   info(t, stn) { return { say: this.line('info', this.vars(stn)) }; },
+  qnh(t, stn) { return /\b(weather|atis|information|wind)\b/.test(t) ? { say: this.line('info', this.vars(stn)) } : { say: this.line('qnh', this.vars(stn)) }; },
   bye(t, stn) { return this.f.phase === 'handoff' || this.f.phase === 'departed' ? { say: this.line('bye', this.vars(stn)) } : null; },
   sayAgain(t, stn) {   // the last message again, worded differently
     const L = this.f.last; if (!L || !BANK[L.key]) return { say: this.line('unreadable', this.vars(stn)) };
@@ -342,7 +346,7 @@ const H = {
     if (f.taxiOk) return { say: this.line('taxiAgain', this.vars(stn, { route: f.route })) };
     const rt = this.gen.route(int(2, 3)); f.route = rt.join(', '); f.taxiOk = true; f.phase = 'taxi';
     const hs = chance(0.3) ? this.gen.twy() : null;
-    this.expect('taxi', [['holding point runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b|\\bholding\\b|\\btaxi\\b|\\bvia\\b`, false], ...(hs ? [['hold short', hs, `\\bshort\\b|\\b${hs.split(' ')[0].toLowerCase()}\\b`, true]] : [])]);
+    this.expect('taxi', [['holding point runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b|\\bholding\\b|\\btaxi\\b|\\bvia\\b`, false], ...(hs ? [['hold short', hs, `\\bshort\\b|\\b${plain(hs).split(' ')[0].toLowerCase()}\\b`, true]] : [])]);
     this.schedule(int(55000, 90000), 'ground', 'toTower');   // reaching the holding point
     return { say: this.line('taxi', this.vars(stn, { route: f.route, hs: hs ? `, hold short of ${hs}` : '' })) };
   },
@@ -381,7 +385,7 @@ const H = {
   readback(t, stn) {
     const f = this.f, p = f.pending, r = this.checkReadback(t);
     if ((r.wrong || r.missing) && (f.rbTries = (f.rbTries || 0) + 1) <= 2) {   // corrected at most twice, then accepted
-      const k = r.wrong || r.missing; const fix = k.item === 'direction' ? `facing ${k.val}` : k.item === 'squawk' ? `squawk ${dig(k.val)}` : k.item.includes('runway') ? `runway ${rwy(k.val)}` : `${k.item} ${k.val}`;
+      const k = r.wrong || r.missing; const fix = k.item === 'direction' ? `facing ${k.val}` : k.item === 'squawk' ? `squawk ${dig(k.val)}` : k.item.includes('runway') ? `runway ${rwy(k.val)}` : `${k.item} ${/\u2039/.test(k.val) ? k.val : S(k.val)}`;
       return { say: this.line(r.wrong ? 'rbWrong' : 'rbMissing', this.vars(stn, { fix, item: k.item })) };
     }
     f.pending = null; f.rbTries = 0;
@@ -392,7 +396,7 @@ const H = {
 };
 
 // clearance details, kept for the flight
-AtcBrain.prototype.clrVars = function () { const f = this.f; return { dest: f.dest, sid: f.sidSay, alt: f.alt, sq: dig(f.sq) }; };
+AtcBrain.prototype.clrVars = function () { const f = this.f; return { dest: S(f.dest), sid: f.sidSay, alt: f.alt, sq: dig(f.sq) }; };
 AtcBrain.prototype.giveClearance = function (stn) {
   const f = this.f; const [fx, n, l] = this.gen.sid();
   f.sidSay = `${fx} ${dig(n)} ${l}`; f.alt = pick(['four thousand feet', 'six thousand feet', 'flight level one one zero', 'seven thousand feet']);

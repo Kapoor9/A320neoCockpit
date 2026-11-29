@@ -18,10 +18,12 @@ export class CockpitSound {
     const start = () => { if (this.enabled) this.init(); };
     window.addEventListener('pointerdown', start, { capture: true });
     window.addEventListener('keydown', start, { capture: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.audio.ctx) this.init(); });   // Safari pauses audio in background tabs
+    window.addEventListener('keydown', start, { capture: true });
     sim.on((c, ev, data) => this.onControl(c, ev, data));
   }
   init() {
-    if (this.audio.ctx) { if (this.audio.ctx.state === 'suspended') this.audio.ctx.resume(); return; }
+    if (this.audio.ctx) { const st = this.audio.ctx.state; if (this.enabled && st !== 'running' && st !== 'closed') this.audio.ctx.resume().catch(() => {}); return; }
     this.audio.init().catch((e) => console.warn('audio', e));   // creates the context now (inside the gesture), loads in the background
     const c = this.audio.ctx; if (!c) return;
     // air (AC ventilation) chain and engine-running ambience chain, each with its own level
@@ -79,11 +81,23 @@ export class CockpitSound {
       if (ac && !P.ac && !engOn) { const ramp = this.airSample('ext_pwr_on'); if (ramp) { g.setValueAtTime(0, t + 1.5); g.linearRampToValueAtTime(1, t + 2.1); } else g.setTargetAtTime(1, t, 0.5); }   // relays + recorded build-up, then the loop
       else if (apuAir && !P.apuAir) g.linearRampToValueAtTime(1, t + 2.0);   // APU start fading out over these same 2 s
       else g.setTargetAtTime(1, t, 0.6);
+      this.airSettle = t + 2.6;
     }
     if (!want && this.airOn) {
       g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); f.cancelScheduledValues(t); f.setValueAtTime(f.value, t);
       if (engOn) { g.setTargetAtTime(0, t, 0.4); f.setTargetAtTime(600, t, 0.5); }   // engine start: gone within ~1.5 s
       else { g.setTargetAtTime(0, t, 1.0); f.setTargetAtTime(400, t, 0.8); }          // power lost: fans run down
+      this.airSettle = t + 4;
+    }
+    // self-check every tick: once a change has had time to settle, the air must be where it should be (a sound that was
+    // still loading, a paused audio engine or an interrupted fade can no longer leave it silent or stuck on)
+    if (want === this.airOn && t > (this.airSettle || 0)) {
+      const target = want ? 1 : 0;
+      if (Math.abs(g.value - target) > 0.08 || (want && f.value < 11000)) {
+        g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(target, t, 0.35);
+        f.cancelScheduledValues(t); f.setValueAtTime(f.value, t); f.setTargetAtTime(want ? 12000 : 400, t, 0.3);
+        this.airSettle = t + 1.5;
+      }
     }
     this.airOn = want; P.apuAir = apuAir;
     const engRun = engOn;

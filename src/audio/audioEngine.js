@@ -67,19 +67,25 @@ export class CockpitAudio {
       'ap_disconnect', 'ap_disconnect_cycle', 'chime_signs',
       ...CLICK_TYPES.flatMap((t) => [1, 2, 3].map((v) => `click_${t}_${v}`)),
     ];
+    // The cockpit's own sounds first (air, batteries, ground power, clicks), then the big recordings. A file that fails
+    // is retried; one missing file never stops the rest of the sound from working.
+    const first = (n) => /^(ambience_loop|ac_air_loop|bat_power_up|ext_pwr_on|click_)/.test(n);
     let done = 0;
-    await Promise.all(names.map(async (n) => {
-      // Loops are WAV so they join with no gap; everything else is MP3.
-      const ext = n.endsWith('_loop') ? 'wav' : 'mp3';
-      const res = await fetch(`${SOUND_DIR}${n}.${ext}`);
-      if (!res.ok) throw new Error(`Missing sound ${n}`);
-      const buf = await c.decodeAudioData(await res.arrayBuffer());
-      this.buffers.set(n, buf);
+    const load = async (n) => {
+      const ext = n.endsWith('_loop') ? 'wav' : 'mp3';   // loops are WAV so they join with no gap; everything else is MP3
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await fetch(`${SOUND_DIR}${n}.${ext}`); if (!res.ok) throw new Error(`sound ${n}: ${res.status}`);
+          this.buffers.set(n, await c.decodeAudioData(await res.arrayBuffer())); break;
+        } catch (e) { if (attempt === 2) console.warn('audio', e); else await new Promise((r) => setTimeout(r, 800 * (attempt + 1))); }
+      }
       done++; onProgress?.(done / names.length);
-    }));
+    };
+    await Promise.all(names.filter(first).map(load));
+    await Promise.all(names.filter((n) => !first(n)).map(load));
 
     // Level-match the end of the start sequence to the idle loop.
-    this.startGain = this._rms('eng_idle_loop') / this._rms('eng_start', -3);
+    this.startGain = this.buffers.has('eng_idle_loop') && this.buffers.has('eng_start') ? this._rms('eng_idle_loop') / this._rms('eng_start', -3) : 1;
     this.ready = true;
     this.thrust = new ThrustVoice(this);
     this.emit('ready');

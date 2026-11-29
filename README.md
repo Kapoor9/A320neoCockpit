@@ -27,10 +27,14 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
 
 - `src/cockpit/` — the 3D flight deck: dimensions (`dims.js`), geometry (`build.js`), camera (`camera.js`)
 - `vendor/three/` — the Three.js 3D library (MIT licence)
-- `src/audio/` — the audio engine (ambience, engines, APU, warnings, clicks) and the live VHF radio chatter
-  (`radio.js`, `atcPhrases.js`, `ttsWorker.js`)
-- `vendor/tts/` — the in-browser voice for the radio: Kokoro-82M int8 model (split in parts), voices, onnxruntime-web,
-  phonemizer (rebuild with `tools/audio/atc/pack_tts.py`)
+- `src/audio/` — the audio engine (ambience, engines, APU, warnings, clicks) and the VHF radio: background traffic
+  (`atcPhrases.js`), the controller you talk to (`atcBrain.js`, push-to-talk `atcPilot.js`), spoken from the recorded
+  voice library (`voiceBank.js`, `units.js`)
+- `public/sounds/voices/` — the voice library: 4 controller and 6 pilot voices, every phrase and word the radio can
+  say, recorded with the Kokoro neural voice and joined as messages play (rebuild: `tools/audio/atc/inventory.mjs`,
+  `build_voices.py`, `tighten.py`; `coverage.mjs` checks that every possible message can be spoken)
+- `vendor/tts/` — backup in-browser voice (Kokoro-82M int8, onnxruntime-web, phonemizer), used only for a callsign word
+  the library has no recording of (rebuild with `tools/audio/atc/pack_tts.py`)
 - `vendor/stt/` — in-browser speech recognition of your radio calls: Whisper tiny.en int8 (rebuild with
   `tools/audio/atc/pack_stt.py`); the controller you talk to is `src/audio/atcBrain.js`, push-to-talk `src/audio/atcPilot.js`
 - `public/sounds/` — the sounds the site plays (loops as WAV so they join with no gap, the rest as MP3)
