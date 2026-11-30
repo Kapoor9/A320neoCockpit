@@ -23,6 +23,7 @@ const NUM = { zero: '0', oh: '0', one: '1', two: '2', three: '3', tree: '3', fou
 export function normalize(raw) {
   let t = ' ' + raw.toLowerCase().replace(/(\d)(er|r)\b/g, '$1').replace(/\b(\d) to knots\b/g, '$1 2 knots').replace(/(\d),(\d{3})\b/g, '$1$2') + ' ';
   t = t.replace(/\b(zero|oh|one|two|three|tree|four|five|fife|six|seven|eight|nine|niner)\b/g, (w) => NUM[w]);
+  t = t.replace(/\b(\d) (thousand|hundred)\b/g, (_, d, u) => d + (u === 'thousand' ? '000' : '00'));   // "four thousand" -> "4000"
   t = t.replace(/\b(\d)\b(?:[\s,\-]+\b(\d)\b)+/g, (m) => m.replace(/[^\d]/g, ''));   // "2, 4 5" -> "245"
   t = t.replace(/(\d)\s*(?:decimal|point|dot)\s*(\d)/g, '$1.$2');
   t = t.replace(/\btake[\s-]?off\b/g, 'takeoff').replace(/\bpush[\s-]?back\b/g, 'pushback').replace(/\bstart[\s-]?up\b/g, 'startup');
@@ -171,6 +172,13 @@ export class AtcBrain {
   save() { try { sessionStorage.setItem(STORE, JSON.stringify(this.f)); } catch { /* storage unavailable */ } }
   reset() { this.f = this.fresh(); this.save(); }
   get callsign() { return this.f.cs ? this.f.cs.display : null; }
+  // words this flight makes likely: the recogniser hears them more readily (it is never limited to them)
+  contextWords() {
+    const f = this.f, w = new Set(['delhi', 'ground', 'tower']);
+    const add = (t) => { for (const x of plain(String(t || '')).toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/)) if (x) w.add(x); };
+    if (f.cs) add(f.cs.say); add(f.dest); add(f.sidSay); add(f.alt); if (f.sq) add(dig(f.sq)); if (f.rwy) add(rwy(f.rwy)); if (f.qnh) add(dig(f.qnh)); add(f.atis);
+    return [...w];
+  }
 
   // never the same wording twice in a row for the same message
   line(key, v) {

@@ -34,8 +34,10 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
   speakers give every crew a voice of its own), weights stored as float16, the speaker as an input vector (rebuild with
   `tools/audio/atc/pack_piper.py`); onnxruntime-web and phonemizer.js. It runs on the processor alone (no graphics
   card), several times faster than real time on one core, so it can say anything the moment it is needed
-- `vendor/stt/` — in-browser speech recognition of your radio calls: Whisper tiny.en int8 (rebuild with
-  `tools/audio/atc/pack_stt.py`); the controller you talk to is `src/audio/atcBrain.js`, push-to-talk `src/audio/atcPilot.js`
+- `vendor/stt/` — in-browser speech recognition of your radio calls: NVIDIA Parakeet TDT-CTC 110M (int8, CTC branch)
+  and its language model (`lm.json`: general English mixed with aviation radio phrasing, so any sentence can be heard
+  while callsigns, numbers and radio phrases come out right); decoding in `src/audio/sttWorker.js`. Rebuild with
+  `tools/audio/atc/pack_ears.py` (aviation text from `dump_corpus.mjs`)
 - `public/sounds/` — the sounds the site plays (loops as WAV so they join with no gap, the rest as MP3)
 - `assets/raw-audio/` — original recordings, untouched
 - `tools/audio/` — scripts that turned the recordings into loops and made the synthesised sounds
@@ -71,5 +73,6 @@ Radio voices: [Piper](https://github.com/rhasspy/piper) (MIT) voice en_GB-vctk-m
 [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT); phonemes by eSpeak NG through
 [phonemizer.js](https://github.com/xenova/phonemizer.js). The ATC exchanges are generated at random in the browser;
 stands, taxiways, fixes and SIDs are invented. Your own radio calls are recognised by
-[Whisper](https://github.com/openai/whisper) tiny.en (MIT), int8 ONNX export from
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), and answered by rule-based ATC logic in the page.
+[NVIDIA Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), int8 ONNX export from
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0); word frequencies for the language model from
+[wordfreq](https://github.com/rspeer/wordfreq) (data CC BY-SA 4.0). Calls are answered by rule-based ATC logic in the page.

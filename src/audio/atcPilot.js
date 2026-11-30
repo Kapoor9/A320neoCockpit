@@ -39,14 +39,14 @@ export class AtcPilot {
   }
   get radio() { return this.sys.sound?.radio; }
   get brain() { if (!this.radio) return null; this.b ??= new AtcBrain(this.radio.gen); return this.b; }
-  newFlight() { this.b?.reset(); this.show(); }
+  newFlight() { this.b?.reset(); this.show(); this.tellEars(); }
 
   // ---------------------------------------------------------------- speech recognition worker
   loadEars() {
     if (this.ears) return;
     try {
       this.ears = new Worker(new URL('./sttWorker.js', import.meta.url), { type: 'module' });
-      this.earsPct = 0; this.ears.onmessage = (e) => { const m = e.data; if (m.type === 'ready') { this.earsReady = true; this.show(); return; } if (m.type === 'progress') { this.earsPct = m.pct; return; } if (m.type === 'error' && !m.id) { this.earsFailed = m.msg; console.warn('radio ears', m.msg); return; } const j = this.jobs.get(m.id); if (!j) { if (m.type === 'error') console.warn('radio ears', m.msg); return; } this.jobs.delete(m.id); j(m.type === 'text' ? m.text : ''); };
+      this.earsPct = 0; this.ears.onmessage = (e) => { const m = e.data; if (m.type === 'ready') { this.earsReady = true; this.show(); this.tellEars(); return; } if (m.type === 'progress') { this.earsPct = m.pct; return; } if (m.type === 'error' && !m.id) { this.earsFailed = m.msg; console.warn('radio ears', m.msg); return; } const j = this.jobs.get(m.id); if (!j) { if (m.type === 'error') console.warn('radio ears', m.msg); return; } this.jobs.delete(m.id); j(m.type === 'text' ? m.text : ''); };
       this.ears.postMessage({ type: 'init', ort: ORT, base: STT });
     } catch (e) { console.warn('radio ears', e); }
   }
@@ -83,12 +83,12 @@ export class AtcPilot {
     const ok = await this.ensureMic(); if (!ok) { this.micFailed = true; this.say('note', 'Microphone not available: type your call instead (Space opens the box).'); this.box.style.display = 'block'; this.box.focus(); return; }
     if (this.earsFailed) { this.say('note', 'Speech recognition could not load here; type your call instead.'); this.micFailed = true; this.box.style.display = 'block'; this.box.focus(); return; }
     if (!this.earsReady) this.say('note', `Speech recognition still loading (${this.earsPct || 0}%), first visit only. Your call will be answered once it is ready.`);
-    this.tx = { ch, chunks: [], t: performance.now() }; this.hud.classList.add('on');
+    this.tx = { ch, chunks: (this.ring || []).splice(0), t: performance.now() }; this.hud.classList.add('on');
     if (ch.pos) this.radio?.holdFor(ch.pos, 30000);   // frequency busy while you talk (capped)
   }
   async pttUp() {
     const tx = this.tx; if (!tx) return;
-    await wait(180);   // the last syllable
+    await wait(300);   // the last syllable (SPACE is often let go a moment early)
     this.tx = null; this.hud.classList.remove('on');
     const pcm = await this.to16k(tx.chunks);
     let e = 0; for (let i = 0; i < pcm.length; i++) e += pcm[i] * pcm[i];
@@ -106,7 +106,7 @@ export class AtcPilot {
     this.radio.holdFor(pos, 20000);
     let r = null;
     try { r = brain.handle(text, pos, this.ctx()); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
-    this.show(ch);
+    this.show(ch); this.tellEars();
     const cs = brain.f.cs?.say && plain(brain.f.cs.say) + ',';   // both controllers get your callsign ready: replies start at once
     if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower']) this.radio.prime(p, cs); }
     if (!r?.say) { this.release(pos, QUIET_AFTER); return; }
@@ -116,6 +116,8 @@ export class AtcPilot {
     } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(pos, QUIET_AFTER); }
   }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
+  // the recogniser listens out a little more for this flight's words (callsign, destination, squawk, runway)
+  tellEars() { try { const w = this.brain?.contextWords?.() || []; this.ears?.postMessage({ type: 'context', words: Object.fromEntries(w.map((x) => [x, 2])) }); } catch (e) { console.warn('radio ears', e); } }
 
   // controller-initiated calls (line up, take-off clearance, handoffs, "stop!")
   async tick() {
@@ -133,7 +135,9 @@ export class AtcPilot {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
       const src = ctx.createMediaStreamSource(s), sp = ctx.createScriptProcessor(4096, 1, 1), z = ctx.createGain(); z.gain.value = 0;
-      sp.onaudioprocess = (e) => { if (this.tx) this.tx.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+      // the mic stays open: the last half second is always kept, so a word begun just before SPACE is not cut
+      const ring = []; this.ring = ring; const keep = Math.ceil((0.5 * ctx.sampleRate) / 4096);
+      sp.onaudioprocess = (e) => { const c = new Float32Array(e.inputBuffer.getChannelData(0)); if (this.tx) this.tx.chunks.push(c); else { ring.push(c); if (ring.length > keep) ring.shift(); } };
       src.connect(sp); sp.connect(z); z.connect(ctx.destination);
       this.mic = { s, sr: ctx.sampleRate }; return true;
     } catch (e) { console.warn('microphone', e); return false; }
