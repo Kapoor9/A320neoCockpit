@@ -126,7 +126,7 @@ function finish(a) {
 // phrases at the punctuation; tiny ones go with the next. Streamed speech starts with one phrase, then takes bigger
 // steps as far as this machine's speed allows (each step is made while the one before it plays).
 function chunks(text, stream) {
-  const ph = tidy(text).split(/(?<=[,;:.!?])\s+/).filter(Boolean), out = [];
+  const ph = (tidy(text).match(/[^,;:.!?]+[,;:.!?]*/g) || []).map((p) => p.trim()).filter(Boolean), out = [];
   const words = (s) => s.split(/\s+/).length;
   for (const p of ph) { const last = out[out.length - 1]; if (last && words(last) < 3) out[out.length - 1] = last + ' ' + p; else out.push(p); }
   const budget = Math.max(3, Math.min(16, Math.round(6 * rtf)));

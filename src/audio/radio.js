@@ -20,41 +20,42 @@ export const SESSION_VOICES = { ground: cg, tower: ct };   // this session's two
 const V = { w: null, state: 'off', pct: 0, step: '', rtf: 0, threads: 1, jobs: new Map(), seq: 0 };
 export const voiceState = () => V.state;
 export const voiceInfo = () => ({ state: V.state, pct: V.pct, step: V.step, rtf: V.rtf, threads: V.threads });
-let oneCore = false;
-try { oneCore = localStorage.getItem('a320.radio.oneCore') === '1'; } catch { /* storage unavailable */ }
-export function preloadVoice() {
-  if (!V.w) startVoice(!oneCore && self.crossOriginIsolated && (navigator.hardwareConcurrency || 2) >= 4 ? 2 : 1);
-  return V;
-}
-function startVoice(threads) {
+// One thread, on every browser: the voice is fast enough on one core, and Safari can stall for good when the
+// runtime runs on several. A watchdog restarts the worker once if it never gets ready (and then gives up cleanly,
+// so speech recognition and the rest of the cockpit carry on).
+export function preloadVoice() { if (!V.w) startVoice(); return V; }
+let restarts = 0;
+function startVoice() {
   let w;
   try { w = new Worker(new URL('./ttsWorker.js', import.meta.url), { type: 'module' }); } catch (e) { V.state = 'failed'; console.warn('radio voice', e); window.dispatchEvent(new Event('radio-voice-ready')); return; }
-  V.w = w; V.state = 'loading'; V.threads = threads;
+  V.w = w; V.state = 'loading'; V.threads = 1;
+  let lastSign = performance.now();   // the worker's last sign of life while loading
   const failed = (msg) => {
-    console.warn('radio voice', msg); V.state = 'failed'; V.step = String(msg);
+    if (V.w !== w) return;
+    console.warn('radio voice', msg);
+    if (restarts < 1) {   // once more, from scratch (the download is cached by then)
+      restarts++; clearInterval(dog); w.terminate(); V.w = null;
+      const keep = [...V.jobs.entries()]; startVoice();
+      for (const [id, j] of keep) V.w?.postMessage({ ...j.msg, id });
+      return;
+    }
+    clearInterval(dog); V.state = 'failed'; V.step = String(msg);
     for (const j of V.jobs.values()) j.end('no voice'); V.jobs.clear();
     window.dispatchEvent(new Event('radio-voice-ready'));
   };
-  w.onerror = (e) => failed(e.message || 'worker error');
+  const dog = setInterval(() => { if (V.state === 'loading' && performance.now() - lastSign > 40000) failed('voice stalled at: ' + V.step); else if (V.state !== 'loading') clearInterval(dog); }, 2000);
+  w.onerror = (e) => { e.preventDefault?.(); failed(e.message || 'worker error'); };
   w.onmessage = (e) => {
     const m = e.data;
-    if (m.type === 'step') { V.step = m.msg; return; }
-    if (m.type === 'progress') { V.pct = m.pct; return; }
+    if (m.type === 'step') { V.step = m.msg; lastSign = performance.now(); return; }
+    if (m.type === 'progress') { V.pct = m.pct; lastSign = performance.now(); return; }
     if (m.type === 'ready') { V.state = 'ready'; V.rtf = m.rtf; V.threads = m.threads; window.dispatchEvent(new Event('radio-voice-ready')); return; }
-    if (m.type === 'error' && m.id == null) {
-      if (m.msg === 'warmup-stalled' && threads > 1) {   // this browser stalls on several cores (Safari): one core, remembered
-        oneCore = true; try { localStorage.setItem('a320.radio.oneCore', '1'); } catch { /* storage unavailable */ }
-        const keep = [...V.jobs.entries()]; w.terminate(); V.w = null; startVoice(1);
-        for (const [id, j] of keep) V.w?.postMessage({ ...j.msg, id });   // queued speech is asked again
-        return;
-      }
-      failed(m.msg); return;
-    }
+    if (m.type === 'error' && m.id == null) { failed(m.msg); return; }
     const j = V.jobs.get(m.id); if (!j) return;
     if (m.type === 'chunk') { if (m.last) V.jobs.delete(m.id); j.chunk({ pcm: m.pcm, rate: m.rate, last: m.last, text: m.text }); if (m.last) j.end(null); return; }
     if (m.type === 'error') { V.jobs.delete(m.id); j.end(m.msg); }
   };
-  w.postMessage({ type: 'init', base: TTS, threads });
+  w.postMessage({ type: 'init', base: TTS, threads: 1 });
   setTimeout(() => { if (V.state === 'loading') window.dispatchEvent(new Event('radio-voice-ready')); }, 45000);   // slow first download: speech recognition does not wait for ever
 }
 // speech for one transmission: chunk(c) for every phrase as it is made, end(err) once at the end
