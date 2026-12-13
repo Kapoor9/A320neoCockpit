@@ -6,6 +6,7 @@
 import { AtcBrain } from './atcBrain.js';
 import { STATIONS, voiceState } from './radio.js';
 import { plain } from './atcPhrases.js';
+import { PLACE } from '../world/airport.js';
 
 const ORT = new URL('../../vendor/tts/ort.wasm.min.mjs', import.meta.url).href;
 const STT = new URL('../../vendor/stt/', import.meta.url).href;
@@ -152,7 +153,7 @@ export class AtcPilot {
 
   // ---------------------------------------------------------------- on-screen strip: frequency, callsign, last calls
   show(ch = this.txStation()) {
-    const name = { ground: 'Delhi Ground', tower: 'Delhi Tower' }[ch.pos] || '';
+    const name = { ground: PLACE.ground, tower: PLACE.tower }[ch.pos] || '';
     this.hud.querySelector('.fq').textContent = `${ch.name} ${ch.f || ''}${name ? ' · ' + name : ''}`;
     this.hud.querySelector('.cs').textContent = this.b?.callsign ? '· ' + this.b.callsign : '· SPACE to talk';
   }

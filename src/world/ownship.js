@@ -7,7 +7,7 @@
 // Keyboard: Q / A thrust levers up / down (A stops at idle; Shift+A for reverse) · B brakes (hold) · Shift+B parking
 // brake · Z / X steer left / right
 // (hold; the tiller centres when let go) · P push-back (the tug pushes you onto the taxilane, facing the way ATC said).
-import { STANDS, OWN_STAND, RUNWAYS, FLOW } from './airport.js';
+import { STANDS, OWN_STAND, RUNWAYS, pushFace } from './airport.js';
 
 const WB = 12.64, MASS = 64000, G = 9.81, TMAX = 110000, KT = 1.94384;
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
@@ -71,9 +71,10 @@ export class Ownship {
     // the tug moves the main gear along this path (the fuselage stays tangent to it): straight back towards the
     // taxilane, then a quarter turn that swings the tail away from the way the aircraft is to face, ending on the
     // taxilane centreline
-    face = face || this.sys.atc?.brain?.f?.face || (FLOW === 'west' ? 'east' : 'west');   // as ATC approved, else towards the departure flow
+    face = face || this.sys.atc?.brain?.f?.face || pushFace(OWN_STAND, this.sys.atc?.brain?.f?.rwy);   // as ATC approved, else towards the departure runway
     const st = this.stand, f = fwd(this.hdg), M0 = [...this.m], back = [-f[0], -f[1]], R = 34;
-    const tail = face === 'east' ? [-1, 0] : face === 'west' ? [1, 0] : face === 'north' ? [0, -1] : [0, 1];
+    const fv = face === 'east' ? [1, 0] : face === 'west' ? [-1, 0] : face === 'north' ? [0, 1] : [0, -1], perp = [-back[1], back[0]];
+    const sgn = perp[0] * -fv[0] + perp[1] * -fv[1] >= 0 ? 1 : -1, tail = [perp[0] * sgn, perp[1] * sgn];   // the tail swings away from the facing
     const toLane = Math.abs((st.laneAt[0] - M0[0]) * back[0] + (st.laneAt[1] - M0[1]) * back[1]);
     const straight = Math.max(0, toLane - R), pts = [M0];
     for (let s2 = 1; s2 <= straight; s2 += 1) pts.push([M0[0] + back[0] * s2, M0[1] + back[1] * s2]);

@@ -1,3 +1,4 @@
+import { PLACE, DEP, ARR, STANDS, OWN_STAND } from '../world/airport.js';
 // The checklist card: a sheet of paper beside the cockpit, in the order of the A320 normal procedures.
 // Each phase has the steps to do (where, what - written for someone new to the aircraft) and then its normal
 // checklist (standard item / response). Steps tick themselves when the aircraft is really in that state, the
@@ -23,7 +24,7 @@ const PHASES = [
     ],
     check: [['GEAR PINS & COVERS', 'REMOVED'], ['FUEL QUANTITY', '___ KG'], ['SEAT BELTS', 'ON', (v) => v('signsIntLt.seatBelts') === 0], ['ADIRS', 'NAV', (v) => [1, 2, 3].every((i) => v('adirs.irSel' + i) === 1)], ['BARO REF', '___ SET (BOTH)']] },
 
-  { name: 'BEFORE START', note: 'Doors closed, start-up approved by Delhi Ground (121.800).',
+  { name: 'BEFORE START', note: `Doors closed, start-up approved by ${PLACE.ground} (${PLACE.freq.ground}).`,
     steps: [
       ['ovhd', 'EXT LT', 'BEACON: ON (red flashing light: engines about to start, stay clear).', (v) => v('extLt.beacon') === 0],
       ['ped', 'PARKING BRK', 'Parking brake handle: ON.', (v) => !!v('parkBrake.handle')],
@@ -50,7 +51,7 @@ const PHASES = [
     ],
     check: [['ANTI ICE', 'AS RQRD'], ['ECAM STATUS', 'CHECKED'], ['PITCH TRIM', '___ %'], ['RUDDER TRIM', 'ZERO']] },
 
-  { name: 'TAXI', note: 'Taxi clearance from Delhi Ground.',
+  { name: 'TAXI', note: `Taxi clearance from ${PLACE.ground}.`,
     steps: [
       ['ovhd', 'EXT LT', 'NOSE: TAXI. RWY TURN OFF: ON.', (v) => v('extLt.nose') === 1 && v('extLt.rwyTurnOff') === 0],
       ['main', 'AUTO BRK', 'AUTO BRK: MAX (for a rejected take-off).', (v) => !!v('gearBrake.abrkMAX')],
@@ -59,7 +60,7 @@ const PHASES = [
     ],
     check: [['FLIGHT CONTROLS', 'CHECKED (BOTH)'], ['FLT INST', 'CHECKED (BOTH)'], ['BRIEFING', 'CONFIRMED'], ['FLAP SETTING', 'CONF ___ (BOTH)', (v) => (v('flaps.lever') ?? 0) >= 1], ['RADAR & PRED W/S', 'ON & AUTO'], ['ENG MODE SEL', 'AS RQRD'], ['ECAM MEMO', 'T.O NO BLUE']] },
 
-  { name: 'LINE-UP', note: 'Cleared by Delhi Tower (118.700) to line up.',
+  { name: 'LINE-UP', note: `Cleared by ${PLACE.tower} (${PLACE.freq.tower}) to line up.`,
     steps: [
       ['ped', 'ATC / TCAS', 'XPDR: AUTO. TCAS: TA/RA.', (v) => v('atc.xpdrMode') >= 1 && v('atc.tcasMode') === 2],
       ['ovhd', 'EXT LT', 'STROBE: ON. LAND L and LAND R: ON. NOSE: T.O.', (v) => v('extLt.strobe') === 0 && v('extLt.landL') === 0 && v('extLt.landR') === 0 && v('extLt.nose') === 0],
@@ -96,7 +97,7 @@ const PHASES = [
     ],
     check: [['APU BLEED', 'ON'], ['ENGINES', 'OFF', (v) => !v('engPanel.master1') && !v('engPanel.master2')], ['SEAT BELTS', 'OFF', (v) => v('signsIntLt.seatBelts') === 1], ['EXT LT', 'AS RQRD'], ['FUEL PUMPS', 'OFF'], ['PARK BRK & CHOCKS', 'AS RQRD']] },
 
-  { name: 'RADIO CALLS', note: 'Hold SPACE to talk on the frequency your RMP is tuned to (VHF 1: Ground 121.800; press TRANSFER for Tower 118.700). Any airline and number works as a callsign. Wrong readbacks get corrected; Ground and Tower also call you on their own.', steps: [], check: [], get calls() { return CALLS; } },
+  { name: 'RADIO CALLS', note: `Hold SPACE to talk on the frequency your RMP is tuned to (VHF 1: Ground ${PLACE.freq.ground}; press TRANSFER for Tower ${PLACE.freq.tower}). Any airline and number works as a callsign. Wrong readbacks get corrected; Ground and Tower also call you on their own.`, steps: [], check: [], get calls() { return CALLS; } },
   { name: 'SECURING THE AIRCRAFT', note: 'Leaving the aircraft.',
     steps: [
       ['ovhd', 'ADIRS', 'IR 1, 2 and 3: OFF.', (v) => [1, 2, 3].every((i) => v('adirs.irSel' + i) === 0)],
@@ -105,34 +106,36 @@ const PHASES = [
     check: [['OXYGEN', 'OFF', (v) => !v('oxygen.crewOxy')], ['EMER EXIT LT', 'OFF', (v) => v('signsIntLt.emerExit') === 2], ['EFBs', 'OFF'], ['BATTERIES', 'OFF', (v) => !v('elec.bat1') && !v('elec.bat2')]] },
 ];
 
-// radio calls you can make (hold SPACE): [station, what to say]
+// radio calls you can make (hold SPACE): [station, what to say] - worded for the airport in use
+const US = PLACE.style === 'us', CS = US ? 'JetBlue 245' : 'Indigo 245', RW = DEP[0], RWS = RW.replace(/L$/, ' left').replace(/R$/, ' right');
+const GF = PLACE.freq.ground.padEnd(7, '0'), TF = PLACE.freq.tower.padEnd(7, '0'), DEST = US ? 'Boston' : 'Mumbai', PRS = US ? 'altimeter' : 'QNH';
+const OWN = STANDS.find((s) => s.id === OWN_STAND), GATE = (US ? 'gate ' : 'stand ') + (OWN?.num || OWN_STAND);
 const CALLS = [
-  ['GROUND 121.800', 'Delhi Ground, Indigo 245, good morning  (first call: your callsign is kept for the flight)'],
-  ['GROUND', 'Delhi Ground, Indigo 245, radio check 121.8'],
-  ['GROUND', 'Indigo 245, request QNH  /  request weather  /  request information'],
-  ['GROUND', 'Indigo 245, request time check'],
-  ['GROUND', 'Indigo 245, request clearance to Mumbai  (or: ready to copy, then say the destination)'],
-  ['GROUND', 'Read back the clearance: cleared to Mumbai, PARVA 2 Alpha, runway 29 right, climb 4000 feet, squawk 4521, Indigo 245'],
-  ['GROUND', 'Indigo 245, request start up'],
-  ['GROUND', 'Indigo 245, stand 12, request push back  /  ready for push and start'],
-  ['GROUND', 'Read back: push back approved, facing east, Indigo 245'],
-  ['GROUND', 'Indigo 245, request taxi  (with both engines running)'],
-  ['GROUND', 'Read back: holding point runway 29 right via Alpha, Bravo, Indigo 245'],
-  ['GROUND', 'Indigo 245, request runway 28'],
-  ['GROUND', 'Indigo 245, say Tower frequency'],
-  ['GROUND', 'Read back the handoff: 118.7, Indigo 245, good day'],
-  ['GROUND', 'Indigo 245, request taxi back to stand'],
-  ['GROUND', 'Delhi Ground, Indigo 245, vacated runway 28 via November 4  (after landing)'],
-  ['ANY', 'Say again  /  say again for Indigo 245'],
+  [`GROUND ${GF}`, `${PLACE.ground}, ${CS}, good morning  (first call: your callsign is kept for the flight)`],
+  ['GROUND', `${PLACE.ground}, ${CS}, radio check ${PLACE.freq.ground}`],
+  ['GROUND', `${CS}, request ${PRS}  /  request weather  /  request information`],
+  ['GROUND', `${CS}, request time check`],
+  ['GROUND', `${CS}, request clearance to ${DEST}  (or: ready to copy, then say the destination)`],
+  ['GROUND', `Read back the clearance: cleared to ${DEST}, ${US ? 'Kennedy 5 departure, maintain 5000' : 'PARVA 2 Alpha, runway ' + RWS + ', climb 4000 feet'}, squawk 4521, ${CS}`],
+  ['GROUND', `${CS}, request start up`],
+  ['GROUND', `${CS}, ${GATE}, request push back  /  ready for push and start`],
+  ['GROUND', `Read back: push back approved, facing (the way Ground says), ${CS}`],
+  ['GROUND', `${CS}, request taxi  (with both engines running)`],
+  ['GROUND', `Read back: ${US ? 'runway ' + RWS + ', taxi via (the route Ground gives)' : 'holding point runway ' + RWS + ' via (the route Ground gives)'}, ${CS}`],
+  ['GROUND', `${CS}, say Tower frequency`],
+  ['GROUND', `Read back the handoff: ${PLACE.freq.tower}, ${CS}, good day`],
+  ['GROUND', `${CS}, request taxi back to ${US ? 'the gate' : 'stand'}`],
+  ['GROUND', `${PLACE.ground}, ${CS}, clear of runway ${ARR[0]} (after landing)`],
+  ['ANY', `Say again  /  say again for ${CS}`],
   ['ANY', 'Roger  /  Wilco  /  Standing by  (no reply needed)'],
-  ['TOWER 118.700', 'Delhi Tower, Indigo 245, holding point runway 29 right, ready for departure'],
-  ['TOWER', 'Read back: holding short runway 29 right, Indigo 245'],
-  ['TOWER', 'Read back: line up and wait runway 29 right, Indigo 245'],
-  ['TOWER', 'Indigo 245, lined up, ready  /  request take off'],
-  ['TOWER', 'Read back: cleared for take off runway 29 right, Indigo 245'],
-  ['TOWER', 'Indigo 245, rejecting take off  /  stopping'],
-  ['TOWER', 'Read back the handoff: 126.35, Indigo 245, good day'],
-  ['ANY', 'Mayday mayday mayday, Indigo 245, engine fire  (emergency)'],
+  [`TOWER ${TF}`, `${PLACE.tower}, ${CS}, ${US ? 'holding short runway ' + RWS + ', ready' : 'holding point runway ' + RWS + ', ready for departure'}`],
+  ['TOWER', `Read back: holding short runway ${RWS}, ${CS}`],
+  ['TOWER', `Read back: line up and wait runway ${RWS}, ${CS}`],
+  ['TOWER', `${CS}, lined up, ready  /  request take off`],
+  ['TOWER', `Read back: cleared for take off runway ${RWS}, ${CS}`],
+  ['TOWER', `${CS}, rejecting take off  /  stopping`],
+  ['TOWER', `Read back the handoff: ${PLACE.freq.departure}, ${CS}, good day`],
+  ['ANY', `Mayday mayday mayday, ${CS}, engine fire  (emergency)`],
   ['ANY', 'Thank you, good day  (sign-off after a handoff)'],
 ];
 

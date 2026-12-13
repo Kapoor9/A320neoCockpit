@@ -169,6 +169,7 @@ function boxes(list, glazing = 1) {   // list of [e, n, w, d, h, rot, color]
 
 export function buildBuildings() {
   const grp = new THREE.Group(); grp.name = 'buildings';
+  if (!BUILDINGS) return grp;   // JFK: the buildings come from the photo scenery
   const L = [];
   const B = BUILDINGS;
   // Terminal 3: processor, connector, pier (glazed), and the multi-storey car park in front

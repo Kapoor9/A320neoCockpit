@@ -72,7 +72,7 @@ export class World {
     this.shadows = new SunShadows(); this.quality = null;
     this.grass = new Grass(this.scene);
     // obstacle lights: control tower and terminal roofs (steady red), tall Aerocity towers
-    { const L = new LightSet(); const [te, tn] = BUILDINGS.tower.c; L.add(te, tn, BUILDINGS.tower.h + 11, 'red', 1.2, null, 0, 0, 0, 0, 2);
+    if (BUILDINGS) { const L = new LightSet(); const [te, tn] = BUILDINGS.tower.c; L.add(te, tn, BUILDINGS.tower.h + 11, 'red', 1.2, null, 0, 0, 0, 0, 2);
       for (const [e, n] of [[-1190, 30], [-690, 30], [1940, -10], [2340, -10]]) L.add(e, n, 30, 'red', 0.8, null, 0, 0, 0, 0, 1);
       this.scene.add(L.build()); }
     this.photo = new PhotoScenery(this); this.photoOn = false;

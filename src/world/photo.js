@@ -4,7 +4,7 @@
 // sharp and the taxi logic still matches what you see. The Scenery button switches it off.
 // If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
 import * as THREE from 'three';
-import { ORIGIN, RUNWAYS, NET } from './airport.js';
+import { ORIGIN, RUNWAYS, NET, APRONS, STANDS } from './airport.js';
 import { U } from './shade.js';
 
 // Cesium ion token for kapoor9.github.io only, read-only. A token pasted in the settings box replaces it.
@@ -30,7 +30,8 @@ function flatMask() {
   const line = (pts, w) => { c.lineWidth = w * S; c.beginPath(); pts.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.stroke(); };
   for (const r of RUNWAYS) line([r.P(-80), r.P(r.len + 80)], r.w + 40);
   for (const e of NET.edges) if (e.kind !== 'runway') line(e.pts, e.kind === 'stand' ? 46 : 40);
-  for (const [e0, e1, n0, n1] of [[-1720, -90, 140, 640], [1810, 2500, 40, 205]]) c.fillRect(X(e0 - 10), Y(n1 + 10), (e1 - e0 + 20) * S, (n1 - n0 + 20) * S);
+  for (const poly of APRONS) { c.beginPath(); poly.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill(); c.lineWidth = 20 * S; c.stroke(); }
+  for (const s of STANDS) { c.beginPath(); c.arc(X(s.stop[0]), Y(s.stop[1]), 40 * S, 0, Math.PI * 2); c.fill(); }   // photo aircraft parked at our gates
   const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = false; return t;
 }
 const MASK = { value: null };

@@ -4,7 +4,7 @@
 // frame, so they stay sharp at any distance. Taxiways: yellow centreline and edge lines, holding-position markings
 // (two solid, two dashed lines) at every runway holding point, stand lead-in lines, stop bars and stand numbers.
 import * as THREE from 'three';
-import { RUNWAYS, NET, STANDS, T3 } from './airport.js';
+import { RUNWAYS, NET, STANDS, APRONS } from './airport.js';
 import { worldMaterial } from './shade.js';
 
 const V = (e, n, y = 0) => new THREE.Vector3(e, y, -n);
@@ -199,9 +199,8 @@ export function buildPavement() {
   group.add(new THREE.Mesh(merge(taxiParts), taxiMat));
 
   // ---------------- aprons: concrete slabs with joints, oil stains; floodlit at night
-  const APRONS = [[-1720, -90, 140, 640], [1810, 2500, 40, 205]];
-  const apronGeo = [];
-  for (const [e0, e1, n0, n1] of APRONS) apronGeo.push({ pos: [e0, 0.035, -n0, e1, 0.035, -n0, e1, 0.035, -n1, e0, 0.035, -n1], tw: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], idx: [0, 1, 2, 0, 2, 3] });
+  const apronGeo = [];   // convex outlines (airport.js), drawn as fans
+  for (const poly of APRONS) { const pos = [], tw = [], idx = []; poly.forEach(([e, n], i) => { pos.push(e, 0.035, -n); tw.push(0, 0, 0); if (i >= 2) idx.push(0, i - 1, i); }); apronGeo.push({ pos, tw, idx }); }
   const CONCRETE_FRAG = /* glsl */`
     vec2 p = vW.xz; vec3 col = concrete(p, 7.5);
     float yel = 0.0, tyre = 0.0;
@@ -243,16 +242,16 @@ export function buildPavement() {
   group.add(new THREE.Mesh(pg, worldMaterial({ name: 'paint', attributes: 'attribute vec3 color;', varyings: 'varying vec3 vC;', vert: 'vC = color;', polygonOffset: 4, frag: 'alb = vC * (0.72 + 0.28 * fbm(vW.xz * 1.5)); rough = 0.6;' })));
 
   // ---------------- stand numbers painted on the apron (yellow on black), one texture
-  const sn = STANDS.length, cw = 64, cv = document.createElement('canvas'); cv.width = cw * sn; cv.height = 48; const c = cv.getContext('2d');
-  c.fillStyle = '#111'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#d6a21c'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = "600 38px 'Barlow Semi Condensed', sans-serif";
-  STANDS.forEach((s, i) => c.fillText(s.id, i * cw + cw / 2, 26));
+  const sn = STANDS.length, cw = 64, ch = 48, cols = 32, rows = Math.ceil(sn / cols), cv = document.createElement('canvas'); cv.width = cw * cols; cv.height = ch * rows; const c = cv.getContext('2d');
+  c.fillStyle = '#111'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#d6a21c'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = "600 34px 'Barlow Semi Condensed', sans-serif";
+  STANDS.forEach((s, i) => c.fillText(s.num || s.id, (i % cols) * cw + cw / 2, Math.floor(i / cols) * ch + 26));
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 8;
   const npos = [], nuv = [], nidx = [];
   STANDS.forEach((s, i) => {
     const dir = [s.stop[0] - s.laneAt[0], s.stop[1] - s.laneAt[1]], l = Math.hypot(...dir), u = [dir[0] / l, dir[1] / l], t = [-u[1], u[0]];
     const c0 = [s.laneAt[0] + u[0] * 22, s.laneAt[1] + u[1] * 22], hw = 2.6, hh = 2.0, k = npos.length / 3;
     // readable for a pilot taxiing in (text upright when facing the stand)
-    for (const [a, b, uu, vv] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) { const x = c0[0] + t[0] * -a * hw + u[0] * b * hh, y = c0[1] + t[1] * -a * hw + u[1] * b * hh; npos.push(x, 0.085, -y); nuv.push((i + uu) / sn, vv); }
+    for (const [a, b, uu, vv] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) { const x = c0[0] + t[0] * -a * hw + u[0] * b * hh, y = c0[1] + t[1] * -a * hw + u[1] * b * hh; npos.push(x, 0.085, -y); nuv.push(((i % cols) + uu) / cols, 1 - (Math.floor(i / cols) + 1 - vv) / rows); }
     nidx.push(k, k + 1, k + 2, k, k + 2, k + 3);
   });
   const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(npos, 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(nuv, 2)); ng.setIndex(nidx);

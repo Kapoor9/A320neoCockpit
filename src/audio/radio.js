@@ -1,4 +1,4 @@
-// VHF radio: Delhi Ground (121.800) and Delhi Tower (118.700).
+// VHF radio: the airport's Ground and Tower (Kennedy Ground 121.900 / Tower 119.100 at JFK, Delhi 121.800 / 118.700).
 // Background traffic is made up on the spot (atcPhrases.js) and replies to you come from the controller logic
 // (atcBrain.js). Everything is spoken by one in-browser voice model (ttsWorker.js: Piper, a light model that runs
 // several times faster than real time on a single ordinary CPU core, no graphics card), so anything can be said,
@@ -8,9 +8,9 @@
 // Each transmission gets its own radio sound: carrier hiss and squelch, band-limited overdriven voice, signal
 // strength, fading on weak signals, squelch tail.
 import { AtcGen, crewVoice, controllerVoices, plain } from './atcPhrases.js';
-import { FLOW } from '../world/airport.js';
+import { FLOW, PLACE } from '../world/airport.js';
 
-export const STATIONS = { '121.8': 'ground', '118.7': 'tower' };   // frequency (MHz, as the RMP shows it) -> position
+export const STATIONS = { [PLACE.freq.ground]: 'ground', [PLACE.freq.tower]: 'tower' };   // frequency (MHz, as the RMP shows it) -> position
 const rnd = (a, b) => a + Math.random() * (b - a);
 const TTS = new URL('../../vendor/tts/', import.meta.url).href;
 const [cg, ct] = controllerVoices();

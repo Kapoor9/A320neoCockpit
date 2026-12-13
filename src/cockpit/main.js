@@ -73,7 +73,7 @@ const bounce = new THREE.PointLight(0xe9e3d8, 0.8, 2.6, 2); bounce.position.set(
 
 const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 60);
 const { refs } = buildCockpit(scene);
-// the outside world (Delhi IGI), drawn first with its own camera; the cockpit is drawn over it
+// the outside world (New York JFK, or Delhi with ?apt=VIDP), drawn first with its own camera; the cockpit is drawn over it
 const world = new World({ lite: LITE });
 if (/[?&](phototest|debug)\b/.test(location.search)) window.__world = world;   // test hook
 // drone view: fly around the airport (C); the cockpit is hidden and your aircraft is drawn outside meanwhile
@@ -217,7 +217,7 @@ if (screens) screens.onChange = contentChanged;
 systems = new Systems(sim, { ...lighting, screens }); sim.systems = systems;
 const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
-systems.atc = new AtcPilot(sim, systems);   // hold SPACE to talk to Delhi Ground / Tower
+systems.atc = new AtcPilot(sim, systems);   // hold SPACE to talk to Ground / Tower
 own = new Ownship(world, sim, systems); systems.own = own;   // your aircraft rolling on the ground
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 1500);   // the radio voice loads in the background from the start, so it is ready when the batteries go on

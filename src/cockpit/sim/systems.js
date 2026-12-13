@@ -1,3 +1,4 @@
+import { PLACE } from '../../world/airport.js';
 // A320 aircraft systems, on the ground, engines stopped (engines, autopilot and flight model come in phase 5).
 // Reads controls by their fixed ids, works out what is powered / pressurised / running, and sets every light,
 // display and cockpit lighting level. Nothing here refers to 3D geometry; the cockpit only *shows* the results.
@@ -30,7 +31,7 @@ export class Systems {
       ap: { ap1: false, ap2: false, athr: false, cont: false, onceT: -99, athrOffT: -99 },
       // FCU: power-up state - speed, heading and V/S managed (dashes, dot), altitude 100 ft
       fcuS: { spd: 100, hdg: 0, alt: 100, vs: 0, spdSel: false, hdgSel: false, vsSel: false, prevSpd: 0, prevHdg: 0, prevVs: 0, mach: false, trk: false, baro: [1013, 1013], std: [false, false], inHg: [false, false] },
-      rmp: [0, 1].map(() => ({ ch: 'VHF1', freq: { VHF1: ['121.800', '118.700'], VHF2: ['121.500', '122.800'], VHF3: ['DATA', '131.725'], HF1: ['2.850', '3.016'], HF2: ['5.505', '6.604'] } })),
+      rmp: [0, 1].map(() => ({ ch: 'VHF1', freq: { VHF1: [PLACE.freq.ground.padEnd(7, '0'), PLACE.freq.tower.padEnd(7, '0')], VHF2: ['121.500', '122.800'], VHF3: ['DATA', '131.725'], HF1: ['2.850', '3.016'], HF2: ['5.505', '6.604'] } })),
     };
     this.screensState = {};
     sim.on((c, ev, data) => this.onEvent(c, ev, data));

@@ -1,23 +1,26 @@
-// The controller you talk to (Delhi Ground 121.800, Delhi Tower 118.700): understands the pilot's call (already turned
-// into text), keeps the flight's details and answers with ICAO phraseology - never the same wording twice in a row,
+// The controller you talk to (Kennedy Ground / Tower at JFK, Delhi Ground / Tower at Delhi): understands the pilot's call
+// (already turned into text), keeps the flight's details and answers in the airport's phraseology (US at JFK, ICAO at Delhi) - never the same wording twice in a row,
 // and a repeated request gets an answer that says the same thing differently.
 // The first call fixes the callsign for the flight; the flight is kept for this browser session only.
 // Everything is rules and phrase banks: no network, no outside service. To add a call: add a pattern in INTENTS and
 // an entry in the handler table (H) below; wording lives in BANK.
 import { dig, rwy, freq, GROUND, TOWER, DEPARTURE, setRng, S, plain } from './atcPhrases.js';
-import { OWN_STAND, FLOW } from '../world/airport.js';
+import { OWN_STAND, FLOW, PLACE, pushFace } from '../world/airport.js';
 
 // Every choice the controller makes (wording, squawk, route, runway roll...) comes from a seeded generator kept in the
 // flight state. Replaying the same state gives the same reply, so likely replies can be voiced before you call.
 let RNG = Math.random;
 const R = () => RNG(), pick = (a) => a[Math.floor(R() * a.length)], chance = (p) => R() < p, int = (a, b) => a + Math.floor(R() * (b - a + 1));
 const STORE = 'a320.atc.flight';
-const CITIES = ['Mumbai', 'Bengaluru', 'Bangalore', 'Chennai', 'Kolkata', 'Hyderabad', 'Goa', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow', 'Srinagar', 'Guwahati', 'Kochi', 'Cochin', 'Amritsar', 'Chandigarh', 'Varanasi', 'Patna', 'Indore', 'Nagpur', 'Bhopal', 'Leh', 'Dehradun', 'Dubai', 'Doha', 'London', 'Heathrow', 'Frankfurt', 'Singapore', 'Bangkok', 'Kathmandu', 'Abu Dhabi', 'Riyadh', 'Paris', 'Tokyo', 'Colombo', 'Dhaka', 'Male', 'Muscat', 'Sharjah', 'Kuala Lumpur', 'Hong Kong', 'Istanbul', 'New York', 'Toronto'];
-const FIXES = ['PARVA', 'SIPRA', 'BUBIM', 'NIKAS', 'GUDUM', 'LUMAN', 'AKBAN', 'TELAP', 'RIDAV', 'OSKAN', 'MOLAD', 'KAMRI'];
+const CITIES = ['Boston', 'Washington', 'Dulles', 'Chicago', 'Atlanta', 'Miami', 'Orlando', 'Lauderdale', 'Tampa', 'Los Angeles', 'San Francisco', 'Las Vegas', 'Seattle', 'Denver', 'Dallas', 'Houston', 'Toronto', 'Montreal', 'San Juan', 'Cancun', 'Dublin', 'Madrid', 'Rome', 'Tel Aviv', 'Mexico City', 'Delhi', 'Mumbai', 'Bengaluru', 'Bangalore', 'Chennai', 'Kolkata', 'Hyderabad', 'Goa', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow', 'Srinagar', 'Guwahati', 'Kochi', 'Cochin', 'Amritsar', 'Chandigarh', 'Varanasi', 'Patna', 'Indore', 'Nagpur', 'Bhopal', 'Leh', 'Dehradun', 'Dubai', 'Doha', 'London', 'Heathrow', 'Frankfurt', 'Singapore', 'Bangkok', 'Kathmandu', 'Abu Dhabi', 'Riyadh', 'Paris', 'Tokyo', 'Colombo', 'Dhaka', 'Male', 'Muscat', 'Sharjah', 'Kuala Lumpur', 'Hong Kong', 'Istanbul', 'New York', 'Toronto'];
+const FIXES = PLACE.fixes;
 const NATO_WORDS = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu';
 const TWY = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'Juliet', 'Kilo', 'Lima', 'Mike', 'November', 'Papa', 'Sierra', 'Tango', 'Victor', 'Whiskey', 'Yankee', 'Zulu'];
-const SPOKEN = { spicejet: 'Spice jet', speedbird: 'Speed bird', ifly: 'Eye fly', akasa: 'Akasa', indigo: 'Indigo' };
-const STATION = { ground: 'Delhi Ground', tower: 'Delhi Tower' };
+const SPOKEN = { spicejet: 'Spice jet', speedbird: 'Speed bird', ifly: 'Eye fly', akasa: 'Akasa', indigo: 'Indigo', jetblue: 'Jet Blue', endeavor: 'Endeavor', republic: 'Republic', alaska: 'Alaska', shamrock: 'Shamrock', american: 'American', delta: 'Delta', united: 'United' };
+const STATION = { ground: PLACE.ground, tower: PLACE.tower };
+const OPP = { east: 'west', west: 'east', north: 'south', south: 'north' };
+const US = PLACE.style === 'us', PR = US ? 'altimeter' : 'Q N H', HP = US ? 'runway' : 'holding point runway', HPS = US ? 'runway' : 'holding point';
+const GN = PLACE.ground, TN = PLACE.tower, DN = PLACE.departure, BYE2 = US ? 'so long' : 'namaste';
 
 // ------------------------------------------------------------------ what the pilot said, cleaned up
 const NUM = { zero: '0', oh: '0', one: '1', two: '2', three: '3', tree: '3', four: '4', five: '5', fife: '5', six: '6', seven: '7', eight: '8', nine: '9', niner: '9' };
@@ -33,14 +36,16 @@ export function normalize(raw) {
 // ------------------------------------------------------------------ misheard words -> the word that was meant
 // Speech recognition hears "deli ground", "texi", "push bag", "in the go 245": phrase fixes first, then every word is
 // matched to the radio vocabulary with a small spelling tolerance (1 letter on short words, 2 on long ones).
-const AIRLINE_WORDS = ['indigo', 'spicejet', 'akasa', 'vistara', 'emirates', 'qatari', 'etihad', 'speedbird', 'lufthansa', 'singapore', 'thai', 'saudia', 'united', 'virgin', 'allied', 'express', 'india', 'air', 'gulf', 'france', 'japan', 'china', 'british', 'american', 'delta', 'qantas', 'turkish', 'oman', 'kuwaiti', 'cathay', 'alliance'];
+const AIRLINE_WORDS = ['jetblue', 'endeavor', 'republic', 'alaska', 'shamrock', 'indigo', 'spicejet', 'akasa', 'vistara', 'emirates', 'qatari', 'etihad', 'speedbird', 'lufthansa', 'singapore', 'thai', 'saudia', 'united', 'virgin', 'allied', 'express', 'india', 'air', 'gulf', 'france', 'japan', 'china', 'british', 'american', 'delta', 'qantas', 'turkish', 'oman', 'kuwaiti', 'cathay', 'alliance'];
 // words a misheard word may be corrected TO: everyday radio words, callsigns, the alphabet, cities. Words that change
 // what happens in a serious way (mayday, reject, abort, stop, emergency) are never guessed: they must be heard clearly.
-const VOCAB = new Set(('delhi ground tower delivery departure request requesting clearance pushback startup taxi takeoff ready runway holding point short lined wait cleared squawk qnh weather information atis radio check vacated stand gate frequency wilco roger copy standby affirm negative approved facing east west destination temperature morning afternoon evening namaste contact monitor engines running heading metar position traffic '
+const VOCAB = new Set(('kennedy altimeter delhi ground tower delivery departure request requesting clearance pushback startup taxi takeoff ready runway holding point short lined wait cleared squawk qnh weather information atis radio check vacated stand gate frequency wilco roger copy standby affirm negative approved facing east west north south destination temperature morning afternoon evening namaste contact monitor engines running heading metar position traffic '
   + NATO_WORDS + ' ' + AIRLINE_WORDS.join(' ') + ' ' + CITIES.join(' ').toLowerCase()).split(/\s+/));
 // everyday words that are never "corrected" even when close to a radio word (about/abort, where/tower, ...)
 const KEEP = new Set('about above after again also back been before being both bring call came come could does done down each even every from give going good have here into just keep know last like look make many maybe more most much must need next only other over please right said same some such take than thank thanks that them then there these they this those time today tomorrow very want well were what when where which while will with would your yours left right stop power water about after hello sorry truck catering weather'.split(' '));
 const PHRASES = [
+  [/\b(canady|kenedy|kennedys|kenned[ie]|canidy|kennedy's)\b(?= (ground|tower|delivery|clearance|departure))/g, 'kennedy'], [/\bjet\s?blue\b|\bjet blew\b/g, 'jetblue'],
+  [/\b(alti meter|ultimeter|altimeters)\b/g, 'altimeter'],
   [/\b(deli|delly|dilly|dilli|dehli|delhis|daily|deli's|dili)\b(?= (ground|tower|delivery|departure))/g, 'delhi'],
   [/\bpush(ed)?\s+(bag|pack|bank|back|backed|pack)\b/g, 'pushback'], [/\bpush and start\b/g, 'pushback and startup'],
   [/\btake\s+(of|on|up|off)\b/g, 'takeoff'], [/\bstart(ed)?\s+(up|app|op)\b/g, 'startup'], [/\brun\s?a?\s?way\b/g, 'runway'],
@@ -73,9 +78,9 @@ export function understand(raw) {
 const numbers = (t) => t.match(/\d+(?:\.\d+)?/g) || [];
 const has = (t, re) => re.test(t);
 
-const STOP = /^(request|requesting|ready|radio|with|for|at|on|holding|good|morning|evening|afternoon|namaste|hello|hi|is|and|the|we|are|stand|bay|gate|information|runway|taxi|pushback|startup|clearance|vacated|clear|lined|line|mayday|pan|say|time|delhi|deli|dehli|dilli|ground|tower|delivery|departure|this)$/;
+const STOP = /^(request|requesting|ready|radio|with|for|at|on|holding|good|morning|evening|afternoon|namaste|hello|hi|is|and|the|we|are|stand|bay|gate|information|runway|taxi|pushback|startup|clearance|vacated|clear|lined|line|mayday|pan|say|time|delhi|deli|dehli|dilli|kennedy|ground|tower|delivery|departure|this)$/;
 function parseCallsign(t) {
-  const w = t.replace(/^(\w+\s+)?(ground|tower|delivery|departure)\b/, ' ').replace(/\b(delhi\s+)?(ground|tower|delivery)\b/g, ' ').replace(/\b(good (morning|afternoon|evening|day)|namaste|hello|hi)\b/g, ' ').trim().split(' ').filter(Boolean);
+  const w = t.replace(/^(\w+\s+)?(ground|tower|delivery|departure)\b/, ' ').replace(/\b((delhi|kennedy)\s+)?(ground|tower|delivery|clearance)\b/g, ' ').replace(/\b(good (morning|afternoon|evening|day)|namaste|hello|hi)\b/g, ' ').trim().split(' ').filter(Boolean);
   const i = w.findIndex((x) => /^\d{1,5}$/.test(x)); if (i < 1) return null;
   const name = []; for (let j = i - 1; j >= 0 && name.length < 3 && !STOP.test(w[j]); j--) name.unshift(w[j]);
   if (!name.length) return null;
@@ -101,7 +106,7 @@ const INTENTS = [
   ['readyDep', /\bready for (departure|takeoff)\b|\bready\b.*\bholding\b|\bholding (point|short)\b.*\bready\b|\brequest(ing)? (takeoff|departure)\b/],
   ['linedUp', /\blined up\b|\bon the runway\b|\bready on runway\b/],
   ['freq', /\bfrequency\b/],
-  ['qnh', /\bqnh\b/],
+  ['qnh', /\b(qnh|altimeter)\b/],
   ['info', /\b(weather|atis|wind check|temperature|runway in use|active runway|metar|information)\b/],
   ['bye', /\bgood ?day\b|\bbye\b|\bnamaste\b|\bthank(s| you)\b|\bcheers\b|\bsee you\b/],
   ['ack', /^(.* )?(roger|wilco|copy|copied|standing by|standby|stand by|affirm|affirmative|will do)( .*)?$/],
@@ -109,50 +114,51 @@ const INTENTS = [
 
 // ------------------------------------------------------------------ wording: several ways to say each thing
 export const BANK = {
-  noCallsign: [() => 'Station calling Delhi, say again your callsign.', () => 'Aircraft calling, say again callsign.', () => 'Last station calling, your callsign was not readable, say again.'],
+  noCallsign: [() => `Station calling ${PLACE.name}, say again your callsign.`, () => 'Aircraft calling, say again callsign.', () => 'Last station calling, your callsign was not readable, say again.'],
   unreadable: [(v) => `${v.cs}, say again, you were broken.`, (v) => `${v.cs}, you are unreadable, say again.`, (v) => `${v.cs}, say again your request.`, (v) => `${v.cs}, I did not get that, say again.`],
   contact: [(v) => `${v.cs}, ${v.stn}, ${v.hi}go ahead.`, (v) => `${v.cs}, ${v.stn}, good ${v.tod}, pass your message.`, (v) => `${v.cs}, ${v.stn}, ${v.hi}go ahead with your request.`, (v) => `${v.cs}, ${v.stn}, good ${v.tod}, go ahead.`],
   radio: [(v) => `${v.cs}, ${v.stn}, reading you five.`, (v) => `${v.cs}, loud and clear.`, (v) => `${v.cs}, ${v.stn}, readability five.`, (v) => `${v.cs}, read you five by five.`],
   time: [(v) => `${v.cs}, time ${v.hhmm}.`, (v) => `${v.cs}, the time is ${v.hhmm}.`, (v) => `${v.cs}, time check ${v.hhmm}.`],
-  info: [(v) => `${v.cs}, Delhi information ${v.atis}, runway ${v.rwy} in use, ${v.wind}, visibility ${v.vis} kilometres, temperature ${v.temp}, Q N H ${v.qnh}.`,
-    (v) => `${v.cs}, ${v.wind}, Q N H ${v.qnh}, departure runway ${v.rwy}, information ${v.atis} is current.`,
-    (v) => `${v.cs}, current Q N H ${v.qnh}, ${v.wind}, temperature ${v.temp}, runway ${v.rwy}.`],
-  qnh: [(v) => `${v.cs}, Q N H ${v.qnh}.`, (v) => `${v.cs}, Q N H ${v.qnh}, ${v.wind}.`, (v) => `${v.cs}, current Q N H ${v.qnh}.`],
+  info: [(v) => `${v.cs}, ${PLACE.name} information ${v.atis}, runway ${v.rwy} in use, ${v.wind}, visibility ${v.vis} ${US ? 'miles' : 'kilometres'}, temperature ${v.temp}, ${PR} ${v.qnh}.`,
+    (v) => `${v.cs}, ${v.wind}, ${PR} ${v.qnh}, departure runway ${v.rwy}, information ${v.atis} is current.`,
+    (v) => `${v.cs}, current ${PR} ${v.qnh}, ${v.wind}, temperature ${v.temp}, runway ${v.rwy}.`],
+  qnh: [(v) => `${v.cs}, ${PR} ${v.qnh}.`, (v) => `${v.cs}, ${PR} ${v.qnh}, ${v.wind}.`, (v) => `${v.cs}, current ${PR} ${v.qnh}.`],
   askDest: [(v) => `${v.cs}, say your destination.`, (v) => `${v.cs}, confirm destination?`, (v) => `${v.cs}, what is your destination?`],
   clearance: [(v) => `${v.cs}, cleared to ${v.dest}, ${v.sid} departure, runway ${v.rwy}, climb ${v.alt}, squawk ${v.sq}.`,
     (v) => `${v.cs}, cleared to destination ${v.dest} via ${v.sid}, runway ${v.rwy}, initial climb ${v.alt}, squawk ${v.sq}.`,
-    (v) => `${v.cs}, Delhi Ground, you are cleared ${v.dest}, ${v.sid} departure, runway ${v.rwy}, climb and maintain ${v.alt}, squawk ${v.sq}, departure frequency ${v.depf}.`],
+    (v) => `${v.cs}, ${GN}, you are cleared ${v.dest}, ${v.sid} departure, runway ${v.rwy}, climb and maintain ${v.alt}, squawk ${v.sq}, departure frequency ${v.depf}.`],
   clearanceAgain: [(v) => `${v.cs}, you are already cleared to ${v.dest}, ${v.sid}, runway ${v.rwy}, squawk ${v.sq}.`, (v) => `${v.cs}, your clearance stands: ${v.dest} via ${v.sid}, ${v.alt}, squawk ${v.sq}.`],
   rbCorrect: [(v) => `${v.cs}, readback correct${v.next}.`, (v) => `${v.cs}, correct${v.next}.`, (v) => `${v.cs}, readback is correct${v.next}.`],
   rbWrong: [(v) => `${v.cs}, negative, ${v.fix}.`, (v) => `${v.cs}, correction, ${v.fix}.`, (v) => `${v.cs}, check readback, ${v.fix}.`],
   rbMissing: [(v) => `${v.cs}, read back the ${v.item}.`, (v) => `${v.cs}, readback incomplete, ${v.fix}.`, (v) => `${v.cs}, confirm ${v.fix}.`],
   needClr: [(v) => `${v.cs}, I don't have your clearance yet, request clearance first.`, (v) => `${v.cs}, no clearance on file, call ready to copy.`, (v) => `${v.cs}, request your clearance first, then call for push.`],
-  startup: [(v) => `${v.cs}, start up approved, Q N H ${v.qnh}.`, (v) => `${v.cs}, start up approved, report ready for push.`, (v) => `${v.cs}, Delhi Ground, start approved, temperature ${v.temp}.`],
+  startup: [(v) => `${v.cs}, start up approved, ${PR} ${v.qnh}.`, (v) => `${v.cs}, start up approved, report ready for push.`, (v) => `${v.cs}, ${GN}, start approved, temperature ${v.temp}.`],
   startupAgain: [(v) => `${v.cs}, start up is already approved.`, (v) => `${v.cs}, affirm, you have start up approval.`],
-  push: [(v) => `${v.cs}, push back and start up approved, facing ${v.face}.`, (v) => `${v.cs}, push back approved, tail ${v.tail}.`, (v) => `${v.cs}, Delhi Ground, push and start approved, face ${v.face}, expect runway ${v.rwy}.`, (v) => `${v.cs}, push back approved, facing ${v.face}, report ready for taxi.`],
+  push: [(v) => `${v.cs}, push back and start up approved, facing ${v.face}.`, (v) => `${v.cs}, push back approved, tail ${v.tail}.`, (v) => `${v.cs}, ${GN}, push and start approved, face ${v.face}, expect runway ${v.rwy}.`, (v) => `${v.cs}, push back approved, facing ${v.face}, report ready for taxi.`],
   pushAgain: [(v) => `${v.cs}, affirm, you are cleared to push, facing ${v.face}.`, (v) => `${v.cs}, push back already approved, face ${v.face}.`, (v) => `${v.cs}, as approved, push facing ${v.face}.`],
   pushWait: [(v) => `${v.cs}, standby, traffic taxiing behind you.`, (v) => `${v.cs}, hold position, an aircraft is passing behind, I'll call you.`, (v) => `${v.cs}, expect push in one minute, traffic behind.`],
   engNotRunning: [(v) => `${v.cs}, report ready for taxi once both engines are running.`, (v) => `${v.cs}, roger, call me when you are ready to taxi with engines running.`, (v) => `${v.cs}, standby, report fully ready.`],
-  taxi: [(v) => `${v.cs}, taxi to holding point runway ${v.rwy} via ${v.route}${v.hs}, Q N H ${v.qnh}.`, (v) => `${v.cs}, Delhi Ground, taxi via ${v.route} to holding point ${v.rwy}${v.hs}.`, (v) => `${v.cs}, taxi holding point runway ${v.rwy}, via ${v.route}${v.hs}.`],
-  taxiAgain: [(v) => `${v.cs}, continue as cleared, holding point ${v.rwy} via ${v.route}.`, (v) => `${v.cs}, you are already cleared to taxi, ${v.route}, holding point ${v.rwy}.`, (v) => `${v.cs}, taxi as instructed, holding point runway ${v.rwy}.`],
+  taxi: US ? [(v) => `${v.cs}, runway ${v.rwy}, taxi via ${v.route}${v.hs}, ${PR} ${v.qnh}.`, (v) => `${v.cs}, ${GN}, runway ${v.rwy}, taxi via ${v.route}${v.hs}.`, (v) => `${v.cs}, taxi to runway ${v.rwy} via ${v.route}${v.hs}.`]
+    : [(v) => `${v.cs}, taxi to holding point runway ${v.rwy} via ${v.route}${v.hs}, Q N H ${v.qnh}.`, (v) => `${v.cs}, ${GN}, taxi via ${v.route} to holding point ${v.rwy}${v.hs}.`, (v) => `${v.cs}, taxi holding point runway ${v.rwy}, via ${v.route}${v.hs}.`],
+  taxiAgain: [(v) => `${v.cs}, continue as cleared, ${HPS} ${v.rwy} via ${v.route}.`, (v) => `${v.cs}, you are already cleared to taxi, ${v.route}, ${HPS} ${v.rwy}.`, (v) => `${v.cs}, taxi as instructed, ${HP} ${v.rwy}.`],
   rwyOk: [(v) => `${v.cs}, runway ${v.rwy} approved, taxi via ${v.route}.`, (v) => `${v.cs}, approved, expect runway ${v.rwy}, taxi ${v.route}.`],
   rwyNo: [(v) => `${v.cs}, unable, runway ${v.want} not available for departure, continue for ${v.rwy}.`, (v) => `${v.cs}, negative, departures only from ${v.rwy} at this time.`],
   toTower: [(v) => `${v.cs}, contact Tower ${v.twr}, ${v.bye}.`, (v) => `${v.cs}, hold short runway ${v.rwy}, contact Tower ${v.twr}.`, (v) => `${v.cs}, monitor Tower ${v.twr}, ${v.bye}.`],
-  wrongToGround: [(v) => `${v.cs}, contact Ground on ${v.gnd} for taxi.`, (v) => `${v.cs}, Delhi Tower, call Ground ${v.gnd}.`, (v) => `${v.cs}, you need Ground, ${v.gnd}.`],
-  wrongToTower: [(v) => `${v.cs}, contact Tower ${v.twr} when at the holding point.`, (v) => `${v.cs}, for departure call Tower on ${v.twr}.`, (v) => `${v.cs}, that is Tower's frequency, ${v.twr}.`],
+  wrongToGround: [(v) => `${v.cs}, contact Ground on ${v.gnd} for taxi.`, (v) => `${v.cs}, ${TN}, call Ground ${v.gnd}.`, (v) => `${v.cs}, you need Ground, ${v.gnd}.`],
+  wrongToTower: [(v) => `${v.cs}, contact Tower ${v.twr} ${US ? 'approaching the runway' : 'when at the holding point'}.`, (v) => `${v.cs}, for departure call Tower on ${v.twr}.`, (v) => `${v.cs}, that is Tower's frequency, ${v.twr}.`],
   freq: [(v) => `${v.cs}, ${v.which} frequency ${v.f}.`, (v) => `${v.cs}, ${v.which} is on ${v.f}.`],
-  luw: [(v) => `${v.cs}, Delhi Tower, runway ${v.rwy}, line up and wait.`, (v) => `${v.cs}, line up runway ${v.rwy} and wait.`, (v) => `${v.cs}, line up and wait runway ${v.rwy}, one departure ahead.`],
-  holdShort: [(v) => `${v.cs}, Delhi Tower, hold short runway ${v.rwy}, landing traffic.`, (v) => `${v.cs}, hold at holding point ${v.rwy}, one landing on short final.`, (v) => `${v.cs}, hold short, traffic on four mile final.`],
-  tko: [(v) => `${v.cs}, ${v.wind}, runway ${v.rwy}, cleared for take off.`, (v) => `${v.cs}, runway ${v.rwy}, cleared for take off, ${v.wind}.`, (v) => `${v.cs}, Delhi Tower, ${v.wind}, runway ${v.rwy}, cleared take off.`],
+  luw: [(v) => `${v.cs}, ${TN}, runway ${v.rwy}, line up and wait.`, (v) => `${v.cs}, line up runway ${v.rwy} and wait.`, (v) => `${v.cs}, line up and wait runway ${v.rwy}, one departure ahead.`],
+  holdShort: [(v) => `${v.cs}, ${TN}, hold short runway ${v.rwy}, landing traffic.`, (v) => `${v.cs}, hold short of runway ${v.rwy}, one landing on short final.`, (v) => `${v.cs}, hold short, traffic on four mile final.`],
+  tko: [(v) => `${v.cs}, ${v.wind}, runway ${v.rwy}, cleared for take off.`, (v) => `${v.cs}, runway ${v.rwy}, cleared for take off, ${v.wind}.`, (v) => `${v.cs}, ${TN}, ${v.wind}, runway ${v.rwy}, cleared take off.`],
   tkoAgain: [(v) => `${v.cs}, you are cleared for take off runway ${v.rwy}.`, (v) => `${v.cs}, affirm, cleared take off ${v.rwy}, ${v.wind}.`],
   notCleared: [(v) => `${v.cs}, stop immediately, I say again, stop immediately, you are not cleared for take off!`, (v) => `${v.cs}, stop, stop, stop, no take off clearance!`],
-  toDep: [(v) => `${v.cs}, contact Delhi Departure ${v.dep}, ${v.bye}.`, (v) => `${v.cs}, airborne at ${v.hhmm}, contact Departure ${v.dep}.`, (v) => `${v.cs}, Departure on ${v.dep}, ${v.bye}.`],
+  toDep: [(v) => `${v.cs}, contact ${DN} ${v.dep}, ${v.bye}.`, (v) => `${v.cs}, airborne at ${v.hhmm}, contact Departure ${v.dep}.`, (v) => `${v.cs}, Departure on ${v.dep}, ${v.bye}.`],
   withDep: [(v) => `${v.cs}, you should be with Departure on ${v.dep}.`, (v) => `${v.cs}, contact Departure ${v.dep}, good day.`],
   reject: [(v) => `${v.cs}, roger, hold position, report when able to vacate.`, (v) => `${v.cs}, copied, stop on the runway, advise intentions.`, (v) => `${v.cs}, roger, emergency services available, report your intentions.`],
-  arrival: [(v) => `${v.cs}, Delhi Ground, taxi to ${v.stand} via ${v.route}.`, (v) => `${v.cs}, welcome to Delhi, taxi ${v.stand}, via ${v.route}.`, (v) => `${v.cs}, taxi via ${v.route} to ${v.stand}, give way to the A three twenty on your left.`],
+  arrival: [(v) => `${v.cs}, ${GN}, taxi to ${v.stand} via ${v.route}.`, (v) => `${v.cs}, welcome to ${PLACE.city}, taxi ${v.stand}, via ${v.route}.`, (v) => `${v.cs}, taxi via ${v.route} to ${v.stand}, give way to the A three twenty on your left.`],
   returnStand: [(v) => `${v.cs}, roger, taxi back to ${v.stand} via ${v.route}, advise if you need assistance.`, (v) => `${v.cs}, approved, return to ${v.stand} via ${v.route}.`],
   mayday: [(v) => `${v.cs}, roger mayday, ${v.stn}, emergency services alerted, runway ${v.rwy} available, ${v.wind}.`, (v) => `${v.cs}, mayday acknowledged, all traffic on this frequency stand by, emergency services on the way.`],
-  bye: [(v) => `${v.cs}, ${v.bye}.`, (v) => `Namaste, ${v.cs}.`, (v) => `${v.cs}, good day, safe flight.`],
+  bye: [(v) => `${v.cs}, ${v.bye}.`, (v) => `${US ? 'So long' : 'Namaste'}, ${v.cs}.`, (v) => `${v.cs}, good day, safe flight.`],
 };
 
 export class AtcBrain {
@@ -163,7 +169,7 @@ export class AtcBrain {
   }
   fresh() {
     const g = this.gen.f;
-    return { seed: (Math.random() * 2 ** 31) | 0, cs: null, phase: 'new', dest: null, rwy: pick(g.dep), used: {}, count: {}, pending: null, last: null, timers: [], qnh: g.qnh, atis: g.atis, temp: int(18, 36), vis: pick(['6', '8', '10', '5']) };
+    return { seed: (Math.random() * 2 ** 31) | 0, cs: null, phase: 'new', dest: null, rwy: pick(g.dep), used: {}, count: {}, pending: null, last: null, timers: [], qnh: g.qnh, atis: g.atis, temp: int(18, 36), vis: US ? pick(['10', '10', '7', '5']) : pick(['6', '8', '10', '5']) };
   }
   run(fn) {
     const f = this.f, r = () => { let t = (f.seed = (f.seed + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -191,7 +197,7 @@ export class AtcBrain {
     const f = this.f, d = new Date(), g = this.gen;
     return { cs: f.cs?.say || 'Station calling', stn: STATION[stn], tod: f.greet && f.greet !== 'namaste' && f.greet !== 'day' ? f.greet : d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening',
       rwy: rwy(f.rwy), qnh: dig(f.qnh), atis: S(f.atis), temp: dig(f.temp), vis: dig(f.vis), wind: g.wind(), hhmm: dig(String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0')),
-      twr: freq(TOWER), gnd: freq(GROUND), dep: freq(DEPARTURE), depf: freq(DEPARTURE), bye: pick(['good day', 'namaste', 'bye bye', 'have a good flight']), next: '', hi: f.greet === 'namaste' ? 'namaste, ' : f.greet ? `good ${f.greet === 'day' ? 'day' : f.greet}, ` : '', ...extra };
+      twr: freq(TOWER), gnd: freq(GROUND), dep: freq(DEPARTURE), depf: freq(DEPARTURE), bye: pick(['good day', BYE2, 'bye bye', 'have a good flight']), next: '', hi: f.greet === 'namaste' ? 'namaste, ' : f.greet ? `good ${f.greet === 'day' ? 'day' : f.greet}, ` : '', ...extra };
   }
 
   // the pilot's call -> {say, after?} ; ctx: live aircraft facts
@@ -220,10 +226,10 @@ export class AtcBrain {
     else {
     if (f.pending) tries.push(['h', this.goodReadback()]);
     if (G) {
-      if (!f.clr) { tries.push(['h', 'request clearance to ' + (f.dest || 'mumbai').toLowerCase()]); if (!f.dest) tries.push(['h', 'request clearance']); }
+      if (!f.clr) { tries.push(['h', 'request clearance to ' + (f.dest || (US ? 'boston' : 'mumbai')).toLowerCase()]); if (!f.dest) tries.push(['h', 'request clearance']); }
       else if (!f.pushOk) tries.push(['h', 'request pushback'], ['h', 'request startup']);
       else if (!f.taxiOk) tries.push(['h', 'request taxi']);
-    } else tries.push(['h', f.phase === 'luw' ? 'lined up ready' : 'holding point ready for departure']);
+    } else tries.push(['h', f.phase === 'luw' ? 'lined up ready' : US ? 'holding short ready' : 'holding point ready for departure']);
     for (const x of f.timers) tries.push(['timer', x]);
     tries.push(['h', 'delhi ' + stn + ' ' + f.cs.say.toLowerCase()], ['h', 'radio check'], ['h', 'say again']);
     }
@@ -297,8 +303,8 @@ export class AtcBrain {
 
 // controller-initiated follow-ups
 const PROACTIVE = {
-  pushNow() { const v = this.vars('ground', { face: this.f.face, tail: this.f.face === 'east' ? 'west' : 'east' }); this.f.phase = 'push'; this.expect('push', [['direction', this.f.face, `\\b${this.f.face}\\b|\\bpush`, false]]); return { say: this.line('push', v) }; },
-  toTower() { if (this.f.phase !== 'taxi') return null; this.f.phase = 'handoff'; this.expect('freq', [['frequency', '118.7', '\\b118\\.?7|\\b1187|\\btower\\b', false]]); return { say: this.line('toTower', this.vars('ground')) }; },
+  pushNow() { const v = this.vars('ground', { face: this.f.face, tail: OPP[this.f.face] }); this.f.phase = 'push'; this.expect('push', [['direction', this.f.face, `\\b${this.f.face}\\b|\\bpush`, false]]); return { say: this.line('push', v) }; },
+  toTower() { if (this.f.phase !== 'taxi') return null; this.f.phase = 'handoff'; this.expect('freq', [['frequency', PLACE.freq.tower, `\\b${PLACE.freq.tower.replace('.', '\\.?')}|\\b${PLACE.freq.tower.replace('.', '')}|\\btower\\b`, false]]); return { say: this.line('toTower', this.vars('ground')) }; },
   lineUp() { if (this.f.phase !== 'holdShort') return null; this.f.phase = 'luw'; this.expect('luw', [['runway', this.f.rwy, `\\b${this.f.rwy.slice(0, 2)}[lrc]?\\b`, 'num']]); this.schedule(int(15000, 28000), 'tower', 'cleared'); return { say: this.line('luw', this.vars('tower')) }; },
   cleared() { if (this.f.phase !== 'luw') return null; this.f.phase = 'takeoff'; this.f.toHeld = 0; this.expect('tko', [['runway', this.f.rwy, `\\b${this.f.rwy.slice(0, 2)}[lrc]?\\b`, 'num'], ['take-off clearance', 'cleared', '\\bcleared\\b|\\btakeoff\\b', false]]); return { say: this.line('tko', this.vars('tower')) }; },
 };
@@ -341,7 +347,8 @@ const H = {
   push(t, stn) {
     const f = this.f; if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
     if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
-    f.face ||= FLOW === 'west' ? 'east' : 'west';   // pushed to face the way departures taxi const v = this.vars(stn, { face: f.face, tail: f.face === 'east' ? 'west' : 'east' });
+    f.face ||= pushFace(OWN_STAND, f.rwy);   // pushed to face the way departures taxi
+    const v = this.vars(stn, { face: f.face, tail: OPP[f.face] });
     if (f.pushOk) return { say: this.line('pushAgain', v) };
     f.pushOk = true; f.startup = true;
     if (chance(0.2)) { this.schedule(int(9000, 16000), 'ground', 'pushNow'); return { say: this.line('pushWait', v) }; }
@@ -408,7 +415,7 @@ const H = {
 AtcBrain.prototype.clrVars = function () { const f = this.f; return { dest: S(f.dest), sid: f.sidSay, alt: f.alt, sq: dig(f.sq) }; };
 AtcBrain.prototype.giveClearance = function (stn) {
   const f = this.f; const [fx, n, l] = this.gen.sid();
-  f.sidSay = `${fx} ${dig(n)} ${l}`; f.alt = pick(['four thousand feet', 'six thousand feet', 'flight level one one zero', 'seven thousand feet']);
+  f.sidSay = US ? `${fx} ${dig(n)}` : `${fx} ${dig(n)} ${l}`; f.alt = US ? pick(['five thousand', 'four thousand', 'six thousand']) : pick(['four thousand feet', 'six thousand feet', 'flight level one one zero', 'seven thousand feet']);
   f.sq = String(int(1, 7)) + int(0, 7) + int(0, 7) + int(0, 7);
   this.expect('clearance', [['squawk', f.sq, `\\b${f.sq}\\b`, 'num'], ['runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b`, 'num'], ['destination', f.dest, f.dest.toLowerCase().slice(0, 4), false]]);
   return { say: this.line('clearance', this.vars(stn, this.clrVars())) };

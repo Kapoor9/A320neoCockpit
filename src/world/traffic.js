@@ -7,7 +7,7 @@
 // Cars: drive the highways and roads in their lanes at road speeds, keeping a gap to the car in front.
 // Lights at night: navigation lights, red beacons, white strobes on the runway, taxi and landing lights, car lights.
 import * as THREE from 'three';
-import { NET, STANDS, OWN_STAND, ROADS, route, pathPoints, nearestNode, nearestTaxiNode, departureHold, runwayEnd, DEP, ARR, FLOW, TAXI_RULES } from './airport.js';
+import { NET, STANDS, OWN_STAND, ROADS, route, pathPoints, nearestNode, nearestTaxiNode, departureHold, runwayEnd, DEP, ARR, FLOW, TAXI_RULES, APT } from './airport.js';
 import { LIVERIES } from './models.js';
 import { LightSet } from './lights.js';
 import { worldMaterial } from './shade.js';
@@ -36,7 +36,7 @@ export class Traffic {
     this.spawnArrival(rr(0.3, 0.7));
     this.nextArr = rr(70, 120); this.nextDep = rr(60, 120);
   }
-  freeStand() { const free = STANDS.filter((s) => s.term === 'T3' && !this.busy.has(s.id) && !this.ac.some((a) => a.stand === s.id)); return free.length ? pick(free) : null; }
+  freeStand() { const free = STANDS.filter((s) => (APT === 'VIDP' ? s.term === 'T3' : true) && !this.busy.has(s.id) && !this.ac.some((a) => a.stand === s.id)); return free.length ? pick(free) : null; }
   // ------------------------------------------------------------------ departures
   spawnDeparture(delay = 0) {
     if (this.ac.length >= N_AC) return;

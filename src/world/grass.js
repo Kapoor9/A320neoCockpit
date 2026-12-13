@@ -2,7 +2,7 @@
 // outside the fence), placed on a grid that moves with the camera, swaying a little in the wind, fading out with
 // distance into the ground's own grass colour. One draw call. Quality: High 55 m radius, Medium 35 m, Low none.
 import * as THREE from 'three';
-import { RUNWAYS, NET, BOUNDARY, ROADS, BUILDINGS, T3 } from './airport.js';
+import { RUNWAYS, NET, BOUNDARY, ROADS, BUILDINGS, APRONS } from './airport.js';
 import { worldMaterial } from './shade.js';
 
 const SPAN = 12000, MS = 2048;   // mask: 12 km square, ~5.9 m per pixel
@@ -16,10 +16,10 @@ function grassMask() {
   for (const r of RUNWAYS) line([r.P(-60), r.P(r.len + 60)], r.w + 16);
   for (const e of NET.edges) line(e.pts, e.kind === 'runway' ? 0 : 34);
   for (const r of ROADS) line(r.pts, r.w + 6);
-  c.fillRect(X(-1740), Y(660), 1680 * S, 540 * S); c.fillRect(X(1790), Y(230), 730 * S, 200 * S);   // aprons and terminals
-  const B = BUILDINGS; c.fillRect(X(B.T3.c[0] - 300), Y(B.T3.c[1] + 160), 600 * S, 560 * S);
-  for (const [e, n, w, d] of [...B.hangars, ...B.cargo]) c.fillRect(X(e - w / 2 - 20), Y(n + d / 2 + 20), (w + 40) * S, (d + 40) * S);
-  c.fillRect(X(-2900), Y(1400), 200 * S, 160 * S);   // fuel farm
+  for (const poly of APRONS) { c.beginPath(); poly.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill(); }   // aprons
+  const B = BUILDINGS; if (B) { c.fillRect(X(B.T3.c[0] - 300), Y(B.T3.c[1] + 160), 600 * S, 560 * S);   // Delhi: terminals, hangars, cargo
+    for (const [e, n, w, d] of [...B.hangars, ...B.cargo]) c.fillRect(X(e - w / 2 - 20), Y(n + d / 2 + 20), (w + 40) * S, (d + 40) * S);
+    c.fillRect(X(-2900), Y(1400), 200 * S, 160 * S); }   // fuel farm
   const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t;
 }
 
