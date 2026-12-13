@@ -71,10 +71,10 @@ export class FlightModel {
     this.settle();
   }
   // start in the air: nose-wheel point over (e, n), heading, height (ft), airspeed (kt), flight path (deg), flaps lever, gear
-  airStart(e, n, hdg, altFt, kt, gamDeg = 0, flaps = 0, gear = 0) {
+  airStart(e, n, hdg, altFt, kt, gamDeg = 0, flaps = 0, gear = 0, groundY = 0) {
     const V = kt / KT, g = gamDeg * D2R, a = 4 * D2R;
     this.q = fromEuler(hdg * D2R, g + a, 0); const r = rot(this.q, NOSE);
-    this.pos = [n - r[0], e - r[1], -(altFt / FT + 3.25)];
+    this.pos = [n - r[0], e - r[1], -(altFt / FT + 3.25 + groundY)];
     this.vel = [Math.cos(hdg * D2R) * V * Math.cos(g), Math.sin(hdg * D2R) * V * Math.cos(g), -V * Math.sin(g)]; this.w = [0, 0, 0];
     this.flaps = flaps; this.gear = gear; this.mode = 'flight'; this.blend = 1; this.airT = 10; this.wow = [false, false, false]; this.wasDown = [false, false, false];
     this.gamRef = g; this.iq = 0; this.ih = -2 * D2R; this.crashed = null; this.phiRef = 0;
@@ -113,7 +113,7 @@ export class FlightModel {
     // ---- aerodynamics (body axes)
     const fi = Math.min(4, Math.floor(this.flaps)), ff = this.flaps - fi, C0 = CONF[fi], C1 = CONF[Math.min(4, fi + 1)];
     const cl0f = C0.cl + (C1.cl - C0.cl) * ff, amax = (C0.amax + (C1.amax - C0.amax) * ff) * D2R, cdf = C0.cd + (C1.cd - C0.cd) * ff;
-    const hw = Math.max(0.5, -this.pos[2] - 1.2), ge = 1 + 0.32 * Math.exp(-hw / (0.22 * B));   // ground effect
+    const hw = Math.max(0.5, -this.pos[2] - (inp.groundY || 0) - 1.2), ge = 1 + 0.32 * Math.exp(-hw / (0.22 * B));   // ground effect
     let CL = 0.2 + cl0f + 5.3 * alpha + 0.32 * (-this.de);
     const clmax = 0.2 + cl0f + 5.3 * amax;
     this.stall = alpha > amax;
@@ -141,6 +141,7 @@ export class FlightModel {
     else for (const r0 of BELLY) this.contact({ r: r0, k: 3e6, c: 6e5, belly: true }, -1, inp, F, Mb, dt);
     this.wasDown = [...this.wow];
     this.nz = -(F[2] - fb[2]) / (MASS * G);   // load factor felt in the seat
+    this.fs = [(F[0] - fb[0]) / MASS, (F[1] - fb[1]) / MASS, (F[2] - fb[2]) / MASS];   // specific force (what the body feels), m/s², body axes
     // ---- integrate
     const ab = [F[0] / MASS, F[1] / MASS, F[2] / MASS], an = rot(this.q, ab);
     for (let i = 0; i < 3; i++) this.vel[i] += an[i] * dt;
@@ -158,7 +159,7 @@ export class FlightModel {
   // one gear leg (or a point of the belly) against the ground
   contact(L, i, inp, F, Mb, dt) {
     const pc = rot(this.q, L.r); const P = [this.pos[0] + pc[0], this.pos[1] + pc[1], this.pos[2] + pc[2]];
-    const gh = -groundHeight(P[0], P[1], inp.rough ?? 1);   // ground at D = -height
+    const gh = -(inp.groundY || 0) - groundHeight(P[0], P[1], inp.rough ?? 1);   // ground at D = -height (groundY: local ground level, m)
     const pen = P[2] - gh; if (pen <= 0) { if (i >= 0) this.load[i] = 0; return; }
     const vc = this.vel.map((v, k) => v + rot(this.q, cross(this.w, L.r))[k]);
     let N = L.k * Math.min(pen, (L.travel ?? 1) * 1.2) + L.c * vc[2]; if (pen > (L.travel ?? 1)) N += (pen - (L.travel ?? 1)) * 2e7;   // bottoming out
@@ -197,7 +198,8 @@ export class FlightModel {
     const phc = Math.abs(phi) < 33 * D2R ? phi : Math.sign(phi) * 33 * D2R;
     const dnz = sy >= 0 ? 1.5 * sy : 2.0 * sy;                                    // load factor demand: -1 ... +2.5 g
     const gdot = (G * dnz) / Vs;
-    this.gamRef = clamp(this.gamRef + gdot * dt, gam - 6 * D2R, gam + 6 * D2R);
+    if (inp.ap && inp.ap.gamma != null && this.mode === 'flight') this.gamRef = approach(clamp(this.gamRef, gam - 6 * D2R, gam + 6 * D2R), inp.ap.gamma, (inp.ap.gRate ?? 1.4) * D2R, dt);   // autopilot: flies a flight path
+    else this.gamRef = clamp(this.gamRef + gdot * dt, gam - 6 * D2R, gam + 6 * D2R);
     let qCmd = (0.9 * (this.gamRef - gam) + gdot) * Math.cos(phi) + (G / Vs) * Math.sin(phc) * Math.tan(phc);
     // protections: pitch attitude, angle of attack (alpha prot / alpha max), overspeed; while one acts the flight
     // path reference follows the aircraft so nothing winds up
@@ -221,7 +223,8 @@ export class FlightModel {
     this.de = clamp(deDirect * (1 - this.blend) + deLaw * this.blend, -30 * D2R, 17 * D2R);
     // ---- roll: rate demand, bank hold, 33 / 67 degree limits
     let pCmd = sx * 15 * D2R;
-    if (Math.abs(sx) < 0.04) { if (Math.abs(this.phiRef) > 33 * D2R) this.phiRef = Math.sign(this.phiRef) * 33 * D2R; pCmd = clamp((this.phiRef - phi) * 1.0, -7 * D2R, 7 * D2R); }
+    if (inp.ap && inp.ap.bank != null && this.mode === 'flight') { this.phiRef = approach(this.phiRef, clamp(inp.ap.bank, -30 * D2R, 30 * D2R), 4 * D2R, dt); pCmd = clamp((this.phiRef - phi) * 1.0, -5 * D2R, 5 * D2R); }
+    else if (Math.abs(sx) < 0.04) { if (Math.abs(this.phiRef) > 33 * D2R) this.phiRef = Math.sign(this.phiRef) * 33 * D2R; pCmd = clamp((this.phiRef - phi) * 1.0, -7 * D2R, 7 * D2R); }
     else this.phiRef = phi;
     if (Math.abs(phi) > 33 * D2R && Math.abs(sx) >= 0.04) pCmd -= Math.sign(phi) * (Math.abs(phi) - 33 * D2R) * 0.25;   // spiral stability past 33
     if (phi > 67 * D2R) pCmd = Math.min(pCmd, 0); if (phi < -67 * D2R) pCmd = Math.max(pCmd, 0);
@@ -251,7 +254,7 @@ export class FlightModel {
   info() {
     const A = this.air(), e = toEuler(this.q), gsv = Math.hypot(this.vel[0], this.vel[1]);
     const hdgR = e.psi, along = this.vel[0] * Math.cos(hdgR) + this.vel[1] * Math.sin(hdgR);
-    return { ias: A.ias * KT, tas: A.V * KT, gs: gsv * KT, u: along, alt: (-this.pos[2] - 3.25) * FT, vs: -this.vel[2] * FT * 60, alpha: A.alpha / D2R, beta: A.beta / D2R,
+    return { ias: A.ias * KT, tas: A.V * KT, gs: gsv * KT, u: along, alt: (-this.pos[2] - 3.25) * FT, vel: this.vel, vs: -this.vel[2] * FT * 60, alpha: A.alpha / D2R, beta: A.beta / D2R,
       pitch: e.theta / D2R, roll: e.phi / D2R, hdg: ((e.psi / D2R) + 360) % 360, track: ((Math.atan2(this.vel[1], this.vel[0]) / D2R) + 360) % 360, nz: this.nz,
       onGround: this.wow.some(Boolean), mode: this.mode, flaps: this.flaps, gear: this.gear, spoil: this.spoil, stall: this.stall, buffet: this.buffet, ih: this.ih / D2R };
   }

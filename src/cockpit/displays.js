@@ -17,7 +17,15 @@ function pfd(side, baro = null, nav = null) {
   const G = '#4d5258', thin = 1.4;
   // FMA: five columns
   c.strokeStyle = '#7a7e82'; c.lineWidth = 1.5; for (const x of [100, 200, 300, 400]) { c.beginPath(); c.moveTo(x, 6); c.lineTo(x, 66); c.stroke(); }
-  txt(c, '1 FD 2', 452, 36, C.w, 17); txt(c, 'A/THR', 452, 56, C.w, 15);
+  // FMA: autothrust | vertical | lateral | (approach) | AP / FD / A/THR; armed modes in blue on the second line
+  { const F = nav?.fma || {};
+    if (F.athr) { const man = F.athr.startsWith('MAN'); txt(c, F.athr === 'A/THR' ? '' : F.athr, 50, 28, man ? C.w : C.g, 15); if (man) { c.strokeStyle = C.w; c.lineWidth = 1.2; c.strokeRect(8, 18, 84, 20); } }
+    if (F.vert) txt(c, F.vert, 150, 28, C.g, 15);
+    if (F.lat) txt(c, F.lat, 250, 28, C.g, 16);
+    if (F.armed) { const a = F.armed.split(' '), vA = a.filter((x) => x === 'ALT' || x === 'G/S').join(' '), lA = a.filter((x) => x === 'LOC' || x === 'NAV').join(' '); if (vA) txt(c, vA, 150, 50, C.c, 14); if (lA) txt(c, lA, 250, 50, C.c, 14); }
+    if (F.vert === 'LAND' || F.vert === 'FLARE' || F.vert === 'ROLL OUT') txt(c, F.vert === 'LAND' ? 'LAND' : F.vert, 200, 28, C.g, 16);
+    if (F.ils && (F.loc || F.gs)) txt(c, 'CAT 3 DUAL', 350, 28, C.w, 13);
+    txt(c, F.ap || '', 452, 18, C.w, 15); txt(c, '1 FD 2', 452, 38, C.w, 15); txt(c, 'A/THR', 452, 58, F.athr ? (F.athrArmed ? C.c : C.w) : '#555', 14); }
   // attitude: sky over ground inside the familiar clipped shape, moving with pitch and bank
   const cx = 256, cy = 250, pp = 5.2;   // px per degree of pitch
   const pit = nav?.pitch ?? 0, bank = ((nav?.roll ?? 0) * Math.PI) / 180;
@@ -48,6 +56,8 @@ function pfd(side, baro = null, nav = null) {
   for (let v = Math.max(30, Math.floor((ias - 60) / 10) * 10); v <= ias + 60; v += 10) { const y = cy - (v - ias) * 2.6; if (y < 104 || y > 396) continue; c.beginPath(); c.moveTo(90, y); c.lineTo(102, y); c.stroke(); if (v % 20 === 0 && Math.abs(y - cy) > 10) txt(c, String(v).padStart(3, '0'), 58, y, C.w, 18); }
   c.restore();
   c.fillStyle = C.y; c.fillRect(18, cy - 2, 96, 4); c.beginPath(); c.moveTo(102, cy); c.lineTo(114, cy - 7); c.lineTo(114, cy + 7); c.closePath(); c.fill();
+  if (nav?.fma?.spdT) { const y = Math.max(102, Math.min(398, cy - (nav.fma.spdT - ias) * 2.6)); c.fillStyle = nav.fma.athr === 'SPEED' || !nav.fma.athr ? C.m : C.c; c.beginPath(); c.moveTo(102, y); c.lineTo(112, y - 6); c.lineTo(112, y + 6); c.closePath(); c.fill();
+    if (Math.abs(nav.fma.spdT - ias) > 55) txt(c, String(Math.round(nav.fma.spdT)), 63, nav.fma.spdT > ias ? 92 : 410, C.m, 14); }
   // altitude tape: ticks every 100 ft, labels every 500 ft (in hundreds), yellow-framed window with the
   // hundreds and the tens drum; indicated altitude follows the baro setting (airfield elevation 780 ft, QNH 1013)
   const alt = (nav?.alt ?? 0) + (baro && baro.std ? FIELD_ELEV : FIELD_ELEV + ((baro ? baro.hpa : 1013) - 1013) * 27.3);
@@ -59,6 +69,14 @@ function pfd(side, baro = null, nav = null) {
   c.fillStyle = '#000'; c.fillRect(402, cy - 20, 48, 40); c.strokeStyle = C.y; c.lineWidth = 2; c.strokeRect(402, cy - 20, 48, 40); txt(c, String(hund).padStart(2, '0'), 426, cy, C.g, 21);
   c.fillStyle = '#000'; c.fillRect(450, cy - 30, 22, 60); c.strokeRect(450, cy - 30, 22, 60);
   const dr = (v) => String(((v % 100) + 100) % 100).padStart(2, '0'); txt(c, dr(tens + 20), 461, cy - 18, C.g, 14); txt(c, dr(tens), 461, cy, C.g, 16); txt(c, dr(tens - 20), 461, cy + 18, C.g, 14);
+  if (nav?.fma?.altT != null) txt(c, String(nav.fma.altT), 430, 88, C.c, 15);
+  // LS: localizer and glideslope deviation (magenta diamonds) when an ILS is received
+  { const D = nav?.fma?.ils; if (D && (nav.fma.loc || nav.fma.gs || nav.ls)) { c.strokeStyle = C.w; c.lineWidth = 1.5;
+      for (const k of [-2, -1, 1, 2]) { c.beginPath(); c.arc(cx + k * 38, 384, 3, 0, 7); c.stroke(); c.beginPath(); c.arc(372, cy + k * 34, 3, 0, 7); c.stroke(); }
+      const dia = (x, y) => { c.fillStyle = C.m; c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 7, y); c.lineTo(x, y + 7); c.lineTo(x - 7, y); c.closePath(); c.fill(); };
+      dia(cx + D.locDots * 38, 384); dia(372, cy - D.gsDots * 34);
+      txt(c, `ILS${D.id}`, 52, 445, C.m, 13); } }
+  if (nav && nav.ra != null && nav.ra < 2500 && !nav.onGround) txt(c, String(Math.max(0, Math.round(nav.ra / (nav.ra < 50 ? 1 : 10)) * (nav.ra < 50 ? 1 : 10))), cx, cy + 112, nav.ra < 400 ? C.a : C.g, 20);
   // V/S scale
   c.fillStyle = G; c.beginPath(); c.moveTo(476, 120); c.lineTo(500, 140); c.lineTo(500, 360); c.lineTo(476, 380); c.closePath(); c.fill();
   c.strokeStyle = C.w; c.lineWidth = thin; for (const k of [-3, -2, -1, 0, 1, 2, 3]) { const y = cy - k * 34; c.beginPath(); c.moveTo(478, y); c.lineTo(k ? 486 : 492, y); c.stroke(); if (k && Math.abs(k) !== 3) txt(c, String(Math.abs(k)), 471, y, C.w, 12); }
@@ -187,7 +205,7 @@ export function paintDisplays(scene, refs) {
     mesh.material = m; return { mesh, mat: m, tex: tx, bright, last: null };
   };
   const S = refs.screens || {};
-  const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs), Math.round((sys.nav.pitch ?? 0) * 2), Math.round(sys.nav.roll ?? 0), Math.round(sys.nav.ias ?? 0), Math.round((sys.nav.alt ?? 0) / 10), Math.round((sys.nav.vs ?? 0) / 100)] : null);   // the aircraft's movement
+  const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs), Math.round((sys.nav.pitch ?? 0) * 2), Math.round(sys.nav.roll ?? 0), Math.round(sys.nav.ias ?? 0), Math.round((sys.nav.alt ?? 0) / 10), Math.round((sys.nav.vs ?? 0) / 100), JSON.stringify([sys.nav.fma?.athr, sys.nav.fma?.vert, sys.nav.fma?.lat, sys.nav.fma?.armed, sys.nav.fma?.ap, sys.nav.fma?.spdT, sys.nav.fma?.altT]), sys.nav.fma?.ils ? [Math.round(sys.nav.fma.ils.locDots * 10), Math.round(sys.nav.fma.ils.gsDots * 10)] : 0, Math.round((sys.nav.ra ?? 0) / 10)] : null);   // the aircraft's movement
   const ir = (sys, i) => sys.adirs[i].aligned || (sys.adirs[i].mode === 2 && sys.adirs[i].aligned);
   const units = {
     PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0), navKey(sys)], (sys) => flags(pfd(-1, baroOf(sys, 0), sys.nav), 'pfd', ir(sys, 0))],

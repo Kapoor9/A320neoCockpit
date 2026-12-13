@@ -53,14 +53,15 @@ export function airlinerGeometry() {
     const fan = new THREE.CircleGeometry(0.88, 14); parts.push({ g: X(fan, M().makeTranslation(s * 5.75, 2.25, 7.39).multiply(M().makeRotationY(Math.PI))), r: 5 });
     parts.push({ g: X(new THREE.BoxGeometry(0.3, 0.9, 3.0), M().makeTranslation(s * 5.75, 3.0, 10.6)), r: 4 });
     // main gear: strut and two wheels
-    parts.push({ g: X(new THREE.CylinderGeometry(0.13, 0.13, 2.0, 6), M().makeTranslation(s * 3.8, 1.5, 12.64)), r: 5 });
-    for (const w of [-0.45, 0.45]) parts.push({ g: X(new THREE.CylinderGeometry(0.58, 0.58, 0.4, 12), M().makeTranslation(s * 3.8 + w, 0.58, 12.64).multiply(M().makeRotationZ(Math.PI / 2))), r: 5 });
+    const gr = s < 0 ? 6 : 7;   // left / right main leg (they fold in, see the material)
+    parts.push({ g: X(new THREE.CylinderGeometry(0.13, 0.13, 2.0, 6), M().makeTranslation(s * 3.8, 1.5, 12.64)), r: gr });
+    for (const w of [-0.45, 0.45]) parts.push({ g: X(new THREE.CylinderGeometry(0.58, 0.58, 0.4, 12), M().makeTranslation(s * 3.8 + w, 0.58, 12.64).multiply(M().makeRotationZ(Math.PI / 2))), r: gr });
   }
   // the fin: a slab standing up (built flat, then turned)
   { const fin = panel(0, 25.2, 6.4, 6.2, 30.4, 2.6, 0, 0, 0.4, 0.15); X(fin, M().makeRotationZ(Math.PI / 2)); X(fin, M().makeTranslation(0, 5.55, 0)); parts.push({ g: fin, r: 1 }); }
   // nose gear
-  parts.push({ g: X(new THREE.CylinderGeometry(0.1, 0.1, 1.8, 6), M().makeTranslation(0, 1.25, 0)), r: 5 });
-  for (const w of [-0.25, 0.25]) parts.push({ g: X(new THREE.CylinderGeometry(0.38, 0.38, 0.25, 10), M().makeTranslation(w, 0.38, 0).multiply(M().makeRotationZ(Math.PI / 2))), r: 5 });
+  parts.push({ g: X(new THREE.CylinderGeometry(0.1, 0.1, 1.8, 6), M().makeTranslation(0, 1.25, 0)), r: 8 });
+  for (const w of [-0.25, 0.25]) parts.push({ g: X(new THREE.CylinderGeometry(0.38, 0.38, 0.25, 10), M().makeTranslation(w, 0.38, 0).multiply(M().makeRotationZ(Math.PI / 2))), r: 8 });
   // non-indexed and indexed geometries mixed: make all non-indexed for a simple merge
   return mergeParts(parts.map(({ g, r }) => ({ g: g.index ? g.toNonIndexed() : g, r })));
 }
@@ -68,10 +69,20 @@ export function airlinerGeometry() {
 // generic colour schemes (tail and engines); body white
 export const LIVERIES = [[0.06, 0.16, 0.42], [0.7, 0.08, 0.07], [0.92, 0.45, 0.05], [0.05, 0.42, 0.45], [0.55, 0.06, 0.25], [0.12, 0.12, 0.14], [0.78, 0.62, 0.18], [0.18, 0.4, 0.75], [0.35, 0.36, 0.38]];
 
-export function airlinerMaterial() {
+// gear: { value: 0 (up) ... 1 (down) } - the legs swing about their pivots: the mains inwards into the wing root,
+// the nose leg forwards into its bay (only for your own aircraft; traffic keeps it at 1)
+export function airlinerMaterial(gear = { value: 1 }) {
   return worldMaterial({
-    name: 'airliner', attributes: 'attribute float reg;', varyings: 'varying float vReg; varying vec3 vLoc; varying vec3 vLiv;',
-    vert: `vReg = reg; vLoc = position;
+    name: 'airliner', attributes: 'attribute float reg; uniform float gearDown;', varyings: 'varying float vReg; varying vec3 vLoc; varying vec3 vLiv;', uniforms: { gearDown: gear },
+    vert: `vReg = min(reg, 5.0); vLoc = position;
+      if (reg > 5.5 && gearDown < 0.999) {
+        vec3 lp = position, ln = normal; float u = 1.0 - gearDown;
+        if (reg < 7.5) { float sg = reg < 6.5 ? -1.0 : 1.0, a = -sg * 1.5 * u, c = cos(a), s = sin(a); vec2 pv = vec2(sg * 3.8, 2.55);
+          vec2 d = lp.xy - pv; lp.xy = pv + vec2(d.x * c - d.y * s, d.x * s + d.y * c); ln.xy = vec2(ln.x * c - ln.y * s, ln.x * s + ln.y * c); }
+        else { float a = 1.6 * u, c = cos(a), s = sin(a); vec2 pv = vec2(2.2, 0.0);
+          vec2 d = lp.yz - pv; lp.yz = pv + vec2(d.x * c - d.y * s, d.x * s + d.y * c); ln.yz = vec2(ln.y * c - ln.z * s, ln.y * s + ln.z * c); }
+        w = modelMatrix * vec4(lp, 1.0); vN = normalize(mat3(modelMatrix) * ln);
+      }
       #ifdef USE_INSTANCING_COLOR
         vLiv = instanceColor;
       #else

@@ -26,6 +26,7 @@ import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { Stick } from './stick.js';
+import { FlightMap } from './map.js';
 
 await loadFonts();
 
@@ -194,6 +195,11 @@ renderer.setAnimationLoop(() => {
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) contentChanged();
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
+  if (own && refs.gearInd) {   // LDG GEAR lights: green down & locked, red in transit, off up & locked (needs DC power)
+    const gp = own.fm.gear, lev = sim.val('gear.lever') ?? 1, pwr = systems?.s?.elec?.dcEss !== false;
+    const col = !pwr || (gp < 0.01 && !lev) ? 0x000000 : gp > 0.99 && lev ? 0x16e35a : 0xff2a1a;
+    for (const m of refs.gearInd) if (m.emissive.getHex() !== col) { m.emissive.setHex(col); m.color.setHex(col ? 0x101010 : 0x0b0d0e); dirty = Math.max(dirty, 1); }
+  }
   try { world.step(dt, own?.nose()); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
   if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
@@ -216,7 +222,7 @@ applySkyOcclusion(scene);
 // cockpit state, systems and interaction: every control is operable, the aircraft logic drives every light and screen
 sim = new Sim(); sim.attachPanels(); registerPhysical(sim, refs);
 // merge everything that never moves into batches (after every control is registered, before light pools exist)
-{ const keep = [...sim.controls.values()].map((c) => c.obj).concat(Object.values(refs.screens || {}), refs.dcdu || [], refs.clock ? [refs.clock] : []);
+{ const keep = [...sim.controls.values()].map((c) => c.obj).concat(Object.values(refs.screens || {}), refs.dcdu || [], refs.clock ? [refs.clock] : [], refs.gearIndMeshes || []);
   const rc = batchControls([...sim.controls.values()].map((c) => c.obj));
   const r = batchStatic(scene, { keep }); console.info(`batched ${r.merged} static + ${rc.merged} control meshes into ${r.made + rc.made}`); renderer.shadowMap.needsUpdate = true; }
 lighting = makeLighting(scene, { dome, flood, invalidate: () => (dirty = Math.max(dirty, 2)) });
@@ -225,7 +231,16 @@ systems = new Systems(sim, { ...lighting, screens }); sim.systems = systems;
 const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
 systems.atc = new AtcPilot(sim, systems);   // hold SPACE to talk to Ground / Tower
-own = new Ownship(world, sim, systems); systems.own = own;   // your aircraft rolling on the ground
+own = new Ownship(world, sim, systems); systems.own = own;
+// the live map / flight planner, and a small flight-mode strip at the bottom of the screen (FMA: LOC / G/S go green)
+const fmap = new FlightMap(own);
+{ const b = document.createElement('button'); b.textContent = 'Map (M)'; b.title = 'Live map and flight plan: type a destination, Fly to'; b.onclick = () => fmap.toggle(); bar.appendChild(b); }
+{ const d = document.createElement('div'); d.id = 'fma-strip'; d.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:5;font:600 11px system-ui;letter-spacing:.5px;color:#cfd8e2;background:rgba(8,12,16,.6);padding:3px 10px;border-radius:6px;pointer-events:none;white-space:nowrap';
+  document.body.appendChild(d);
+  const span = (t, col) => `<span style="color:${col};margin:0 6px">${t}</span>`;
+  setInterval(() => { const F = own.ap.fma || {}, D = F.ils;
+    d.innerHTML = span(F.athr || 'A/THR off', F.athr && !F.athrArmed ? '#4be36a' : '#7d8a97') + '|' + span(F.vert || '—', '#4be36a') + '|' + span(F.lat || '—', '#4be36a') + (F.armed ? span(F.armed, '#46c8ff') : '') + '|'
+      + span('LOC', F.loc ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + span('G/S', F.gs ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + (D ? span(`ILS ${D.id} ${D.locDots.toFixed(1)}/${D.gsDots.toFixed(1)}`, '#e48cff') : '') + '|' + span(F.ap || 'AP off', F.ap ? '#4be36a' : '#7d8a97'); }, 250); }   // your aircraft rolling on the ground
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 1500);   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });

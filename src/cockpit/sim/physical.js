@@ -8,14 +8,15 @@ const D2R = Math.PI / 180;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 // a lever with named positions moved by dragging along its travel (px per position), or a click / the wheel
-function steps(name, pos, init, apply, { px = 22, axis = 'up', click = null, sign = -1 } = {}) {
+function steps(name, pos, init, apply, { px = 22, axis = 'up', click = null, sign = -1, armUp = false } = {}) {
   return {
     kind: 'lever', name, pos, init,
     status: (v) => pos[v],
     apply: (c, sim, now) => apply(c, sim, now),
     drag: {
       start: (sim, c) => { c.d0 = c.value; c.moved = false; },
-      move: (sim, c, dR, dU) => { const d = axis === 'up' ? dU : dR; c.moved = c.moved || Math.abs(d) > 6; const v = clamp(Math.round(c.d0 + (sign * d) / px), 0, pos.length - 1); if (v !== c.value) sim.set(c, v); },
+      move: (sim, c, dR, dU) => { const d = axis === 'up' ? dU : dR; c.moved = c.moved || Math.abs(d) > 6; const raw = c.d0 + (sign * d) / px, v = clamp(Math.round(raw), 0, pos.length - 1); if (v !== c.value) sim.set(c, v);
+        if (armUp && c.d0 === 0 && v === 0) { const arm = raw < -0.5; if (arm !== !!c.armed && (arm || c.armedByDrag)) { c.armed = arm; c.armedByDrag = arm; sim.visual(c); sim.emit(c, 'change', c.value); } } },   // lift the lever above RET: ARMED
       end: (sim, c) => { if (!c.moved && click) click(sim, c); },
     },
     wheel: (sim, c, dir) => { const v = clamp(c.value + (dir > 0 ? -1 : 1), 0, pos.length - 1); if (v !== c.value) sim.set(c, v); },
@@ -48,7 +49,7 @@ export function registerPhysical(sim, refs) {
   // ---- speed brake: RET / 1/2 / FULL; pull up at RET to arm the ground spoilers
   const sb = refs.speedBrake?.userData.lever; const sbY = [0.04, 0.0, -0.045];
   R('speedbrake.lever', sb, steps('SPEED BRAKE', ['RET', '1/2', 'FULL'], 0, (c, s, now) => { s.animate(sb.position, 'y', sbY[c.value], now, 14); s.animate(sb.position, 'z', c.armed ? 0.012 : 0, now, 14); if (c.value) c.armed = false; },
-    { px: 30, click: (s, c) => { if (c.value === 0) { c.armed = !c.armed; s.visual(c); s.emit(c, 'change', c.value); } } }));
+    { px: 30, armUp: true, click: (s, c) => { if (c.value === 0) { c.armed = !c.armed; c.armedByDrag = false; s.visual(c); s.emit(c, 'change', c.value); } } }));
   { const c = sim.get('speedbrake.lever'); if (c) { const st = c.def.status; c.def.status = (v) => st(v) + (c.armed ? ' · ARMED' : ''); } }
   // ---- parking brake: pull and turn
   const pb = refs.parkBrake?.userData.handle;

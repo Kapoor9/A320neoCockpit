@@ -65,7 +65,7 @@ export class World {
     this.lights = buildAirfieldLights(); this.scene.add(this.lights);
     this.traffic = new Traffic(this, this.parked);
     // your own aircraft, seen from outside (drone view); it always casts its shadow
-    this.own = new THREE.Mesh(this.airliner.geo, this.airliner.mat); this.own.frustumCulled = false; this.own.layers.set(1); this.scene.add(this.own);
+    this.ownGear = { value: 1 }; this.own = new THREE.Mesh(this.airliner.geo, airlinerMaterial(this.ownGear)); this.own.frustumCulled = false; this.own.layers.set(1); this.scene.add(this.own);
     // what casts shadows: buildings, the terminal and tower, jet bridges, trees, aircraft (yours too, also from the cockpit)
     this.scene.traverse((o) => { if (o.isMesh && !/^(ground|sky)$/.test(o.name) && (o.isInstancedMesh || o.parent?.name === 'buildings' || o.parent?.parent?.name === 'buildings' || o === this.parked)) o.layers.enable(1); });
     for (const o of [this.parked, this.traffic.mesh]) o.layers.enable(1);
@@ -111,7 +111,7 @@ export class World {
   // before the frame is drawn: shadow maps for the current view
   renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }
   placeOwn() {
-    const p = this.pose; this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
+    const p = this.pose; this.ownGear.value = p.gear ?? 1; this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
     this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ'); this.own.updateMatrixWorld();
   }
   setNight(on) {   // night: no sun, dark haze and sky light, every light on

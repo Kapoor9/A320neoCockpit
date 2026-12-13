@@ -99,11 +99,7 @@ export class PhotoScenery {
       const draco = new DRACOLoader(); draco.setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href);
       tiles.registerPlugin(new lib.GLTFExtensionsPlugin({ dracoLoader: draco }));
       // ECEF -> our frame: east = +x, up = +y, north = -z, origin at the airport reference point
-      const enu = new THREE.Matrix4(); lib.WGS84_ELLIPSOID.getEastNorthUpFrame(ORIGIN.lat * THREE.MathUtils.DEG2RAD, ORIGIN.lon * THREE.MathUtils.DEG2RAD, 180, enu);
-      tiles.group.matrixAutoUpdate = false;
-      tiles.group.matrix.makeRotationX(-Math.PI / 2).multiply(enu.invert());
-      tiles.group.matrix.decompose(tiles.group.position, tiles.group.quaternion, tiles.group.scale);
-      tiles.group.matrixAutoUpdate = true;
+      this.lib = lib; this.tiles = tiles; this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0);
       tiles.addEventListener('load-model', ({ scene }) => {
         scene.traverse((c) => { if (c.material) { c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; } });
         if (++this.loaded === 1) this.set('loading', 'Streaming scenery…');
@@ -111,11 +107,28 @@ export class PhotoScenery {
       tiles.addEventListener('load-error', (e) => { this.errors = (this.errors || 0) + 1; if (this.errors === 6 && !this.loaded) this.fail('Tiles not loading (' + (e?.error?.message || 'network') + ')'); });
       tiles.addEventListener('load-root-tileset', () => this.setQuality(this.quality));
       tiles.setCamera(this.world.camera);
-      this.holder.add(tiles.group); this.tiles = tiles; this.setQuality(quality);
+      this.holder.add(tiles.group); this.setQuality(quality);
       this.t0 = performance.now();
       // the token is checked on the first request: a refusal shows up as an error event or as nothing loading
       this.watch = setTimeout(() => { if (!this.loaded && this.tiles) this.fail('No scenery after 25 s — check the internet or the token'); }, 25000);
     } catch (e) { this.fail(String(e?.message || e)); }
+  }
+  // place the tiles so that the Earth at (lat, lon) lies under the frame point (e, n), turned by gamma (the flat
+  // frame's north against true north there). Re-done every 15 km on long flights, so the curved Earth stays under
+  // the aircraft (the flat frame alone would let it fall away below the horizon).
+  frameAt(lat, lon, e, n, gamma) {
+    const t = this.tiles, lib = this.lib; if (!t || !lib) return;
+    const enu = new THREE.Matrix4(); lib.WGS84_ELLIPSOID.getEastNorthUpFrame(lat * THREE.MathUtils.DEG2RAD, lon * THREE.MathUtils.DEG2RAD, 180, enu);
+    const m = new THREE.Matrix4().makeTranslation(e, 0, -n).multiply(new THREE.Matrix4().makeRotationY(gamma)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)).multiply(enu.invert());
+    t.group.matrixAutoUpdate = false; t.group.matrix.copy(m); m.decompose(t.group.position, t.group.quaternion, t.group.scale); t.group.matrixAutoUpdate = true; t.group.updateMatrixWorld(true);
+    this.at = { lat, lon };
+  }
+  follow(nav, e, n) {
+    if (!this.tiles || !this.at) return;
+    const R = 6371000, d = Math.hypot((nav.lat - this.at.lat) * R * Math.PI / 180, (nav.lon - this.at.lon) * R * Math.cos(nav.lat * Math.PI / 180) * Math.PI / 180);
+    const dHome = Math.hypot((nav.lat - ORIGIN.lat) * R * Math.PI / 180, (nav.lon - ORIGIN.lon) * R * Math.cos(nav.lat * Math.PI / 180) * Math.PI / 180);
+    if (dHome < 12000) { if (this.at.lat !== ORIGIN.lat || this.at.lon !== ORIGIN.lon) this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0); return; }   // home: the exact frame
+    if (d > 15000) this.frameAt(nav.lat, nav.lon, e, n, nav.gamma);
   }
   fail(why) {
     console.warn('photo scenery:', why); this.stop(); this.set('failed', why);

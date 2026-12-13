@@ -75,7 +75,7 @@ export class Systems {
     const F = this.s.fcuS, id = c.id, now = this.t;
     if (id === 'FCU.kSPD') { if (ev === 'turn') { F.spd = Math.max(100, Math.min(399, F.spd + dir)); if (!F.spdSel) F.prevSpd = now + 45; } if (ev === 'pull') F.spdSel = true; if (ev === 'push') { F.spdSel = false; F.prevSpd = 0; } }
     if (id === 'FCU.kHDG') { if (ev === 'turn') { F.hdg = (F.hdg + dir + 360) % 360; if (!F.hdgSel) F.prevHdg = now + 45; } if (ev === 'pull') F.hdgSel = true; if (ev === 'push') { F.hdgSel = false; F.prevHdg = 0; } }
-    if (id === 'FCU.kALT' && ev === 'turn') F.alt = Math.max(100, Math.min(49000, F.alt + dir * 100));
+    if (id === 'FCU.kALT') { if (ev === 'turn') F.alt = Math.max(100, Math.min(49000, F.alt + dir * 100)); if (ev === 'pull') F.altPullT = now; if (ev === 'push') F.altPushT = now; }
     if (id === 'FCU.kVS') { if (ev === 'turn') { F.vs = Math.max(-6000, Math.min(6000, F.vs + dir * 100)); if (!F.vsSel) F.prevVs = now + 45; } if (ev === 'pull') { F.vsSel = true; } if (ev === 'push') { F.vs = 0; F.vsSel = true; } }
     if (id === 'FCU.spdMach' && ev === 'down') F.mach = !F.mach;
     if (id === 'FCU.hdgvs' && ev === 'down') F.trk = !F.trk;
@@ -166,7 +166,9 @@ export class Systems {
       }
       if (E.running) {   // thrust lever sets N1 (static, on the ground); reverse below idle
         const tla = S.tla[k]; E.rev = tla < -2;
-        const n1t = tla >= 0 ? 19.6 + (tla <= 22 ? tla / 22 * 61 : tla <= 33 ? 80.6 + (tla - 22) / 11 * 6.4 : 87 + (tla - 33) / 12 * 6) : 19.6 + (-tla / 14) * 52;
+        let n1t = tla >= 0 ? 19.6 + (tla <= 22 ? tla / 22 * 61 : tla <= 33 ? 80.6 + (tla - 22) / 11 * 6.4 : 87 + (tla - 33) / 12 * 6) : 19.6 + (-tla / 14) * 52;
+        // A/THR active (levers between IDLE and the CL detent): it sets N1 between idle and the lever's own N1
+        if (S.athrCmd != null && tla >= 0 && tla <= 25) n1t = 19.6 + Math.min(1, Math.max(0, S.athrCmd)) * (Math.min(tla, 22) / 22) * 61 + (tla > 22 ? Math.min(1, Math.max(0, S.athrCmd)) * (tla - 22) / 11 * 6.4 : 0);
         const up = n1t > E.n1; E.n1 = approach(E.n1, n1t, up ? 0.35 : 0.25, dt);
         E.n2 = 60.2 + (E.n1 - 19.6) * 0.47; E.egt = approach(E.egt, 460 + (E.n1 - 19.6) * 4.5, 0.4, dt); E.ff = 240 + Math.pow(Math.max(0, E.n1 - 19.6) / 74, 1.7) * 5200;
       }

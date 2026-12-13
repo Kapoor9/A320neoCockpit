@@ -7,11 +7,13 @@
 // / speed brake · P push-back · V mouse sidestick · arrow keys sidestick.
 // It also gives the cockpit its feel: the ride through the oleos, a shake that grows with speed on the ground,
 // buffet, the touchdown, tyre rumble, runway-light thumps and the wind.
-import { STANDS, OWN_STAND, RUNWAYS, ARR, pushFace, runwayEnd } from './airport.js';
+import { STANDS, OWN_STAND, RUNWAYS, ARR, PLACE, pushFace, runwayEnd } from './airport.js';
 import { FlightModel, REF } from './flight.js';
+import { Nav, dist } from './nav.js';
+import { Autopilot } from './autopilot.js';
 
 const WB = 12.64, TMAX = 110000, KT = 1.94384;
-const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
+const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fwd = (h) => [Math.sin(rad(h)), Math.cos(rad(h))];   // unit vector (E, N) for a true heading
 
 export class Ownship {
@@ -23,6 +25,7 @@ export class Ownship {
     this.fm = new FlightModel(st.stop[0], st.stop[1], st.hdg); this.pedal = 0; this.shake = [0, 0, 0, 0, 0]; this.touchK = 0; this.kick = 0; this.lastTouch = null;
     this.stick = { x: 0, y: 0 };   // set by the sidestick (stick.js) every frame
     world.ownship = this;
+    this.nav = new Nav(); this.ap = new Autopilot(this); this.elev = PLACE.elev ?? 13; this.groundY = 0; this.groundFt = 0; this.nav.place(st.stop[0], st.stop[1]);
     addEventListener('keydown', (e) => this.key(e, true)); addEventListener('keyup', (e) => this.key(e, false));
     addEventListener('blur', () => this.keys.clear());
     this.hud = this.makeHud();
@@ -107,12 +110,22 @@ export class Ownship {
     const sb = this.sim.get('speedbrake.lever');
     const inp = { stickX: this.stick.x, stickY: this.stick.y, pedal: this.pedal, steer: this.steer, brakeL: park ? 1 : this.brake, brakeR: park ? 1 : this.brake,
       thrust: this.engineThrust(), reverse: (this.sys.s?.eng || []).some((E) => E.rev), flapsLever: this.sim.val('flaps.lever') ?? 0, gearLever: this.sim.val('gear.lever') ?? 1,
-      sbLever: this.sim.val('speedbrake.lever') ?? 0, sbArmed: !!sb?.armed, rough: onRwy ? 1.0 : 2.2 };
+      sbLever: this.sim.val('speedbrake.lever') ?? 0, sbArmed: !!sb?.armed, rough: onRwy ? 1.0 : 1.3, groundY: this.groundY, ap: this.ap.cmd };
+    if (this.ap.cmd?.pedal != null) { inp.pedal = this.ap.cmd.pedal; inp.steer = this.ap.cmd.pedal * 6; }
+    if (this.ap.cmd?.brake) { inp.brakeL = Math.max(inp.brakeL, this.ap.cmd.brake); inp.brakeR = Math.max(inp.brakeR, this.ap.cmd.brake); }
     if (this.tug) { this.stepTug(dt, park); fm.step(dt, { ...inp, thrust: [0, 0], brakeL: 0, brakeR: 0 }); fm.setGroundPose(this.m[0], this.m[1], this.hdg, this.u); }
     else {
       fm.step(dt, inp);
       this.m = fm.mainGear(); const I = fm.info(); this.hdg = I.hdg; this.u = I.u;
     }
+    // where on the Earth; the ground level near the destination (its elevation); the autopilot for the next frame
+    const I2 = fm.info(); this.nav.step(dt, I2.vel);
+    const P = this.nav.plan, near = P && dist(this.nav.lat, this.nav.lon, P.dest.lat, P.dest.lon) < 30000;
+    const gy = near ? ((P.dest.elev ?? 0) - this.elev) / 3.28084 : this.nav.ils && !this.nav.ils.home && dist(this.nav.lat, this.nav.lon, this.nav.ils.lat, this.nav.ils.lon) < 30000 ? ((this.nav.ils.elev ?? 0) - this.elev) / 3.28084 : 0;
+    if (I2.onGround) this.groundY = this.groundY; else this.groundY += Math.max(-dt * 20, Math.min(dt * 20, gy - this.groundY));
+    this.groundFt = this.groundY * 3.28084;
+    this.ap.update(dt, I2, this.nav, I2.onGround);
+    { const pp = fm.pose(); this.world.photo?.follow(this.nav, pp.e, pp.n); }
     if (fm.crashed && !this.crashSaid) { this.crashSaid = true; this.say(fm.crashed + ' Press Shift+R or the Reset button to start again at the gate.'); }
     this.feel(dt, onRwy);
     this.sync();
@@ -130,7 +143,8 @@ export class Ownship {
       const st = this.stand; this.fm.reset(st.stop[0], st.stop[1], st.hdg);
       this.sim.set('flaps.lever', 0); this.sim.set('gear.lever', 1); this.say('Back at the gate.');
     }
-    this.m = this.fm.mainGear(); this.hdg = this.fm.info().hdg; this.u = 0;
+    this.m = this.fm.mainGear(); this.hdg = this.fm.info().hdg; this.u = 0; this.groundY = 0;
+    const pp = this.fm.pose(); this.nav.place(pp.e, pp.n); this.ap.lat = this.ap.vert = null; this.ap.vertArm.clear(); this.ap.latArm = null;
   }
   // what you feel and hear: a shake that grows with speed on the ground (runway smoother than taxiways), a kick at
   // touchdown, buffet near the stall and with speed brakes or the gear in transit; tyre rumble, light thumps, wind
@@ -144,12 +158,20 @@ export class Ownship {
     let a = 0, f = 1;
     if (I.onGround && sp > 0.3) {
       if (onRwy) { const k = Math.min(1, sp / 75); a = 0.0018 + 0.0085 * k * k + 0.002 * k; f = 1.4 + k * 0.6; }
-      else { const k = Math.min(1, sp / 15); a = 0.0035 + 0.007 * k; f = 0.7; }
+      else { const k = Math.min(1, sp / 15); a = 0.0008 + 0.0022 * k; f = 0.7; }
     }
     a += 0.005 * buf + 0.016 * this.touchK + this.kick;
     this.kick = Math.max(0, this.kick - dt * 0.12);
     const n = (k) => Math.sin(t * (31 + k * 7.3) * f) * 0.45 + Math.sin(t * (53.7 + k * 11.1) * f) * 0.3 + Math.sin(t * (17.1 + k * 3.7) * f) * 0.25 + (Math.random() - 0.5) * 0.3;
     this.shake = [n(0) * a * 0.45, n(1) * a, n(2) * a * 0.3, n(3) * a * 9, n(4) * a * 7];   // x, y, z (m), pitch, roll (deg)
+    // the pilot's head on its neck, a spring with damping, pushed by what the body feels: back into the seat when
+    // the engines spool up, forward under braking, down into the seat when pulling g (rotation, a turn, the flare),
+    // up out of it over the top of a push-over or a bump, sideways in a skid; it also lags the aircraft's rotation a
+    // little, so a roll or a pitch-up is felt before it is seen
+    { const fs = this.fm.fs || [0, 0, -9.81], H = this.head || (this.head = { p: [0, 0, 0, 0, 0], v: [0, 0, 0, 0, 0] }), w = this.fm.w;
+      const tgt = [clamp(-fs[1] * 0.012, -0.05, 0.05), clamp((fs[2] + 9.81) * 0.0042, -0.07, 0.07), clamp(fs[0] * 0.016, -0.06, 0.06),
+        clamp(fs[0] * 0.18 - (w[1] * 57.3) * 0.06, -2.5, 2.5), clamp(-(w[0] * 57.3) * 0.07, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
+      const om = 7, ze = 0.65; for (let i = 0; i < 5; i++) { H.v[i] += (om * om * (tgt[i] - H.p[i]) - 2 * ze * om * H.v[i]) * dt; H.p[i] += H.v[i] * dt; this.shake[i] += H.p[i]; } }
     this.rollSound(dt, sp, onRwy, I);
   }
   thump(gain, f) {
@@ -193,7 +215,7 @@ export class Ownship {
     const k = Math.min(1, sp / 40); this.rs.g.gain.setTargetAtTime(sp > 0.2 ? 0.08 + k * 0.5 : 0, c.currentTime, 0.15); this.rs.lp.frequency.setTargetAtTime(160 + k * 500, c.currentTime, 0.2);
     this.rs.dist += sp * dt; const step = onRwy ? 15 : 7.5;
     if (sp > 1 && this.rs.dist > step) {
-      this.rs.dist %= step; this.kick = Math.min(0.004, this.kick + (onRwy ? 0.0012 : 0.002) * Math.min(1, sp / 30));
+      this.rs.dist %= step; this.kick = Math.min(0.004, this.kick + (onRwy ? 0.0012 : 0.0006) * Math.min(1, sp / 30));
       const t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(70 + Math.random() * 20, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.08);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12 + k * 0.25, t + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
       o.connect(g).connect(bus); o.start(t); o.stop(t + 0.15);
@@ -202,8 +224,10 @@ export class Ownship {
   nose() { const p = this.fm.pose(); return [p.e, p.n]; }
   sync() {
     const P = this.fm.pose(), I = this.fm.info(), p = this.world.pose;
-    p.e = P.e; p.n = P.n; p.h = P.h; p.hdg = P.hdg; p.pitch = P.pitch; p.roll = P.roll; p.heave = 0; p.shake = this.shake;
-    const nav = { hdg: I.hdg, gs: I.gs, ias: I.ias, alt: I.alt, vs: I.vs, pitch: I.pitch, roll: I.roll, onGround: I.onGround, alpha: I.alpha, beta: I.beta, mode: I.mode, flaps: I.flaps, gear: I.gear };
+    p.e = P.e; p.n = P.n; p.h = P.h; p.hdg = P.hdg; p.pitch = P.pitch; p.roll = P.roll; p.heave = 0; p.shake = this.shake; p.gear = I.gear;
+    const nav = { hdg: I.hdg, gs: I.gs, ias: I.ias, alt: I.alt, vs: I.vs, pitch: I.pitch, roll: I.roll, onGround: I.onGround, alpha: I.alpha, beta: I.beta, mode: I.mode, flaps: I.flaps, gear: I.gear, gearLever: this.sim.val('gear.lever') ?? 1,
+      trueHdg: this.nav.trueHdg(I.hdg), ra: I.alt - this.groundFt, fma: this.ap.fma, lat: this.nav.lat, lon: this.nav.lon, ls: !!this.sim.val('EFIS1.LS') };
+    nav.hdg = nav.trueHdg;
     if (this.sys) { this.sys.nav = nav; if (this.sys.s) this.sys.s.nav = nav; }   // the displays read it from the systems' state
     this.showHud();
   }

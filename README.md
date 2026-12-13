@@ -68,6 +68,16 @@ moving down walks back through the recording 1.4× slower.
 
 - Engine acceleration/deceleration between thrust levels is not smooth enough yet (owner feedback).
 
+## Map, autopilot and ILS
+
+- **Map (M):** type an airport code or name, pick a runway, press **Fly to**. The magenta line is the plan; the yellow icon is you, live.
+- **FCU knobs (glareshield):** click = push, right-click = pull, wheel = turn.
+  - HDG: pull = HDG (selected), push = NAV (follow the map line).
+  - ALT: turn to set; pull = OP CLB/OP DES, push = CLB/DES.
+  - V/S: pull = V/S mode, push = level off. SPD: pull = selected speed, push = managed.
+- **AP1 / A/THR** buttons engage the autopilot and autothrust (thrust levers in CL, 22°).
+- **Approach:** press **APPR** (or LOC). The strip at the bottom shows LOC and G/S green when captured; then LAND, FLARE, RETARD, ROLL OUT with autobrake. After stopping, bring the levers to IDLE.
+
 ## Flying
 
 `src/world/flight.js` is a six-degree-of-freedom flight model: lift, drag and side force from angle of attack, sideslip, flaps, spoilers and gear (with stall and ground effect), pitch / roll / yaw moments and damping, under-wing thrust, and landing gear as oleo springs with tyre friction, brakes and nose-wheel steering. Airbus normal law: the sidestick asks for load factor (neutral holds the flight path, auto-trim) and roll rate (neutral holds the bank to 33°), with pitch, bank, angle-of-attack and overspeed protections, turn coordination and a yaw damper; direct law on the ground. Controls: **V** mouse sidestick (the pointer is the stick; V or Esc releases the mouse) or the arrow keys; Q / A thrust; F / Shift+F flaps; G gear; / speed brake (Shift+/ arms the ground spoilers); Z / X tiller and rudder; B brakes; Shift+R back to the gate; the ground panel also has *Start on final*.
