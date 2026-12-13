@@ -11,7 +11,7 @@ function canvas(n = 512) { const cv = document.createElement('canvas'); cv.width
 function txt(c, s, x, y, col, px, align = 'center') { c.fillStyle = col; c.font = `600 ${px}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 
 const FIELD_ELEV = 780;   // ft, the airfield the cockpit stands on
-function pfd(side, baro = null) {
+function pfd(side, baro = null, nav = null) {
   const [cv, c] = canvas();
   const G = '#4d5258', thin = 1.4;
   // FMA: five columns
@@ -59,18 +59,18 @@ function pfd(side, baro = null) {
   c.strokeStyle = C.g; c.lineWidth = 3; c.beginPath(); c.moveTo(482, cy); c.lineTo(510, cy); c.stroke();
   // heading tape
   c.fillStyle = G; c.fillRect(150, 432, 212, 40); c.strokeStyle = C.w; c.lineWidth = thin; c.strokeRect(150, 432, 212, 40);
-  for (let hdg = 30; hdg <= 80; hdg += 5) { const x = cx + (hdg - 54) * 4.2; if (x < 152 || x > 360) continue; c.beginPath(); c.moveTo(x, 432); c.lineTo(x, hdg % 10 ? 440 : 446); c.stroke(); if (hdg % 10 === 0) txt(c, String(hdg / 10), x, 458, C.w, 17); }
+  { const H = nav ? nav.hdg : 54; for (let hdg = Math.floor((H - 30) / 5) * 5; hdg <= H + 30; hdg += 5) { const x = cx + (hdg - H) * 4.2; if (x < 152 || x > 360) continue; c.beginPath(); c.moveTo(x, 432); c.lineTo(x, hdg % 10 ? 440 : 446); c.stroke(); if (hdg % 10 === 0) txt(c, String((((hdg % 360) + 360) % 360) / 10), x, 458, C.w, 17); } }
   c.fillStyle = C.y; c.fillRect(cx - 2, 420, 4, 30);
   if (baro && baro.std) { c.strokeStyle = C.y; c.lineWidth = 2; c.strokeRect(404, 486, 50, 24); txt(c, 'STD', 429, 498, C.c, 17); }
   else { txt(c, 'QNH', 410, 498, C.c, 15, 'right'); txt(c, baro ? baro.txt : '1013', 458, 498, C.c, 16, 'right'); }
   return cv;
 }
-function nd() {
+function nd(nav = null) {
   // ARC mode, 40 NM: heading scale across the top, range arcs, flight plan from the gate to the runway
   const [cv, c] = canvas();
-  const ox = 256, oy = 426, R = 330, hdg = 54; const ang = (h) => THREE.MathUtils.degToRad(h - hdg - 90);
+  const ox = 256, oy = 426, R = 330, hdg = nav ? Math.round(nav.hdg) : 54; const ang = (h) => THREE.MathUtils.degToRad(h - hdg - 90);
   const P = (h, r) => [ox + Math.cos(ang(h)) * r, oy + Math.sin(ang(h)) * r];
-  txt(c, 'GS', 14, 18, C.w, 15, 'left'); txt(c, '0', 46, 18, C.g, 17, 'left'); txt(c, 'TAS', 66, 18, C.w, 15, 'left'); txt(c, '---', 104, 18, C.g, 15, 'left');
+  txt(c, 'GS', 14, 18, C.w, 15, 'left'); txt(c, String(nav ? Math.round(nav.gs) : 0), 46, 18, C.g, 17, 'left'); txt(c, 'TAS', 66, 18, C.w, 15, 'left'); txt(c, '---', 104, 18, C.g, 15, 'left');
   txt(c, '---/---', 14, 38, C.g, 15, 'left');
   txt(c, 'TOSIT', 498, 18, C.w, 16, 'right'); txt(c, '138°', 498, 38, C.g, 16, 'right'); txt(c, '12.4 NM', 498, 58, C.g, 16, 'right'); txt(c, '06:41', 498, 78, C.g, 16, 'right');
   c.save(); c.beginPath(); c.rect(0, 60, 512, 420); c.clip();
@@ -80,19 +80,19 @@ function nd() {
   c.setLineDash([9, 9]); c.lineWidth = 1.6; for (const r of [R * 0.5, R * 0.75]) { c.beginPath(); c.arc(ox, oy, r, ang(hdg - 50), ang(hdg + 50)); c.stroke(); } c.setLineDash([]);
   txt(c, '10', P(hdg - 42, R * 0.5)[0], P(hdg - 42, R * 0.5)[1], C.c, 14); txt(c, '20', P(hdg - 44, R * 0.75)[0], P(hdg - 44, R * 0.75)[1], C.c, 14);
   // flight plan: green line from the aircraft through the departure points, waypoint stars and idents
-  const fp = [[0, 0], [hdg + 2, 60], [hdg + 18, 160], [hdg + 30, 250], [hdg + 46, 360]]; const pts = fp.map(([h, r]) => (r ? P(h, r) : [ox, oy]));
+  const fp = [[0, 0], [283, 60], [290, 160], [302, 250], [318, 360]]; const pts = fp.map(([h, r]) => (r ? P(h, r) : [ox, oy]));
   c.strokeStyle = C.g; c.lineWidth = 2.6; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
-  ['', 'D054B', 'TOSIT', 'NARAK', 'GAI'].forEach((n, i) => { if (!i) return; const [x, y] = pts[i]; if (y < 80) return; c.strokeStyle = i === 2 ? C.w : C.g; c.lineWidth = 2; c.beginPath();
+  ['', 'D283B', 'TOSIT', 'NARAK', 'GAI'].forEach((n, i) => { if (!i) return; const [x, y] = pts[i]; if (y < 80) return; c.strokeStyle = i === 2 ? C.w : C.g; c.lineWidth = 2; c.beginPath();
     for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 8, y + Math.sin(a) * 8); } c.stroke(); txt(c, n, x + 10, y - 12, i === 2 ? C.w : C.g, 14, 'left'); });
   // airport symbol and runway
-  c.strokeStyle = C.w; c.lineWidth = 3; const [rx, ry] = P(hdg - 6, 22); c.beginPath(); c.moveTo(rx - 22 * Math.cos(ang(144)), ry - 22 * Math.sin(ang(144))); c.lineTo(rx + 22 * Math.cos(ang(144)), ry + 22 * Math.sin(ang(144))); c.stroke(); txt(c, 'LFBO', rx - 34, ry + 6, C.w, 13, 'right');
+  c.strokeStyle = C.w; c.lineWidth = 3; const [rx, ry] = P(hdg - 6, 22); c.beginPath(); c.moveTo(rx - 22 * Math.cos(ang(144)), ry - 22 * Math.sin(ang(144))); c.lineTo(rx + 22 * Math.cos(ang(144)), ry + 22 * Math.sin(ang(144))); c.stroke(); txt(c, 'VIDP', rx - 34, ry + 6, C.w, 13, 'right');
   c.restore();
   // lubber line, aircraft symbol, track diamond
   c.fillStyle = C.y; c.fillRect(ox - 2, oy - R - 18, 4, 22);
   c.strokeStyle = C.y; c.lineWidth = 4; c.beginPath(); c.moveTo(ox, oy - 26); c.lineTo(ox, oy + 18); c.moveTo(ox - 24, oy - 6); c.lineTo(ox + 24, oy - 6); c.moveTo(ox - 10, oy + 14); c.lineTo(ox + 10, oy + 14); c.stroke();
   c.strokeStyle = C.g; c.lineWidth = 2; c.beginPath(); const [dx, dy] = P(hdg, R + 6); c.moveTo(dx, dy - 7); c.lineTo(dx + 6, dy); c.lineTo(dx, dy + 7); c.lineTo(dx - 6, dy); c.closePath(); c.stroke();
   // bottom: navaids and mode box
-  txt(c, 'VOR1', 14, 470, C.w, 15, 'left'); txt(c, 'TOU', 14, 490, C.w, 15, 'left'); txt(c, 'ADF2', 498, 470, C.w, 15, 'right'); txt(c, 'BRUNO', 498, 490, C.w, 15, 'right');
+  txt(c, 'VOR1', 14, 470, C.w, 15, 'left'); txt(c, 'DPN', 14, 490, C.w, 15, 'left'); txt(c, 'ADF2', 498, 470, C.w, 15, 'right'); txt(c, 'DPN', 498, 490, C.w, 15, 'right');
   c.strokeStyle = C.w; c.lineWidth = 1.6; c.strokeRect(176, 482, 160, 24); txt(c, 'GPS PRIMARY', 256, 494, C.g, 15);
   return cv;
 }
@@ -179,12 +179,13 @@ export function paintDisplays(scene, refs) {
     mesh.material = m; return { mesh, mat: m, tex: tx, bright, last: null };
   };
   const S = refs.screens || {};
+  const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs)] : null);   // heading and ground speed from the aircraft's movement
   const ir = (sys, i) => sys.adirs[i].aligned || (sys.adirs[i].mode === 2 && sys.adirs[i].aligned);
   const units = {
-    PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0)], (sys) => flags(pfd(-1, baroOf(sys, 0)), 'pfd', ir(sys, 0))],
-    PFD2: [make(S.PFD2, pfd(1)), (sys) => [ir(sys, 1), baroOf(sys, 1)], (sys) => flags(pfd(1, baroOf(sys, 1)), 'pfd', ir(sys, 1))],
-    ND1: [make(S.ND1, nd()), (sys) => [ir(sys, 0)], (sys) => flags(nd(), 'nd', ir(sys, 0))],
-    ND2: [make(S.ND2, nd()), (sys) => [ir(sys, 1)], (sys) => flags(nd(), 'nd', ir(sys, 1))],
+    PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0), navKey(sys)], (sys) => flags(pfd(-1, baroOf(sys, 0), sys.nav), 'pfd', ir(sys, 0))],
+    PFD2: [make(S.PFD2, pfd(1)), (sys) => [ir(sys, 1), baroOf(sys, 1), navKey(sys)], (sys) => flags(pfd(1, baroOf(sys, 1), sys.nav), 'pfd', ir(sys, 1))],
+    ND1: [make(S.ND1, nd()), (sys) => [ir(sys, 0), navKey(sys)], (sys) => flags(nd(sys.nav), 'nd', ir(sys, 0))],
+    ND2: [make(S.ND2, nd()), (sys) => [ir(sys, 1), navKey(sys)], (sys) => flags(nd(sys.nav), 'nd', ir(sys, 1))],
     EWD: [make(S.EWD, ewdDraw(EMPTY)), (sys) => [sys.warnings.map((w) => w.text), sys.memos.map((m) => m.t + m.c), Math.round(sys.fuel.fob / 20), sys.toMemo, (sys.eng || []).map((e) => [e.fadec, e.n1.toFixed(1), Math.round(e.egt), e.n2.toFixed(1), Math.round(e.ff / 10), e.starting, e.ign, e.rev, e.running && sys.t - (sys.engStartedAt?.[0] ?? -99) < 10])], (sys) => ewdDraw(sys)],
     SD: [make(S.SD, sdDraw(EMPTY, 'DOOR')), (sys) => sdKey(sys), (sys) => sdDraw(sys, sys.sdPage)],
     ISIS: [make(S.ISIS, isis(), 0.9), () => [], () => isis()],

@@ -8,6 +8,7 @@
 // Each transmission gets its own radio sound: carrier hiss and squelch, band-limited overdriven voice, signal
 // strength, fading on weak signals, squelch tail.
 import { AtcGen, crewVoice, controllerVoices, plain } from './atcPhrases.js';
+import { FLOW } from '../world/airport.js';
 
 export const STATIONS = { '121.8': 'ground', '118.7': 'tower' };   // frequency (MHz, as the RMP shows it) -> position
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -74,7 +75,7 @@ const gapAfter = (t) => (/[.!?]$/.test(t || '') ? rnd(0.22, 0.36) : /[,;:]$/.tes
 
 export class RadioChatter {
   constructor(ctx, out) {
-    this.ctx = ctx; this.flow = Math.random() < 0.5 ? 'west' : 'east'; this.gen = new AtcGen(this.flow);   // runway direction for this session
+    this.ctx = ctx; this.flow = FLOW; this.gen = new AtcGen(this.flow);   // runway direction for this session
     preloadVoice();
     this.bus = ctx.createGain(); this.bus.gain.value = 1.5;
     // cockpit loudspeaker: small cone, a little boxy

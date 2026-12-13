@@ -20,6 +20,8 @@ import { makeLighting } from './sim/lighting.js';
 import { PRESETS, applyPreset } from './sim/presets.js';
 import { CockpitSound } from './sim/sound.js';
 import { batchStatic, batchControls } from './batch.js';
+import { World } from '../world/world.js';
+import { Ownship } from '../world/ownship.js';
 
 await loadFonts();
 
@@ -67,16 +69,20 @@ const dome = new THREE.PointLight(0xfff0da, 0.45, 3.2, 2); dome.position.set(0, 
 // soft upward bounce from the sunlit pedestal and panels, so the overhead is never pitch black
 const bounce = new THREE.PointLight(0xe9e3d8, 0.8, 2.6, 2); bounce.position.set(0, 0.75, 0.75); scene.add(bounce);
 
-const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 1500);
+const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 60);
 const { refs } = buildCockpit(scene);
+// the outside world (Delhi IGI), drawn first with its own camera; the cockpit is drawn over it
+const world = new World({ lite: LITE });
+renderer.autoClear = false;
 const controls = new CockpitCamera(camera, canvas, scene);
 
 // Post-processing: multisampled render + ambient occlusion + tone mapping
-let composer = null, gtao = null, bloom = null;
+let composer = null, gtao = null, bloom = null, slowGpu = false;
 if (!LITE) {
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, rt);
-  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new RenderPass(world.scene, world.camera));
+  { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; composer.addPass(cp); }
   gtao = new GTAOPass(scene, camera, 1, 1);
   gtao.updateGtaoMaterial({ radius: 0.13, distanceExponent: 1.4, thickness: 0.8, scale: 1.15, samples: 12 });   // contact shadows in every panel gap and around every control
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
@@ -106,13 +112,14 @@ function setNight(on) {
   lighting?.setNight(on); if (sim) { sim.night = on ? 0.16 : 0; sim.dirty = true; }
   scene.traverse((o) => { if (o.userData.isSky) o.visible = !on; if (o.userData.nightOnly) o.visible = on; });
   if (scene.fog) scene.fog.color.set(on ? 0x06080c : 0xdbe3e8);
-  scene.background = on ? new THREE.Color(0x05070b) : null; renderer.toneMappingExposure = on ? 1.25 : 1.0; renderer.shadowMap.needsUpdate = true; dirty = 3;
+  world.setNight(on);
+  renderer.toneMappingExposure = on ? 1.25 : 1.0; renderer.shadowMap.needsUpdate = true; dirty = 3;
 }
 { const b = document.createElement('button'); b.textContent = 'Night'; b.onclick = () => { setNight(!night); b.classList.toggle('sel', night); }; bar.appendChild(b); }
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
-let dirty = 3; let sim = null, lighting = null, systems = null;
+let dirty = 3; let sim = null, lighting = null, systems = null, own = null;
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -128,27 +135,38 @@ let lastKey = '';
 const contentChanged = () => { dirty = Math.max(dirty, 1); };
 const setQuality = (full) => {
   const pr = full ? DPR_FULL : DPR_MOVE; if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); }
-  const fx = full && QUALITY[qName].fx; if (gtao) gtao.enabled = fx; if (bloom) bloom.enabled = fx;
+  const fx = full && QUALITY[qName].fx; if (gtao) gtao.enabled = fx && !slowGpu; if (bloom) bloom.enabled = fx;
 };
 { const b = document.createElement('button'); const label = () => (b.textContent = 'Quality: ' + qName[0].toUpperCase() + qName.slice(1));
   label(); b.onclick = () => { qName = { high: 'medium', medium: 'low', low: 'high' }[qName]; try { localStorage.setItem('a320q', qName); } catch (e) { /* storage unavailable */ }
     DPR_FULL = Math.min(window.devicePixelRatio, QUALITY[qName].dpr); DPR_MOVE = QUALITY[qName].move; label(); setQuality(true); dirty = 3; };
   bar.appendChild(b); }
 setQuality(true);
-let tPrev = performance.now(), sysAcc = 0;
+let tPrev = performance.now(), sysAcc = 0, frameMs = 16;
+const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
 renderer.setAnimationLoop(() => {
   const now = performance.now(), dt = Math.min(0.1, (now - tPrev) / 1000); tPrev = now;
+  // a slow computer: the contact-shadow pass (the costliest) is dropped so the world keeps moving smoothly
+  frameMs = frameMs * 0.97 + dt * 1000 * 0.03;
+  if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) contentChanged();
+  try { world.step(dt, own?.nose()); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
+  if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
   controls.update();
   const key = camera.position.toArray().concat(camera.quaternion.toArray(), [camera.fov]).map((v) => v.toFixed(5)).join();
   if (key !== lastKey) { lastKey = key; dirty = Math.max(dirty, 1); }
-  if (dirty > 0) { composer ? composer.render() : renderer.render(scene, camera); dirty--; }
+  // the world moves (traffic, your own aircraft): draw every frame
+  world.frame(camera, now / 1000, renderer.domElement.height);
+  const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
+  if (composer) composer.render();
+  else { renderer.clear(); renderer.render(world.scene, world.camera); renderer.clearDepth(); renderer.render(scene, camera); }
+  dirty = Math.max(0, dirty - 1);
 });
 document.getElementById('loading')?.remove();
 
-window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, composer, invalidate: () => (dirty = 3) };
+window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, composer, world, invalidate: () => (dirty = 3) };
 let screens = null; try { screens = paintDisplays(scene, refs); dirty = 3; } catch (e) { console.error('displays', e); }
 applySkyOcclusion(scene);
 // cockpit state, systems and interaction: every control is operable, the aircraft logic drives every light and screen
@@ -163,9 +181,10 @@ systems = new Systems(sim, { ...lighting, screens }); sim.systems = systems;
 const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
 systems.atc = new AtcPilot(sim, systems);   // hold SPACE to talk to Delhi Ground / Tower
+own = new Ownship(world, sim, systems); systems.own = own;   // your aircraft rolling on the ground
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 1500);   // the radio voice loads in the background from the start, so it is ready when the batteries go on
-Object.assign(window.cockpit, { sim, systems, interaction, preset: (n) => applyPreset(sim, systems, n) });
+Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);

@@ -1,0 +1,229 @@
+// Runways, taxiways, aprons and their paint, built from the airport data (airport.js).
+// Runway markings follow ICAO Annex 14 (threshold "piano keys", designators, touchdown zone and aiming point,
+// centreline 30 m / gap 20 m, side stripes, displaced-threshold arrows); they are drawn per pixel in the runway's own
+// frame, so they stay sharp at any distance. Taxiways: yellow centreline and edge lines, holding-position markings
+// (two solid, two dashed lines) at every runway holding point, stand lead-in lines, stop bars and stand numbers.
+import * as THREE from 'three';
+import { RUNWAYS, NET, STANDS, T3 } from './airport.js';
+import { worldMaterial } from './shade.js';
+
+const V = (e, n, y = 0) => new THREE.Vector3(e, y, -n);
+export const SHORT = (name) => name.replace(/^(Echo|Bravo|Charlie|Papa|Delta|Kilo|Golf|Mike|Tango|Sierra|Juliet|Romeo|X-ray|Yankee)\b ?/, (m, w) => ({ 'X-ray': 'X' })[w] || w[0]).replace(' ', '');
+
+// ------------------------------------------------------------------ runway designators, drawn once into a texture
+function designatorAtlas() {
+  const ends = RUNWAYS.flatMap((r) => [r.le, r.he]), cw = 128, ch = 224;
+  const cv = document.createElement('canvas'); cv.width = cw * ends.length; cv.height = ch; const c = cv.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  const cells = {};
+  ends.forEach((e, i) => {
+    const num = e.slice(0, 2), let_ = e.slice(2), x = i * cw + cw / 2;
+    c.font = "600 110px 'Barlow Semi Condensed', 'Arial Narrow', sans-serif";
+    c.save(); c.translate(x, 52); c.scale(0.95, 1.0); c.fillText(num, 0, 0); c.restore();   // number: far side (top of the cell)
+    if (let_) { c.save(); c.translate(x, 172); c.fillText(let_, 0, 0); c.restore(); }      // letter: nearer the threshold
+    cells[e] = [i / ends.length, 1 / ends.length];
+  });
+  const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return { tex: t, cells };
+}
+
+const RUNWAY_FRAG = /* glsl */`
+  float s = vRs.x, d = vRs.y, h = W * 0.5, ad = abs(d);
+  // asphalt: grain, darker rubber along the touchdown zones, a slightly lighter, worn centre
+  float g = fbm(vec2(s * 0.08, d * 0.4)) * 0.6 + n21(vec2(s, d) * 3.0) * 0.4;
+  vec3 asph = vec3(0.20, 0.205, 0.215) * (0.86 + 0.24 * g);
+  float tdz = max(band(s, dLe + 250.0, dLe + 1300.0), band(s, L - dHe - 1300.0, L - dHe - 250.0));
+  asph *= 1.0 - tdz * 0.28 * smoothstep(13.0, 3.0, ad) * (0.6 + 0.4 * fbm(vec2(s * 0.03, d * 0.7)));
+  vec3 col = asph; float pad = 1.0 - band(s, 0.0, L);   // blast pads beyond the ends
+  float paint = 0.0, yel = 0.0;
+  // side stripes
+  paint += band(ad, h - 0.9, h) * (1.0 - pad);
+  // both ends: local coordinates from each threshold looking down the runway
+  for (int k = 0; k < 2; k++) {
+    float sl = k == 0 ? s : L - s, dl = k == 0 ? d : -d, thr = k == 0 ? dLe : dHe;
+    vec4 cell = k == 0 ? cellLe : cellHe;
+    float t = sl - thr;
+    // threshold piano keys
+    float nk = W > 50.0 ? 8.0 : 6.0, ka = abs(dl) - 1.8;
+    paint += band(t, 6.0, 36.0) * band(ka, 0.0, nk * 3.6 - 1.8) * band(fract(ka / 3.6), 0.0, 0.5);
+    // designator (number and letter) from the atlas
+    if (t > 48.0 && t < 69.0 && abs(dl) < 6.0) {
+      vec2 uv = vec2(cell.x + cell.y * ((-dl + 6.0) / 12.0), (t - 48.0) / 21.0);
+      paint += texture2D(atlas, uv).r;
+    }
+    // aiming point and touchdown zone bars
+    float ap0 = W > 50.0 ? 11.25 : 9.0;
+    paint += band(t, 400.0, 460.0) * band(abs(dl), ap0, ap0 + 10.0);
+    for (int j = 0; j < 6; j++) {
+      float at = j < 2 ? 150.0 + float(j) * 150.0 : 600.0 + float(j - 2) * 150.0;
+      float nbar = j < 2 ? 3.0 : (j < 4 ? 2.0 : 1.0);
+      float bx = abs(dl) - ap0;
+      paint += band(t, at, at + 22.5) * band(bx, 0.0, nbar * 3.3 - 1.5) * band(fract(bx / 3.3), 0.0, 0.545);
+    }
+    // displaced threshold: transverse bar and arrows on the centreline before it
+    if (thr > 1.0) {
+      paint += band(t, -1.8, 0.0) * band(abs(dl), 0.0, h - 1.0);
+      float a = mod(t + 1000.0, 60.0), cl = band(abs(dl), 0.0, 0.45) * band(a, 20.0, 50.0) * band(t, -thr, -2.0);
+      float head = band(a, 50.0, 60.0) * band(abs(dl), max(0.0, (a - 50.0) * 0.45 - 0.5), (a - 50.0) * 0.45 + 0.5) * band(t, -thr, -2.0);
+      paint += cl + head;
+    }
+    // blast pad chevrons (yellow)
+    if (sl < 0.0) yel += band(fract((-sl + abs(dl) * 0.6) / 30.0), 0.0, 0.1) * band(abs(dl), 0.0, h - 1.0);
+  }
+  // centreline: 30 m stripes, 20 m gaps, between the designators
+  float c0 = dLe + 75.0, c1 = L - dHe - 75.0;
+  paint += band(ad, 0.0, 0.45) * band(s, c0, c1) * band(mod(s - c0, 50.0), 0.0, 30.0);
+  paint = clamp(paint, 0.0, 1.0) * (0.86 + 0.14 * n21(vec2(s, d) * 0.9));
+  col = mix(col, vec3(0.86, 0.87, 0.86), paint);
+  col = mix(col, vec3(0.8, 0.62, 0.12), clamp(yel, 0.0, 1.0) * 0.9);
+  alb = col;
+`;
+
+// a ribbon along a polyline (E/N points) at height y; per-vertex (along, across, junction distance)
+function ribbon(pts, w, y, extra = () => 0) {
+  const pos = [], tw = [], idx = []; let along = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+    let tx = b[0] - a[0], ty = b[1] - a[1]; const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    let nx = -ty, ny = tx, mit = 1;
+    if (i > 0 && i < pts.length - 1) {   // mitred join
+      const ux = p[0] - a[0], uy = p[1] - a[1], ul = Math.hypot(ux, uy) || 1, n1 = [-uy / ul, ux / ul];
+      mit = 1 / Math.max(0.5, n1[0] * nx + n1[1] * ny);
+    }
+    if (i > 0) along += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
+    for (const sd of [-1, 1]) { pos.push(p[0] + nx * sd * w * 0.5 * mit, y, -(p[1] + ny * sd * w * 0.5 * mit)); tw.push(along, sd * w * 0.5, extra(i, along)); }
+    if (i > 0) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+  }
+  return { pos, tw, idx, len: along };
+}
+function merge(parts, attr = 'tw', n = 3) {
+  const pos = [], at = [], idx = []; let o = 0;
+  for (const p of parts) { pos.push(...p.pos); at.push(...p.tw); idx.push(...p.idx.map((i) => i + o)); o += p.pos.length / 3; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute(attr, new THREE.Float32BufferAttribute(at, n)); g.setIndex(idx);
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  g.computeBoundingSphere(); return g;
+}
+
+export function buildPavement() {
+  const group = new THREE.Group(); group.name = 'pavement';
+  // ---------------- runways (with 60 m blast pads), one mesh each, markings in the shader
+  const atlas = designatorAtlas();
+  for (const r of RUNWAYS) {
+    const pad = 60, pos = [], rs = [], idx = [], h = r.w / 2 + 1.5, N = 40;
+    for (let i = 0; i <= N; i++) {
+      const s = -pad + ((r.len + 2 * pad) * i) / N;
+      for (const d of [-h, h]) { const p = r.P(s, d); pos.push(p[0], 0.06, -p[1]); rs.push(s, d); }
+      if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('rs', new THREE.Float32BufferAttribute(rs, 2)); g.setIndex(idx);
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    const m = worldMaterial({ name: 'runway ' + r.id, attributes: 'attribute vec2 rs;', varyings: 'varying vec2 vRs;', vert: 'vRs = rs;', polygonOffset: 3,
+      uniforms: { L: { value: r.len }, W: { value: r.w }, dLe: { value: r.dLe }, dHe: { value: r.dHe }, atlas: { value: atlas.tex },
+        cellLe: { value: new THREE.Vector4(...atlas.cells[r.le], 0, 0) }, cellHe: { value: new THREE.Vector4(...atlas.cells[r.he], 0, 0) } },
+      decl: 'uniform float L, W, dLe, dHe; uniform sampler2D atlas; uniform vec4 cellLe, cellHe;', frag: RUNWAY_FRAG });
+    const mesh = new THREE.Mesh(g, m); mesh.name = 'runway ' + r.id; group.add(mesh);
+  }
+
+  // ---------------- taxiways: ribbons, cut back at runway edges; plain asphalt discs at junctions
+  const deg = NET.nodes.map((n) => n.edges.filter((e) => NET.edges[e].kind !== 'stand' && NET.edges[e].kind !== 'runway').length);
+  const onRunway = (p, m = 1.5) => RUNWAYS.some((r) => { const [s, d] = r.S(p); return s > -60 && s < r.len + 60 && Math.abs(d) < r.w / 2 + m; });
+  const taxiParts = [], apronParts = [];
+  for (const e of NET.edges) {
+    if (e.kind === 'runway' || e.kind === 'stand') continue;
+    // densify, then drop the stretch that lies on a runway
+    let pts = []; for (let i = 0; i < e.pts.length - 1; i++) { const a = e.pts[i], b = e.pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 25)); for (let k = 0; k < n; k++) pts.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); }
+    pts.push(e.pts[e.pts.length - 1]);
+    const runs = []; let cur = [];
+    for (const p of pts) { if (onRunway(p)) { if (cur.length > 1) runs.push(cur); cur = []; } else cur.push(p); }
+    if (cur.length > 1) runs.push(cur);
+    const ja = deg[e.a] >= 3, jb = deg[e.b] >= 3, apron = /^(Tango|Sierra|Juliet)$/.test(e.name);
+    for (const run of runs) {
+      let tot = 0; for (let i = 1; i < run.length; i++) tot += Math.hypot(run[i][0] - run[i - 1][0], run[i][1] - run[i - 1][1]);
+      const rb = ribbon(run, apron ? 26 : 23, apron ? 0.045 : 0.05, (i, along) => Math.min(ja ? along : 1e4, jb ? tot - along : 1e4));
+      (apron ? apronParts : taxiParts).push(rb);
+    }
+  }
+  for (const n of NET.nodes) {
+    if (deg[n.id] < 3 || onRunway(n.p, 20)) continue;
+    const pos = [n.p[0], 0.04, -n.p[1]], tw = [0, 0, 0], idx = [], K = 24;
+    for (let k = 0; k <= K; k++) { const a = (k / K) * Math.PI * 2; pos.push(n.p[0] + Math.cos(a) * 15, 0.04, -(n.p[1] + Math.sin(a) * 15)); tw.push(0, 99, 0); if (k) idx.push(0, k, k + 1); }
+    taxiParts.push({ pos, tw, idx: idx.slice(0, -3).concat([0, K, 1]) });
+  }
+  const TAXI_FRAG = /* glsl */`
+    float al = vTw.x, ac = vTw.y, jd = vTw.z, aac = abs(ac);
+    float g = fbm(vW.xz * 0.15) * 0.6 + n21(vW.xz * 2.5) * 0.4;
+    vec3 col = vec3(0.22, 0.222, 0.225) * (0.85 + 0.25 * g);
+    float yel = 0.0;
+    if (ac < 90.0) {
+      yel += band(aac, 0.0, 0.15);                                                     // centreline
+      yel += band(aac, 10.25, 10.4) * smoothstep(28.0, 32.0, jd);                       // edge lines (not across junctions)
+      yel += band(aac, 10.6, 10.75) * smoothstep(28.0, 32.0, jd);
+    }
+    col = mix(col, vec3(0.82, 0.63, 0.12), clamp(yel, 0.0, 1.0) * (0.85 + 0.15 * n21(vW.xz * 0.7)));
+    alb = col;`;
+  const taxiMat = worldMaterial({ name: 'taxiway', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, frag: TAXI_FRAG });
+  group.add(new THREE.Mesh(merge(taxiParts), taxiMat));
+
+  // ---------------- aprons: concrete slabs with joints, oil stains; floodlit at night
+  const APRONS = [[-1720, -90, 440, 640], [-1720, -90, 140, 420], [1810, 2500, 50, 205]];
+  const apronGeo = [];
+  for (const [e0, e1, n0, n1] of APRONS) apronGeo.push({ pos: [e0, 0.035, -n0, e1, 0.035, -n0, e1, 0.035, -n1, e0, 0.035, -n1], tw: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], idx: [0, 1, 2, 0, 2, 3] });
+  const CONCRETE_FRAG = /* glsl */`
+    vec2 p = vW.xz; vec2 q = fract(p / 7.5); float j = max(1.0 - band(q.x, 0.012, 0.988), 1.0 - band(q.y, 0.012, 0.988));
+    vec3 col = vec3(0.47, 0.465, 0.45) * (0.88 + 0.16 * fbm(p * 0.21)) * (0.95 + 0.07 * h21(floor(p / 7.5)));
+    col *= 1.0 - j * 0.3; col *= 1.0 - 0.22 * smoothstep(0.58, 0.85, fbm(p * 0.09 + 3.0));
+    float yel = 0.0;
+    if (vTw.y < 90.0 && abs(vTw.y) > 0.0) yel = band(abs(vTw.y), 0.0, 0.15);
+    col = mix(col, vec3(0.82, 0.63, 0.12), yel);
+    alb = col; emis = col * vec3(1.0, 0.85, 0.6) * 0.22 * night;`;
+  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, frag: CONCRETE_FRAG })));
+  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, frag: CONCRETE_FRAG })));
+
+  // ---------------- paint: holding-position markings, stand lead-in lines, stop bars
+  const paint = { pos: [], col: [], idx: [] };
+  const quad = (a, b, w, color) => {   // a line from a to b (E/N), w wide
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = (-dy / l) * w * 0.5, ny = (dx / l) * w * 0.5, k = paint.pos.length / 3;
+    for (const [x, y] of [[a[0] + nx, a[1] + ny], [a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny]]) { paint.pos.push(x, 0.08, -y); paint.col.push(...color); }
+    paint.idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  };
+  const YEL = [0.82, 0.63, 0.12], WHT = [0.86, 0.86, 0.85], RED = [0.62, 0.08, 0.06];
+  for (const h of NET.holds) {
+    const d = h.dir, t = [-d[1], d[0]], hw = 11.5;   // d: from the runway towards the taxiway side
+    for (let k = 0; k < 4; k++) {
+      const off = (k - 1.5) * 0.45, c = [h.p[0] + d[0] * off, h.p[1] + d[1] * off];
+      if (k >= 2) quad([c[0] - t[0] * hw, c[1] - t[1] * hw], [c[0] + t[0] * hw, c[1] + t[1] * hw], 0.3, YEL);   // solid: taxiway side
+      else for (let s = -hw; s < hw; s += 1.8) quad([c[0] + t[0] * s, c[1] + t[1] * s], [c[0] + t[0] * (s + 0.9), c[1] + t[1] * (s + 0.9)], 0.3, YEL);   // dashed: runway side
+    }
+    // mandatory instruction marking (red box) on the taxiway before the hold line
+    const m0 = [h.p[0] + d[0] * 6, h.p[1] + d[1] * 6], m1 = [h.p[0] + d[0] * 9.5, h.p[1] + d[1] * 9.5];
+    quad([m0[0] - t[0] * 4, m0[1] - t[1] * 4], [m0[0] + t[0] * 4, m0[1] + t[1] * 4], 0.6, RED); quad([m1[0] - t[0] * 4, m1[1] - t[1] * 4], [m1[0] + t[0] * 4, m1[1] + t[1] * 4], 0.6, RED);
+  }
+  for (const s of STANDS) {
+    quad(s.laneAt, s.stop, 0.3, YEL);
+    const dir = [s.stop[0] - s.laneAt[0], s.stop[1] - s.laneAt[1]], l = Math.hypot(...dir), u = [dir[0] / l, dir[1] / l], t = [-u[1], u[0]];
+    quad([s.stop[0] - t[0] * 2.5, s.stop[1] - t[1] * 2.5], [s.stop[0] + t[0] * 2.5, s.stop[1] + t[1] * 2.5], 0.45, YEL);   // stop bar for the nose wheel
+    for (const off of [-23, 23]) quad([s.stop[0] + t[0] * off, s.stop[1] + t[1] * off], [s.stop[0] + t[0] * off + u[0] * -45, s.stop[1] + t[1] * off + u[1] * -45], 0.25, RED);   // stand safety lines
+    quad([s.stop[0] + u[0] * 3, s.stop[1] + u[1] * 3], [s.stop[0] + u[0] * 3 + t[0] * 0.01, s.stop[1] + u[1] * 3 + t[1] * 0.01], 0.01, WHT);
+  }
+  const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(paint.pos, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(paint.col, 3)); pg.setIndex(paint.idx);
+  pg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(paint.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  group.add(new THREE.Mesh(pg, worldMaterial({ name: 'paint', attributes: 'attribute vec3 color;', varyings: 'varying vec3 vC;', vert: 'vC = color;', polygonOffset: 4, frag: 'alb = vC * (0.85 + 0.15 * n21(vW.xz * 0.8));' })));
+
+  // ---------------- stand numbers painted on the apron (yellow on black), one texture
+  const sn = STANDS.length, cw = 64, cv = document.createElement('canvas'); cv.width = cw * sn; cv.height = 48; const c = cv.getContext('2d');
+  c.fillStyle = '#111'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#d6a21c'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = "600 38px 'Barlow Semi Condensed', sans-serif";
+  STANDS.forEach((s, i) => c.fillText(s.id, i * cw + cw / 2, 26));
+  const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 8;
+  const npos = [], nuv = [], nidx = [];
+  STANDS.forEach((s, i) => {
+    const dir = [s.stop[0] - s.laneAt[0], s.stop[1] - s.laneAt[1]], l = Math.hypot(...dir), u = [dir[0] / l, dir[1] / l], t = [-u[1], u[0]];
+    const c0 = [s.laneAt[0] + u[0] * 22, s.laneAt[1] + u[1] * 22], hw = 2.6, hh = 2.0, k = npos.length / 3;
+    // readable for a pilot taxiing in (text upright when facing the stand)
+    for (const [a, b, uu, vv] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) { const x = c0[0] + t[0] * -a * hw + u[0] * b * hh, y = c0[1] + t[1] * -a * hw + u[1] * b * hh; npos.push(x, 0.085, -y); nuv.push((i + uu) / sn, vv); }
+    nidx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  });
+  const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(npos, 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(nuv, 2)); ng.setIndex(nidx);
+  ng.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(npos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  group.add(new THREE.Mesh(ng, worldMaterial({ name: 'stand numbers', varyings: 'varying vec2 vUv;', vert: 'vUv = uv;', uniforms: { tex: { value: tex } }, decl: 'uniform sampler2D tex;', polygonOffset: 5, frag: 'alb = texture2D(tex, vUv).rgb;' })));
+  return group;
+}

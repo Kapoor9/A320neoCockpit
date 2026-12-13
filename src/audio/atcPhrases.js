@@ -29,6 +29,9 @@ const AIRLINES = [
 const TYPES = ['A three twenty', 'A three twenty one', 'triple seven', 'seven eight seven', 'A three fifty', 'seven three seven', 'A three eighty', 'A T R'];
 const DEST = ['Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Hyderabad', 'Goa', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow', 'Srinagar', 'Guwahati', 'Kochi', 'Dubai', 'Doha', 'London Heathrow', 'Frankfurt', 'Singapore', 'Bangkok', 'Kathmandu', 'Abu Dhabi', 'Riyadh', 'Paris', 'Tokyo Narita', 'Beijing'];
 const FIXES = ['PARVA', 'SIPRA', 'BUBIM', 'NIKAS', 'GUDUM', 'LUMAN', 'AKBAN', 'TELAP', 'RIDAV', 'OSKAN', 'MOLAD', 'KAMRI'];
+import * as AP from '../world/airport.js';
+const TWYS = ['Echo', 'Bravo', 'Charlie', 'Delta', 'Kilo', 'Golf', 'Mike', 'Tango', 'Sierra', 'Juliet', 'Papa'];
+const say = (name) => S(name.replace(/ (\d+)$/, (_, d) => ' ' + [...d].map((c) => D[c]).join(' ')));
 const FLOWS = {
   west: { dep: ['29R', '28'], arr: ['29L', '28', '27'], wind: [250, 310], qnh: 1003 + int(0, 12), atis: pick(['Kilo', 'Lima', 'Mike']) },
   east: { dep: ['11L', '10'], arr: ['11R', '10', '09'], wind: [60, 130], qnh: 1003 + int(0, 12), atis: pick(['Papa', 'Quebec', 'Romeo']) },
@@ -75,9 +78,14 @@ export class AtcGen {
   }
   wind() { const [lo, hi] = this.f.wind; const d = lo + 10 * int(0, (hi - lo) / 10); return chance(0.12) ? 'wind calm' : `wind ${dig(String(d).padStart(3, '0'))} degrees, ${dig(int(3, 16))} knots`; }
   qnh() { return 'Q N H ' + dig(this.f.qnh + pick([0, 0, 0, 1, -1])); }
-  stand() { return pick(['stand', 'stand', 'bay']) + ' ' + dig(int(1, 58)) + (chance(0.15) ? ' ' + S(pick(['Alpha', 'Bravo', 'Right', 'Left'])) : ''); }
-  twy() { return S(pick(NATO)) + (chance(0.3) ? ' ' + dig(int(1, 9)) : ''); }
-  route(n = int(2, 4)) { const out = []; while (out.length < n) { const t = this.twy(); if (!out.includes(t)) out.push(t); } return out; }
+  // stands and taxiways of the airport as built (src/world/airport.js); a route is the real shortest path
+  stand(id = null) { return pick(['stand', 'stand', 'bay']) + ' ' + dig(id || pick(AP.STANDS).id); }
+  twy() { return say(pick(TWYS)); }
+  route(n = int(2, 4), standId = null, end = null) {
+    const st = standId || pick(AP.STANDS).id, rw = end || pick(this.f.dep);
+    try { const h = AP.departureHold(rw), p = AP.route(AP.standNode(st).id, AP.nearestTaxiNode(h.p).id); if (p) return AP.routeNames(p).map(say); } catch (e) { /* fall back below */ }
+    const out = []; while (out.length < n) { const t = this.twy(); if (!out.includes(t)) out.push(t); } return out;
+  }
   sid() { return [S(pick(FIXES)), String(int(1, 7)), S(pick(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Golf']))]; }
   bye() { return pick(['good day', 'good day', 'namaste', 'bye bye', 'thank you', 'have a good flight', '']); }
   pbye() { return pick(['good day', 'namaste', 'bye', 'thank you', 'cheers', '']); }
@@ -99,9 +107,9 @@ export class AtcGen {
       A(`${c}, ` + pick([`push back and start up approved, facing ${face}`, `push back approved, tail ${face === 'east' ? 'west' : 'east'}`, `push and start approved, face ${face}, expect runway ${rwy(dep)}`]));
       P(pick([`Push back and start up approved, facing ${face}, ${c}`, `Push approved facing ${face}, ${c}`, `Push and start, face ${face}, ${c}`]));
     } else if (kind === 'taxi') {
-      const rt = this.route();
-      if (chance(0.7)) P(`${pick(['Delhi Ground', 'Ground'])}, ${c}, ` + pick(['request taxi', 'ready for taxi', 'request taxi, ' + this.stand()]));
-      let hs = null; if (chance(0.35)) for (let i = 0; i < 6 && !hs; i++) { const t = this.twy(); if (!rt.includes(t)) hs = t; }
+      const sid = pick(AP.STANDS).id, rt = this.route(3, sid, dep);
+      if (chance(0.7)) P(`${pick(['Delhi Ground', 'Ground'])}, ${c}, ` + pick(['request taxi', 'ready for taxi', 'request taxi, ' + this.stand(sid)]));
+      const hs = null;
       A(`${c}, taxi to holding point runway ${rwy(dep)} via ${rt.join(', ')}` + (hs ? `, hold short of ${hs}` : '') + (chance(0.5) ? `, ${this.qnh()}` : ''));
       P(`Holding point runway ${rwy(dep)} via ${rt.join(', ')}` + (hs ? `, hold short ${hs}` : '') + `, ${c}`);
     } else if (kind === 'arr') {

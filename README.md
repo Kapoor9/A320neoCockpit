@@ -30,6 +30,13 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
 - `src/audio/` — the audio engine (ambience, engines, APU, warnings, clicks) and the VHF radio: background traffic
   (`atcPhrases.js`), the controller you talk to (`atcBrain.js`, push-to-talk `atcPilot.js`), the radio sound and
   playback (`radio.js`), the voice (`ttsWorker.js`)
+- `src/world/` — the world outside: Delhi IGI (`airport.js`: the real runway ends, a taxiway network with holding
+  points, stands at Terminal 3 and Terminal 1, roads; shared with ATC so taxi clearances follow real routes),
+  runways and taxiways with ICAO markings drawn per pixel (`pavement.js`), airfield lighting incl. approach lights and
+  PAPI (`lights.js`), terminals, tower, city, trees, roads, fence, signs (`scenery.js`), traffic with one-way taxi
+  flows, runway clearance and spacing, and cars (`traffic.js`), and your aircraft on the ground (`ownship.js`):
+  thrust from N1, brakes, parking brake, nose-wheel steering, push-back tug.
+  Keys: Q / A thrust levers · B brakes · Shift+B parking brake · Z / X steer · P push-back · SPACE radio
 - `vendor/tts/` — the in-browser radio voice: Piper en_GB-vctk-medium (109 speakers of many accents; blends of two
   speakers give every crew a voice of its own), weights stored as float16, the speaker as an input vector (rebuild with
   `tools/audio/atc/pack_piper.py`); onnxruntime-web and phonemizer.js. It runs on the processor alone (no graphics
@@ -72,7 +79,8 @@ Radio voices: [Piper](https://github.com/rhasspy/piper) (MIT) voice en_GB-vctk-m
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0), run with
 [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT); phonemes by eSpeak NG through
 [phonemizer.js](https://github.com/xenova/phonemizer.js). The ATC exchanges are generated at random in the browser;
-stands, taxiways, fixes and SIDs are invented. Your own radio calls are recognised by
+stands, taxiways, fixes and SIDs are invented. Runway ends: [OurAirports](https://ourairports.com/) (public domain).
+Your own radio calls are recognised by
 [NVIDIA Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), int8 ONNX export from
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0); word frequencies for the language model from
 [wordfreq](https://github.com/rspeer/wordfreq) (data CC BY-SA 4.0). Calls are answered by rule-based ATC logic in the page.

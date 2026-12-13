@@ -1190,6 +1190,6 @@ export function buildCockpit(scene) {
     buildOverhead(M, refs), buildOverheadSurround(M), buildConsolesAndSeats(M, refs), buildFittings(M, refs));
   root.traverse((o) => { if (o.isMesh && o.material !== M.glass) { o.castShadow ??= true; o.receiveShadow = true; } });
   scene.add(root);
-  buildOutside(scene);
+  // the outside (airport, city, sky) is its own world drawn behind the cockpit: src/world/world.js
   return { root, refs, materials: M };
 }

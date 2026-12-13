@@ -5,6 +5,7 @@
 // Everything is rules and phrase banks: no network, no outside service. To add a call: add a pattern in INTENTS and
 // an entry in the handler table (H) below; wording lives in BANK.
 import { dig, rwy, freq, GROUND, TOWER, DEPARTURE, setRng, S, plain } from './atcPhrases.js';
+import { OWN_STAND, FLOW } from '../world/airport.js';
 
 // Every choice the controller makes (wording, squawk, route, runway roll...) comes from a seeded generator kept in the
 // flight state. Replaying the same state gives the same reply, so likely replies can be voiced before you call.
@@ -340,7 +341,7 @@ const H = {
   push(t, stn) {
     const f = this.f; if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
     if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
-    f.face ||= pick(['east', 'west']); const v = this.vars(stn, { face: f.face, tail: f.face === 'east' ? 'west' : 'east' });
+    f.face ||= FLOW === 'west' ? 'east' : 'west';   // pushed to face the way departures taxi const v = this.vars(stn, { face: f.face, tail: f.face === 'east' ? 'west' : 'east' });
     if (f.pushOk) return { say: this.line('pushAgain', v) };
     f.pushOk = true; f.startup = true;
     if (chance(0.2)) { this.schedule(int(9000, 16000), 'ground', 'pushNow'); return { say: this.line('pushWait', v) }; }
@@ -352,8 +353,8 @@ const H = {
     if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
     if (ctx.engines < 2) return { say: this.line('engNotRunning', this.vars(stn)) };
     if (f.taxiOk) return { say: this.line('taxiAgain', this.vars(stn, { route: f.route })) };
-    const rt = this.gen.route(int(2, 3)); f.route = rt.join(', '); f.taxiOk = true; f.phase = 'taxi';
-    const hs = chance(0.3) ? this.gen.twy() : null;
+    const rt = this.gen.route(3, OWN_STAND, f.rwy); f.route = rt.join(', '); f.taxiOk = true; f.phase = 'taxi';   // the real route from your stand
+    const hs = null;
     this.expect('taxi', [['holding point runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b|\\bholding\\b|\\btaxi\\b|\\bvia\\b`, false], ...(hs ? [['hold short', hs, `\\bshort\\b|\\b${plain(hs).split(' ')[0].toLowerCase()}\\b`, true]] : [])]);
     this.schedule(int(55000, 90000), 'ground', 'toTower');   // reaching the holding point
     return { say: this.line('taxi', this.vars(stn, { route: f.route, hs: hs ? `, hold short of ${hs}` : '' })) };
@@ -361,7 +362,7 @@ const H = {
   rwyChange(t, stn) {
     const f = this.f, m = t.match(/runway (\d{1,2})\s*(left|right|l|r)?/); if (!m) return H.unknown.call(this, t, stn);
     const want = m[1].padStart(2, '0') + (m[2] ? m[2][0].toUpperCase() : ''), ok = this.gen.f.dep.find((r) => r.startsWith(want.slice(0, 2)));
-    if (ok && chance(0.8)) { f.rwy = ok; const rt = this.gen.route(int(2, 3)); f.route = rt.join(', '); return { say: this.line('rwyOk', this.vars(stn, { route: f.route })) }; }
+    if (ok && chance(0.8)) { f.rwy = ok; const rt = this.gen.route(3, OWN_STAND, ok); f.route = rt.join(', '); return { say: this.line('rwyOk', this.vars(stn, { route: f.route })) }; }
     return { say: this.line('rwyNo', this.vars(stn, { want: rwy(want) })) };
   },
   readyDep(t, stn) {
