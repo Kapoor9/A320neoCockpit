@@ -59,7 +59,7 @@ export class World {
     const st = STANDS.find((x) => x.id === OWN_STAND); this.pose = { e: st.stop[0], n: st.stop[1], hdg: st.hdg, pitch: 0 };
     this.sky = buildSky(); this.scene.add(this.sky);
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
-    const bld = buildBuildings(); this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
+    const bld = buildBuildings(); this.buildings = bld; this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
     this.parked = buildParked(this.airliner.geo, this.airliner.mat); this.scene.add(this.parked);
     this.lights = buildAirfieldLights(); this.scene.add(this.lights);
@@ -99,10 +99,10 @@ export class World {
     else this.shadows.setup(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
     this.grass?.setQuality(q); this.photoReady(this.photoOn); this.photo.setQuality(q);
   }
-  // photo scenery lined up (or gone): our own ground, roads, cars, city, trees and grass give way to it
+  // photo scenery lined up (or gone): our own ground, roads, cars, buildings, trees and grass give way to the real ones
   photoReady(on) {
     this.photoOn = on;
-    for (const o of [this.ground, this.roads, this.city, this.trees, this.traffic?.cars?.mesh, this.grass?.mesh]) if (o) o.visible = !on;
+    for (const o of [this.ground, this.roads, this.buildings, this.trees, this.traffic?.cars?.mesh, this.grass?.mesh]) if (o) o.visible = !on;
   }
   // before the frame is drawn: shadow maps for the current view
   renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }

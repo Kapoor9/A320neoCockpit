@@ -1,9 +1,10 @@
 // Photo scenery: Google Photorealistic 3D Tiles (streamed through Cesium ion) for everything outside the airport fence.
-// Inside the fence the photo ground is pressed flat just under our own runways, taxiways, aprons, lights and buildings,
-// so the airfield stays sharp and the taxi logic still matches what you see. The Scenery button switches it off.
+// The real airport buildings (terminals, tower, hangars) come from the photo too; only where our own runways,
+// taxiways and aprons lie is the photo ground pressed flat just under them, so the pavement, paint and lights stay
+// sharp and the taxi logic still matches what you see. The Scenery button switches it off.
 // If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
 import * as THREE from 'three';
-import { ORIGIN, BOUNDARY, RUNWAYS } from './airport.js';
+import { ORIGIN, RUNWAYS, NET } from './airport.js';
 import { U } from './shade.js';
 
 // Cesium ion token for kapoor9.github.io only, read-only. A token pasted in the settings box replaces it.
@@ -20,24 +21,31 @@ export const photoPrefs = {
   set on(v) { store.set('a320-photo', v ? '1' : '0'); },
 };
 
-// the fence polygon, for the vertex shader that presses the photo ground flat inside the airport
-const POLY = BOUNDARY.map(([e, n]) => `vec2(${e.toFixed(1)}, ${(-n).toFixed(1)})`).join(', ');
+// where to press the photo ground flat: our pavement (runway strips, taxiways, aprons), a little wider
+const SPAN = 12000, MS = 2048;
+function flatMask() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = MS; const c = cv.getContext('2d');
+  const X = (e) => ((e + SPAN / 2) / SPAN) * MS, Y = (n) => ((SPAN / 2 - n) / SPAN) * MS, S = MS / SPAN;
+  c.fillStyle = '#000'; c.fillRect(0, 0, MS, MS); c.strokeStyle = c.fillStyle = '#fff'; c.lineCap = 'round'; c.lineJoin = 'round';
+  const line = (pts, w) => { c.lineWidth = w * S; c.beginPath(); pts.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.stroke(); };
+  for (const r of RUNWAYS) line([r.P(-80), r.P(r.len + 80)], r.w + 40);
+  for (const e of NET.edges) if (e.kind !== 'runway') line(e.pts, e.kind === 'stand' ? 46 : 40);
+  for (const [e0, e1, n0, n1] of [[-1720, -90, 140, 640], [1810, 2500, 40, 205]]) c.fillRect(X(e0 - 10), Y(n1 + 10), (e1 - e0 + 20) * S, (n1 - n0 + 20) * S);
+  const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = false; return t;
+}
+const MASK = { value: null };
 const VERT_HEAD = /* glsl */`
 varying vec3 vTW;
 uniform vec3 camPos;
-const int NP = ${BOUNDARY.length};
-const vec2 POLY[NP] = vec2[NP](${POLY});
-bool insideFence(vec2 p) {
-  bool c = false;
-  for (int i = 0, j = NP - 1; i < NP; j = i++) {
-    vec2 a = POLY[i], b = POLY[j];
-    if (((a.y > p.y) != (b.y > p.y)) && (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)) c = !c;
-  }
-  return c;
+uniform sampler2D flatMask;
+float onPavement(vec2 xz) {   // x = east, z = -north
+  vec2 uv = vec2((xz.x + ${SPAN / 2}.0) / ${SPAN}.0, (xz.y + ${SPAN / 2}.0) / ${SPAN}.0);
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 0.0;
+  return texture2D(flatMask, uv).r;
 }`;
 const VERT_BODY = /* glsl */`
 vec4 wp = modelMatrix * vec4(transformed, 1.0);
-if (insideFence(wp.xz)) wp.y = -(0.25 + 0.0005 * distance(wp.xyz, camPos));   // flat, a little under our pavement
+if (onPavement(wp.xz) > 0.5) wp.y = -(0.25 + 0.0005 * distance(wp.xyz, camPos));   // flat, a little under our pavement
 vTW = wp.xyz;
 vec4 mvPosition = viewMatrix * wp;
 gl_Position = projectionMatrix * mvPosition;`;
@@ -55,9 +63,10 @@ const GAIN = { value: 0.86 };   // photos already hold their light; this undoes 
 const matCache = new WeakMap();
 function photoMaterial(src) {
   if (matCache.has(src)) return matCache.get(src);
+  if (!MASK.value) MASK.value = flatMask();
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN });
+    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
   };
@@ -88,7 +97,6 @@ export class PhotoScenery {
       if (!test) tiles.registerPlugin(new lib.CesiumIonAuthPlugin({ apiToken: photoPrefs.token, assetId: ASSET, autoRefreshToken: true }));
       const draco = new DRACOLoader(); draco.setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href);
       tiles.registerPlugin(new lib.GLTFExtensionsPlugin({ dracoLoader: draco }));
-      tiles.registerPlugin(new lib.TileCompressionPlugin());
       // ECEF -> our frame: east = +x, up = +y, north = -z, origin at the airport reference point
       const enu = new THREE.Matrix4(); lib.WGS84_ELLIPSOID.getEastNorthUpFrame(ORIGIN.lat * THREE.MathUtils.DEG2RAD, ORIGIN.lon * THREE.MathUtils.DEG2RAD, 180, enu);
       tiles.group.matrixAutoUpdate = false;
@@ -100,6 +108,7 @@ export class PhotoScenery {
         if (++this.loaded === 1) this.set('loading', 'Streaming scenery…');
       });
       tiles.addEventListener('load-error', (e) => { this.errors = (this.errors || 0) + 1; if (this.errors === 6 && !this.loaded) this.fail('Tiles not loading (' + (e?.error?.message || 'network') + ')'); });
+      tiles.addEventListener('load-root-tileset', () => this.setQuality(this.quality));
       tiles.setCamera(this.world.camera);
       this.holder.add(tiles.group); this.tiles = tiles; this.setQuality(quality);
       this.t0 = performance.now();
@@ -117,9 +126,9 @@ export class PhotoScenery {
     this.world.photoReady(false); if (this.state !== 'failed') this.set('off', 'Off');
   }
   setQuality(q) {
-    const t = this.tiles; if (!t) return;
+    this.quality = q; const t = this.tiles; if (!t) return;
     // lower error target = sharper; cache limits keep weak laptops from running out of memory
-    t.errorTarget = { high: 10, medium: 18, low: 30 }[q] ?? 16;
+    t.errorTarget = { high: 12, medium: 20, low: 32 }[q] ?? 20;
     const mb = { high: 500, medium: 300, low: 160 }[q] ?? 300;
     t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.7 * 1048576;
     t.lruCache.maxSize = { high: 2500, medium: 1500, low: 800 }[q] ?? 1500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.75);
