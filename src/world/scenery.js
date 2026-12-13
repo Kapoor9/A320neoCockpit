@@ -235,7 +235,7 @@ export function buildBuildings() {
       city.push([cx + rr(-BL / 2 + w / 2 + 8, BL / 2 - w / 2 - 8), cy + rr(-BL / 2 + d / 2 + 8, BL / 2 - d / 2 - 8), w, d, h, 0, [c0[0] * k2, c0[1] * k2, c0[2] * k2]]);
     }
   }
-  grp.add(boxes(city, 1));
+  { const cm = boxes(city, 1); cm.name = 'city'; grp.add(cm); }
   console.info('city buildings', city.length);
   return grp;
 }

@@ -1,0 +1,154 @@
+// Photo scenery: Google Photorealistic 3D Tiles (streamed through Cesium ion) for everything outside the airport fence.
+// Inside the fence the photo ground is pressed flat just under our own runways, taxiways, aprons, lights and buildings,
+// so the airfield stays sharp and the taxi logic still matches what you see. The Scenery button switches it off.
+// If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
+import * as THREE from 'three';
+import { ORIGIN, BOUNDARY, RUNWAYS } from './airport.js';
+import { U } from './shade.js';
+
+// Cesium ion token for kapoor9.github.io only, read-only. A token pasted in the settings box replaces it.
+const DEFAULT_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6ImhqSm1qWTIxTS1VWVlKS28iLCJqdGkiOiJlNzY3MmQxOC00N2UzLTRiYWUtOTIyNC1jNmM4Zjc5NzRhYzEiLCJpZCI6NTY3ODMzLCJzdWIiOiJhYWthcnNoX2thcG9vcjkiLCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoiQTMyMENvY2twaXQiLCJpYXQiOjE3OTcxNzAxNTJ9.vPjIP31kU9jdhTausSrJ_hZOXD05fNWHRQztBE0I6c4';
+const ASSET = 2275207;   // Google Photorealistic 3D Tiles in Cesium ion
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } },
+  set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } },
+};
+export const photoPrefs = {
+  get token() { return store.get('a320-ion-token', '') || DEFAULT_TOKEN; },
+  set token(v) { store.set('a320-ion-token', v ? v.trim() : null); },
+  get on() { return store.get('a320-photo', '1') === '1'; },
+  set on(v) { store.set('a320-photo', v ? '1' : '0'); },
+};
+
+// the fence polygon, for the vertex shader that presses the photo ground flat inside the airport
+const POLY = BOUNDARY.map(([e, n]) => `vec2(${e.toFixed(1)}, ${(-n).toFixed(1)})`).join(', ');
+const VERT_HEAD = /* glsl */`
+varying vec3 vTW;
+uniform vec3 camPos;
+const int NP = ${BOUNDARY.length};
+const vec2 POLY[NP] = vec2[NP](${POLY});
+bool insideFence(vec2 p) {
+  bool c = false;
+  for (int i = 0, j = NP - 1; i < NP; j = i++) {
+    vec2 a = POLY[i], b = POLY[j];
+    if (((a.y > p.y) != (b.y > p.y)) && (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x)) c = !c;
+  }
+  return c;
+}`;
+const VERT_BODY = /* glsl */`
+vec4 wp = modelMatrix * vec4(transformed, 1.0);
+if (insideFence(wp.xz)) wp.y = -(0.25 + 0.0005 * distance(wp.xyz, camPos));   // flat, a little under our pavement
+vTW = wp.xyz;
+vec4 mvPosition = viewMatrix * wp;
+gl_Position = projectionMatrix * mvPosition;`;
+const FRAG_HEAD = /* glsl */`
+varying vec3 vTW;
+uniform vec3 camPos, fogCol;
+uniform float fogDen, night, photoGain;`;
+const FRAG_BODY = /* glsl */`
+{ vec3 col = gl_FragColor.rgb * photoGain * mix(1.0, 0.045, night); col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
+  float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
+  float f = 1.0 - exp(-d * fogDen * (0.35 + 0.65 * hk));
+  gl_FragColor.rgb = mix(col, fogCol, clamp(f, 0.0, 0.97)); }`;
+
+const GAIN = { value: 0.86 };   // photos already hold their light; this undoes the brightening of the tone mapping
+const matCache = new WeakMap();
+function photoMaterial(src) {
+  if (matCache.has(src)) return matCache.get(src);
+  const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
+  };
+  m.customProgramCacheKey = () => 'a320-photo';
+  matCache.set(src, m); return m;
+}
+
+export class PhotoScenery {
+  constructor(world) {
+    this.world = world; this.tiles = null; this.state = 'off'; this.msg = 'Off';
+    this.holder = new THREE.Group(); this.holder.name = 'photo'; this.holder.visible = false; world.scene.add(this.holder);   // shown once lined up
+    this.calib = { n: 0, last: -1e9, done: false }; this.loaded = 0; this.listeners = new Set();
+    this.ray = new THREE.Raycaster(); this.ray.firstHitOnly = true;
+    // ground points on the runways to measure the photo ground's height against ours (y = 0)
+    this.probes = []; for (const r of RUNWAYS) for (const k of [0.2, 0.5, 0.8]) { const [e, n] = r.P(r.len * k); this.probes.push([e, n]); }
+  }
+  on(fn) { this.listeners.add(fn); fn(this.state, this.msg); }
+  set(state, msg) { this.state = state; this.msg = msg; for (const fn of this.listeners) fn(state, msg); }
+
+  async start(renderer, quality = 'high') {
+    if (this.tiles || this.state === 'loading') return;
+    this.renderer = renderer; this.set('loading', 'Connecting…');
+    try {
+      const lib = await import('../../vendor/tiles/tiles.module.js');
+      const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
+      const test = new URLSearchParams(location.search).get('phototest');   // a local tileset, for testing offline
+      const tiles = new lib.TilesRenderer(test || undefined);
+      if (!test) tiles.registerPlugin(new lib.CesiumIonAuthPlugin({ apiToken: photoPrefs.token, assetId: ASSET, autoRefreshToken: true }));
+      const draco = new DRACOLoader(); draco.setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href);
+      tiles.registerPlugin(new lib.GLTFExtensionsPlugin({ dracoLoader: draco }));
+      tiles.registerPlugin(new lib.TileCompressionPlugin());
+      // ECEF -> our frame: east = +x, up = +y, north = -z, origin at the airport reference point
+      const enu = new THREE.Matrix4(); lib.WGS84_ELLIPSOID.getEastNorthUpFrame(ORIGIN.lat * THREE.MathUtils.DEG2RAD, ORIGIN.lon * THREE.MathUtils.DEG2RAD, 180, enu);
+      tiles.group.matrixAutoUpdate = false;
+      tiles.group.matrix.makeRotationX(-Math.PI / 2).multiply(enu.invert());
+      tiles.group.matrix.decompose(tiles.group.position, tiles.group.quaternion, tiles.group.scale);
+      tiles.group.matrixAutoUpdate = true;
+      tiles.addEventListener('load-model', ({ scene }) => {
+        scene.traverse((c) => { if (c.material) { c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; } });
+        if (++this.loaded === 1) this.set('loading', 'Streaming scenery…');
+      });
+      tiles.addEventListener('load-error', (e) => { this.errors = (this.errors || 0) + 1; if (this.errors === 6 && !this.loaded) this.fail('Tiles not loading (' + (e?.error?.message || 'network') + ')'); });
+      tiles.setCamera(this.world.camera);
+      this.holder.add(tiles.group); this.tiles = tiles; this.setQuality(quality);
+      this.t0 = performance.now();
+      // the token is checked on the first request: a refusal shows up as an error event or as nothing loading
+      this.watch = setTimeout(() => { if (!this.loaded && this.tiles) this.fail('No scenery after 25 s — check the internet or the token'); }, 25000);
+    } catch (e) { this.fail(String(e?.message || e)); }
+  }
+  fail(why) {
+    console.warn('photo scenery:', why); this.stop(); this.set('failed', why);
+  }
+  stop() {
+    clearTimeout(this.watch);
+    if (this.tiles) { this.holder.remove(this.tiles.group); try { this.tiles.dispose(); } catch (e) { /* already gone */ } }
+    this.tiles = null; this.loaded = 0; this.calib = { n: 0, last: -1e9, done: false }; this.holder.position.y = 0; this.holder.visible = false;
+    this.world.photoReady(false); if (this.state !== 'failed') this.set('off', 'Off');
+  }
+  setQuality(q) {
+    const t = this.tiles; if (!t) return;
+    // lower error target = sharper; cache limits keep weak laptops from running out of memory
+    t.errorTarget = { high: 10, medium: 18, low: 30 }[q] ?? 16;
+    const mb = { high: 500, medium: 300, low: 160 }[q] ?? 300;
+    t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.7 * 1048576;
+    t.lruCache.maxSize = { high: 2500, medium: 1500, low: 800 }[q] ?? 1500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.75);
+  }
+  // each frame, after the world camera is placed
+  update(viewW, viewH) {
+    const t = this.tiles; if (!t) return;
+    t.setResolution(this.world.camera, viewW, viewH);
+    t.update();
+    const now = performance.now();
+    if (this.loaded && now - this.calib.last > (this.calib.done ? 15000 : 1500)) { this.calib.last = now; this.calibrate(); }
+  }
+  // measure where the photo ground is at the runways and shift it so it lines up with our ground (y = 0)
+  calibrate() {
+    const hs = [], down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3(), cam = U.camPos.value;
+    this.holder.updateMatrixWorld(true);
+    for (const [e, n] of this.probes) {
+      if (Math.hypot(e - cam.x, -n - cam.z) > 4500) continue;
+      this.ray.set(o.set(e, 2500, -n), down); this.ray.far = 6000;
+      const hit = this.ray.intersectObject(this.tiles.group, true)[0];
+      if (hit) hs.push(hit.point.y);
+    }
+    if (hs.length < 2) return;
+    hs.sort((a, b) => a - b); const med = hs[hs.length >> 1];
+    if (Math.abs(med) > 0.05) this.holder.position.y -= med;
+    if (++this.calib.n >= 3 && Math.abs(med) < 0.5) {
+      if (!this.calib.done) { this.calib.done = true; clearTimeout(this.watch); this.holder.visible = true; this.world.photoReady(true); this.set('on', 'On'); }
+    }
+  }
+  // credits the data providers require on screen (Google logo and copyright lines)
+  attributions() { const out = []; try { this.tiles?.getAttributions(out); } catch (e) { /* none yet */ } return out; }
+}

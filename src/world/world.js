@@ -2,6 +2,7 @@
 // The cockpit stays at its own origin (so nothing inside it changes); this world is drawn from the cockpit camera's
 // pose carried through the aircraft's position and heading, then the cockpit is drawn over it.
 import * as THREE from 'three';
+import { PhotoScenery } from './photo.js';
 import { U } from './shade.js';
 import { LIGHT_PX, buildAirfieldLights, LightSet } from './lights.js';
 import { buildPavement } from './pavement.js';
@@ -57,8 +58,8 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(68, 1, 1.5, 40000); this.camera.matrixAutoUpdate = false;
     const st = STANDS.find((x) => x.id === OWN_STAND); this.pose = { e: st.stop[0], n: st.stop[1], hdg: st.hdg, pitch: 0 };
     this.sky = buildSky(); this.scene.add(this.sky);
-    this.scene.add(buildGround(), buildRoads(), buildPavement(), buildFence(), buildSigns());
-    this.scene.add(buildBuildings(), buildTrees());
+    this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
+    const bld = buildBuildings(); this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
     this.parked = buildParked(this.airliner.geo, this.airliner.mat); this.scene.add(this.parked);
     this.lights = buildAirfieldLights(); this.scene.add(this.lights);
@@ -74,6 +75,7 @@ export class World {
     { const L = new LightSet(); const [te, tn] = BUILDINGS.tower.c; L.add(te, tn, BUILDINGS.tower.h + 11, 'red', 1.2, null, 0, 0, 0, 0, 2);
       for (const [e, n] of [[-1190, 30], [-690, 30], [1940, -10], [2340, -10]]) L.add(e, n, 30, 'red', 0.8, null, 0, 0, 0, 0, 1);
       this.scene.add(L.build()); }
+    this.photo = new PhotoScenery(this); this.photoOn = false;
     this.hemiDirty = true;
     this.M = new THREE.Matrix4(); this._e = new THREE.Euler(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._Y = new THREE.Vector3(0, 1, 0);
   }
@@ -95,7 +97,12 @@ export class World {
     if (q === this.quality) return; this.quality = q;
     if (q === 'low') { this.shadows.setup(1, 1); this.shadows.maps = []; U.shOn.value = 0; }
     else this.shadows.setup(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
-    this.grass?.setQuality(q);
+    this.grass?.setQuality(q); this.photoReady(this.photoOn); this.photo.setQuality(q);
+  }
+  // photo scenery lined up (or gone): our own ground, roads, cars, city, trees and grass give way to it
+  photoReady(on) {
+    this.photoOn = on;
+    for (const o of [this.ground, this.roads, this.city, this.trees, this.traffic?.cars?.mesh, this.grass?.mesh]) if (o) o.visible = !on;
   }
   // before the frame is drawn: shadow maps for the current view
   renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }
@@ -121,5 +128,6 @@ export class World {
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     this.sky.position.copy(U.camPos.value); this.sky.updateMatrixWorld();
     LIGHT_PX.value = viewportH / (2 * Math.tan((c.fov * Math.PI) / 360));
+    this.photo.update(Math.round(viewportH * c.aspect), viewportH);
   }
 }

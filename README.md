@@ -80,6 +80,8 @@ Radio voices: [Piper](https://github.com/rhasspy/piper) (MIT) voice en_GB-vctk-m
 [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT); phonemes by eSpeak NG through
 [phonemizer.js](https://github.com/xenova/phonemizer.js). The ATC exchanges are generated at random in the browser;
 stands, taxiways, fixes and SIDs are invented. Runway ends: [OurAirports](https://ourairports.com/) (public domain).
+
+- Photo scenery: Google Photorealistic 3D Tiles streamed through [Cesium ion](https://cesium.com/platform/cesium-ion/) (free Community plan, personal non-commercial use; the Google logo and data credits are shown on screen while it is on), rendered with [3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache 2.0, bundled in `vendor/tiles/`). Inside the airport fence the photo ground is pressed flat under our own runways, taxiways and buildings (`src/world/photo.js`). The **Scenery** button switches it off; Shift+click it to use a different Cesium ion token. `tools/world/make_test_tiles.py` builds a small local tileset for testing offline (`cockpit.html?phototest=...`).
 Your own radio calls are recognised by
 [NVIDIA Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), int8 ONNX export from
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0); word frequencies for the language model from

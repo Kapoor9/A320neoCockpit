@@ -21,6 +21,7 @@ import { PRESETS, applyPreset } from './sim/presets.js';
 import { CockpitSound } from './sim/sound.js';
 import { batchStatic, batchControls } from './batch.js';
 import { World } from '../world/world.js';
+import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 
@@ -74,6 +75,7 @@ const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 60);
 const { refs } = buildCockpit(scene);
 // the outside world (Delhi IGI), drawn first with its own camera; the cockpit is drawn over it
 const world = new World({ lite: LITE });
+if (/[?&]phototest=/.test(location.search)) window.__world = world;   // test hook
 // drone view: fly around the airport (C); the cockpit is hidden and your aircraft is drawn outside meanwhile
 const drone = new Drone(world, canvas, { onToggle: (on) => { scene.visible = !on; world.showOwn(on); document.getElementById('drone-btn')?.classList.toggle('sel', on); const h = document.getElementById('drone-help'); if (h) h.style.display = on ? 'block' : 'none'; } });
 world.drone = drone;
@@ -150,6 +152,31 @@ const setQuality = (full) => {
     DPR_FULL = Math.min(window.devicePixelRatio, QUALITY[qName].dpr); DPR_MOVE = QUALITY[qName].move; label(); setQuality(true); dirty = 3; };
   bar.appendChild(b); }
 setQuality(true);
+// Photo scenery (Google 3D tiles through Cesium ion): button cycles it on/off; the label shows its state.
+// Shift+click the button to paste a different Cesium ion token. Credits the providers require sit bottom left.
+{ const b = document.createElement('button'); b.title = 'Real 3D photo scenery around the airport (needs internet). Shift+click: set a Cesium ion token';
+  const cred = document.createElement('div'); cred.id = 'photo-credits';
+  cred.style.cssText = 'display:none;position:fixed;left:8px;bottom:6px;z-index:6;max-width:60vw;color:#e8edf2;font:10px system-ui;text-shadow:0 0 3px #000;pointer-events:auto;line-height:1.3';
+  document.body.appendChild(cred);
+  const label = (st, msg) => { b.textContent = 'Scenery: ' + (st === 'on' ? 'Photo' : st === 'loading' ? 'Photo…' : st === 'failed' ? 'Built (photo failed)' : 'Built'); b.classList.toggle('sel', st === 'on'); if (st === 'failed') b.title = 'Photo scenery failed: ' + msg + '. Click to retry.'; };
+  world.photo.on(label);
+  b.onclick = (ev) => {
+    if (ev.shiftKey) { const t = prompt('Cesium ion access token (leave empty to use the built-in one):', ''); if (t === null) return; photoPrefs.token = t; world.photo.stop(); photoPrefs.on = true; world.photo.start(renderer, qName); return; }
+    if (world.photo.state === 'on' || world.photo.state === 'loading') { photoPrefs.on = false; world.photo.stop(); }
+    else { photoPrefs.on = true; world.photo.start(renderer, qName); }
+    dirty = 3;
+  };
+  bar.appendChild(b);
+  let credKey = '';
+  setInterval(() => {   // refresh the credits twice a second (they change with what is in view)
+    const on = world.photo.state === 'on' && !!world.photo.tiles; cred.style.display = on ? 'block' : 'none'; if (!on) return;
+    const at = world.photo.attributions(); const key = at.map((a) => a.type + a.value).join('|'); if (key === credKey) return; credKey = key;
+    cred.replaceChildren(...at.map((a) => { const s = document.createElement('span'); s.style.marginRight = '8px';
+      if (a.type === 'html') s.innerHTML = a.value; else if (a.type === 'image') { const i = new Image(); i.src = a.value; i.style.cssText = 'height:16px;vertical-align:middle'; s.appendChild(i); } else s.textContent = a.value;
+      s.querySelectorAll('img').forEach((i) => { i.style.height = '16px'; i.style.verticalAlign = 'middle'; }); s.querySelectorAll('a').forEach((x) => { x.target = '_blank'; x.style.color = '#cde'; });
+      return s; }));
+  }, 500);
+  if (photoPrefs.on) world.photo.start(renderer, qName); }
 let tPrev = performance.now(), sysAcc = 0, frameMs = 16;
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
 renderer.setAnimationLoop(() => {
