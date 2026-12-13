@@ -203,7 +203,8 @@ export class Ownship {
   sync() {
     const P = this.fm.pose(), I = this.fm.info(), p = this.world.pose;
     p.e = P.e; p.n = P.n; p.h = P.h; p.hdg = P.hdg; p.pitch = P.pitch; p.roll = P.roll; p.heave = 0; p.shake = this.shake;
-    if (this.sys) this.sys.nav = { hdg: I.hdg, gs: I.gs, ias: I.ias, alt: I.alt, vs: I.vs, pitch: I.pitch, roll: I.roll, onGround: I.onGround, alpha: I.alpha, beta: I.beta, mode: I.mode, flaps: I.flaps, gear: I.gear };
+    const nav = { hdg: I.hdg, gs: I.gs, ias: I.ias, alt: I.alt, vs: I.vs, pitch: I.pitch, roll: I.roll, onGround: I.onGround, alpha: I.alpha, beta: I.beta, mode: I.mode, flaps: I.flaps, gear: I.gear };
+    if (this.sys) { this.sys.nav = nav; if (this.sys.s) this.sys.s.nav = nav; }   // the displays read it from the systems' state
     this.showHud();
   }
   // ------------------------------------------------------------------ the small ground panel
