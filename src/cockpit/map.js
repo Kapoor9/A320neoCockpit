@@ -25,7 +25,7 @@ export class FlightMap {
     this.own = own; this.open = false; this.zoom = 5; this.center = null; this.follow = true; this.land = null; this.sel = null;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     const p = document.createElement('div'); p.id = 'map-p';
-    p.innerHTML = `<div class="bar"><input id="map-q" placeholder="Fly to… airport code (KBOS, LHR) or city / name" autocomplete="off"><select id="map-rw" style="display:none"></select><button id="map-go" class="go" style="display:none">Fly to</button><button id="map-clr">Clear plan</button><button id="map-f">Follow</button><button id="map-x">✕</button><div id="map-r"></div></div><canvas id="map-c"></canvas><div id="map-i"></div>`;
+    p.innerHTML = `<div class="bar"><input id="map-q" placeholder="Fly to… airport (KBOS, LHR), city, or a landmark (Singapore Flyer, Statue of Liberty)" autocomplete="off"><select id="map-rw" style="display:none"></select><button id="map-go" class="go" style="display:none">Fly to</button><button id="map-clr">Clear plan</button><button id="map-f">Follow</button><button id="map-x">✕</button><div id="map-r"></div></div><canvas id="map-c"></canvas><div id="map-i"></div>`;
     document.body.appendChild(p); this.p = p; this.c = p.querySelector('#map-c'); this.info = p.querySelector('#map-i');
     const q = p.querySelector('#map-q'), res = p.querySelector('#map-r'), rwSel = p.querySelector('#map-rw'), go = p.querySelector('#map-go');
     q.addEventListener('input', async () => {
@@ -36,7 +36,7 @@ export class FlightMap {
     });
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') res.querySelector('div')?.click(); e.stopPropagation(); });
     go.onclick = () => { if (!this.sel) return; const plan = this.own.nav.makePlan(this.sel, rwSel.value || null);
-      this.own.say(`Flight plan to ${plan.dest.icao} (${plan.dest.name}), runway ${plan.rw.id}, ${Math.round(this.own.nav.remaining() / 1852)} NM. ILS ${plan.rw.id} tuned. After take-off: AP on, then push the HDG knob for NAV.`);
+      if (plan.dest.spot) this.own.say(`Flight plan to ${plan.dest.name}, ${Math.round(this.own.nav.remaining() / 1852)} NM. Push the HDG knob for NAV: the aircraft flies there and circles it. Keep 1500 ft or more.`); else this.own.say(`Flight plan to ${plan.dest.icao} (${plan.dest.name}), runway ${plan.rw.id}, ${Math.round(this.own.nav.remaining() / 1852)} NM. ILS ${plan.rw.id} tuned. After take-off: AP on, then push the HDG knob for NAV.`);
       this.follow = true; this.draw(); };
     p.querySelector('#map-clr').onclick = () => { this.own.nav.clearPlan(); this.sel = null; go.style.display = rwSel.style.display = 'none'; q.value = ''; this.draw(); };
     p.querySelector('#map-f').onclick = () => { this.follow = true; this.draw(); };
@@ -52,7 +52,8 @@ export class FlightMap {
   }
   pick(a) {
     this.sel = a; const rwSel = this.p.querySelector('#map-rw'), go = this.p.querySelector('#map-go');
-    this.p.querySelector('#map-q').value = `${a.icao} ${a.name}`; this.p.querySelector('#map-r').style.display = 'none';
+    this.p.querySelector('#map-q').value = a.spot ? a.name : `${a.icao} ${a.name}`; this.p.querySelector('#map-r').style.display = 'none';
+    if (a.spot) { rwSel.style.display = 'none'; go.style.display = 'inline-block'; this.follow = false; this.zoom = Math.max(this.zoom, 9); const p = this.px(a.lat, a.lon); this.setCenterPx(p[0], p[1]); this.draw(); return; }
     const inbound = bearing(this.own.nav.lat, this.own.nav.lon, a.lat, a.lon), best = this.own.nav.pickRunway(a, inbound);
     rwSel.innerHTML = a.rw.map((r) => `<option value="${r.id}" ${r === best ? 'selected' : ''}>RWY ${r.id} · ${Math.round(r.len * 3.28084)} ft</option>`).join('');
     rwSel.style.display = go.style.display = 'inline-block';
@@ -103,7 +104,7 @@ export class FlightMap {
     // info
     const I = this.own.sys?.nav, gs = Math.max(1, I?.gs ?? 0), F = this.own.ap?.fma || {};
     if (pl) { const rem = nav.remaining() / 1852, h = rem / gs, w = pl.wps[Math.min(nav.leg, pl.wps.length - 1)];
-      this.info.innerHTML = `<b style="color:#e48cff">${pl.dest.icao}</b> ${pl.dest.name} · RWY ${pl.rw.id} · <b>${Math.round(rem)} NM</b> to go · ETE ${Math.floor(h)}h${String(Math.round((h % 1) * 60)).padStart(2, '0')} at ${Math.round(gs)} kt · next ${w.name} ${Math.round(dist(nav.lat, nav.lon, w.lat, w.lon) / 1852)} NM`
+      this.info.innerHTML = `<b style="color:#e48cff">${pl.dest.icao}</b> ${pl.dest.name}${pl.rw ? ' · RWY ' + pl.rw.id : ' · then circle it'} · <b>${Math.round(rem)} NM</b> to go · ETE ${Math.floor(h)}h${String(Math.round((h % 1) * 60)).padStart(2, '0')} at ${Math.round(gs)} kt · next ${w.name} ${Math.round(dist(nav.lat, nav.lon, w.lat, w.lon) / 1852)} NM`
         + `<br>ILS ${nav.ils?.id ?? '-'} ${nav.ils?.apt ?? ''} tuned · lateral mode <b style="color:#4be36a">${F.lat || '—'}</b>${F.armed ? ` <span style="color:#46c8ff">${F.armed}</span>` : ''} · after take-off: AP on, push the HDG knob (NAV); for the approach press APPR`;
     } else this.info.innerHTML = `No flight plan. Type a destination above (code, city or name), pick it, then <b>Fly to</b>.<br>ILS tuned: ${nav.ils?.apt ?? ''} RWY ${nav.ils?.id ?? '-'} · position ${nav.lat.toFixed(3)}, ${nav.lon.toFixed(3)}`;
   }

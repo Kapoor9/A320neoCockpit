@@ -12,6 +12,16 @@ import { ORIGIN, toEN, PLACE, ARR, runwayEnd } from './airport.js';
 
 const R = 6371000, D2R = Math.PI / 180, FT = 3.28084, NM = 1852;
 export const wrap = (a) => ((a % 360) + 360) % 360, angDiff = (a, b) => ((a - b + 540) % 360) - 180;
+// landmarks to fly to from the map (fly there, then circle): [key, name, city, cc, lat, lon]
+const SPOTS = [
+  ['flyer', 'Singapore Flyer', 'Singapore', 'SG', 1.2893, 103.8631], ['mbs', 'Marina Bay Sands', 'Singapore', 'SG', 1.2834, 103.8607],
+  ['gardens', 'Gardens by the Bay', 'Singapore', 'SG', 1.2816, 103.8636], ['merlion', 'Merlion Park', 'Singapore', 'SG', 1.2868, 103.8545],
+  ['sentosa', 'Sentosa Island', 'Singapore', 'SG', 1.2494, 103.8303],
+  ['liberty', 'Statue of Liberty', 'New York', 'US', 40.6892, -74.0445], ['empire', 'Empire State Building', 'New York', 'US', 40.7484, -73.9857],
+  ['times', 'Times Square', 'New York', 'US', 40.7580, -73.9855], ['wtc', 'One World Trade Center', 'New York', 'US', 40.7127, -74.0134],
+  ['central', 'Central Park', 'New York', 'US', 40.7829, -73.9654], ['brooklyn', 'Brooklyn Bridge', 'New York', 'US', 40.7061, -73.9969],
+  ['indiagate', 'India Gate', 'Delhi', 'IN', 28.6129, 77.2295], ['qutub', 'Qutub Minar', 'Delhi', 'IN', 28.5245, 77.1855],
+].map(([key, name, city, cc, lat, lon]) => ({ key, name, city, cc, lat, lon, icao: '★', iata: '', elev: 0, rw: [], spot: true }));
 export function bearing(la1, lo1, la2, lo2) {
   const y = Math.sin((lo2 - lo1) * D2R) * Math.cos(la2 * D2R), x = Math.cos(la1 * D2R) * Math.sin(la2 * D2R) - Math.sin(la1 * D2R) * Math.cos(la2 * D2R) * Math.cos((lo2 - lo1) * D2R);
   return wrap(Math.atan2(y, x) / D2R);
@@ -65,8 +75,9 @@ export class Nav {
   }
   search(q) {
     q = q.trim().toLowerCase(); if (!q || !this.airports) return [];
+    const spots = SPOTS.filter((a) => a.name.toLowerCase().includes(q) || a.city.toLowerCase().startsWith(q) || a.key.includes(q));
     const sc = (a) => (a.icao.toLowerCase() === q || a.iata.toLowerCase() === q ? 0 : a.icao.toLowerCase().startsWith(q) || a.iata.toLowerCase().startsWith(q) ? 1 : a.city.toLowerCase().startsWith(q) ? 2 : a.name.toLowerCase().includes(q) || a.city.toLowerCase().includes(q) ? 3 : 9);
-    return this.airports.map((a) => [sc(a), a]).filter(([k]) => k < 9).sort((x, y) => x[0] - y[0] || y[1].rw.length - x[1].rw.length).slice(0, 12).map(([, a]) => a);
+    return spots.concat(this.airports.map((a) => [sc(a), a]).filter(([k]) => k < 9).sort((x, y) => x[0] - y[0] || y[1].rw.length - x[1].rw.length).slice(0, 12).map(([, a]) => a)).slice(0, 14);
   }
   // the arrival runway: the longest one whose direction suits the inbound course (within 60 degrees), else the longest
   pickRunway(ap, inbound) {
@@ -74,6 +85,12 @@ export class Nav {
     return pool.slice().sort((a, b) => b.len - a.len)[0];
   }
   makePlan(ap, rwId = null) {
+    if (ap.spot) {   // a landmark: straight there, then circle it (NAV keeps orbiting about 2 km out, landmark on the left)
+      const wps = [], total = dist(this.lat, this.lon, ap.lat, ap.lon), n = Math.max(1, Math.round(total / 250000));
+      for (let i = 1; i < n; i++) { const p = gcPoint(this.lat, this.lon, ap.lat, ap.lon, i / n); wps.push({ name: 'WPT' + String(i).padStart(2, '0'), lat: p[0], lon: p[1] }); }
+      wps.push({ name: ap.key.toUpperCase().slice(0, 5), lat: ap.lat, lon: ap.lon, spot: true });
+      this.plan = { dest: ap, rw: null, from: [this.lat, this.lon], wps }; this.leg = 0; return this.plan;
+    }
     const inbound = bearing(this.lat, this.lon, ap.lat, ap.lon);
     let rw = rwId ? ap.rw.find((r) => r.id === rwId) : this.pickRunway(ap, inbound); if (!rw) rw = this.pickRunway(ap, inbound);
     const thr = rw.dth ? dest(rw.lat, rw.lon, rw.crs, rw.dth) : [rw.lat, rw.lon];
@@ -108,6 +125,10 @@ export class Nav {
     const xtk = -a[0] * uy + a[1] * ux;   // cross-track, + = right of the leg (the aircraft is at the origin)
     const togo = b[0] * ux + b[1] * uy, dtk = wrap(Math.atan2(dx, dy) / D2R);
     // turn anticipation: about the turn radius at 25 degrees of bank, scaled by the track change to the next leg
+    if (B.spot) {   // the landmark: fly to it, then orbit it about 2 km out, turning left (landmark on the captain's side)
+      const dd = Math.hypot(b[0], b[1]), brg = wrap(Math.atan2(b[0], b[1]) / D2R);
+      if (dd < 2600 || this.orbit) { this.orbit = dd < 7000; return { trk: wrap(brg + 90 - Math.max(-40, Math.min(40, (dd - 2000) * 0.025))), dtk: brg, xtk: 0, togo: dd, wp: B }; }
+    } else this.orbit = false;
     const C = w[this.leg + 1]; let antic = 0;
     if (C && !B.rwy) { const nxt = bearing(B.lat, B.lon, C.lat, C.lon), ch = Math.abs(angDiff(nxt, dtk)); const v = Math.max(80, gsKt) * 0.5144, rad = (v * v) / (9.81 * Math.tan(25 * D2R)); antic = rad * Math.tan(Math.min(ch, 120) * D2R / 2); }
     if (togo < Math.max(antic, 300) && this.leg < w.length - 1) this.leg++;
