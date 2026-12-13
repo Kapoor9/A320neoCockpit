@@ -4,7 +4,8 @@
 // with speed), rolling friction (more to break away), brakes, aerodynamic drag. A320neo-like numbers: 64 t, two
 // engines of ~110 kN static take-off thrust. Steering needs the yellow hydraulic system and the A/SKID & N/W STRG
 // switch ON; brakes always work (accumulator).
-// Keyboard: Q / A thrust levers up / down · B brakes (hold) · Shift+B parking brake · Z / X steer left / right
+// Keyboard: Q / A thrust levers up / down (A stops at idle; Shift+A for reverse) · B brakes (hold) · Shift+B parking
+// brake · Z / X steer left / right
 // (hold; the tiller centres when let go) · P push-back (the tug pushes you onto the taxilane, facing the way ATC said).
 import { STANDS, OWN_STAND, RUNWAYS, FLOW } from './airport.js';
 
@@ -26,22 +27,29 @@ export class Ownship {
   }
   key(e, down) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (this.world.drone?.active) return;   // the keys fly the drone camera then
     const k = e.key.toLowerCase();
     if (!['q', 'a', 'b', 'z', 'x', 'p'].includes(k)) return;
     e.preventDefault();
     if (down && !e.repeat) {
       if (k === 'b' && e.shiftKey) { this.sim.set('parkBrake.handle', this.sim.val('parkBrake.handle') ? 0 : 1); return; }
       if (k === 'p') { this.tug ? this.stopTug('Push-back stopped.') : this.startPush(); return; }
-      if (k === 'q' || k === 'a') this.lever(k === 'q' ? 1 : -1);
-    } else if (down && (k === 'q' || k === 'a')) this.lever(k === 'q' ? 1 : -1);
+      if (k === 'q' || k === 'a') { this.lev = { dir: k === 'q' ? 1 : -1, rev: k === 'a' && e.shiftKey, held: 0, pause: 0 }; this.leverMove(this.lev, 1.5); }
+    }
+    if (!down && (k === 'q' || k === 'a')) this.lev = null;
     if (down) this.keys.add(k); else this.keys.delete(k);
   }
-  // thrust levers: 2 degree steps between the detents (REV -14 ... IDLE 0, CL 22, FLX 33, TOGA 45)
-  lever(dir) {
+  // thrust levers (degrees: REV -14 ... IDLE 0, CL 22, FLX 33, TOGA 45). A tap moves 1.5 degrees; held, they move at
+  // 30 degrees a second after a short delay and rest a moment at each detent. A stops at IDLE: reverse only with
+  // Shift+A (the reverse latches), and Q brings reverse back to IDLE.
+  leverMove(L, amount) {
     for (const id of ['thrust.lever1', 'thrust.lever2']) {
-      const v = this.sim.val(id) ?? 0; let n = v + dir * 2;
-      for (const d of [0, 22, 33, 45]) if ((v < d && n > d) || (v > d && n < d)) n = d;   // stop at each detent
-      this.sim.set(id, Math.max(-14, Math.min(45, n)));
+      const v = this.sim.val(id) ?? 0; let n = v + L.dir * amount;
+      if (L.dir < 0 && v >= 0 && !L.rev) n = Math.max(0, n);                  // idle stop
+      if (L.dir < 0 && v > 0 && L.rev) n = Math.max(0, n);                    // Shift+A from forward thrust: first to idle
+      if (L.dir > 0 && v < 0) n = Math.min(0, n);                             // out of reverse: back to idle, then stop
+      for (const d of [0, 22, 33, 45]) if ((v < d && n > d) || (v > d && n < d)) { n = d; L.pause = 0.35; }   // rest at the detent
+      this.sim.set(id, Math.max(-14, Math.min(45, Math.round(n * 10) / 10)));
     }
   }
   thrust() {   // newtons, from each engine's N1 (negative in reverse)
@@ -78,6 +86,7 @@ export class Ownship {
   // ------------------------------------------------------------------ one step
   step(dt) {
     this.t += dt;
+    if (this.lev) { const L = this.lev; L.held += dt; if (L.pause > 0) L.pause -= dt; else if (L.held > 0.3) this.leverMove(L, 30 * dt); }
     const park = !!this.sim.val('parkBrake.handle');
     const toe = this.keys.has('b'); this.brake += ((toe ? 1 : 0) - this.brake) * Math.min(1, dt * 6);
     if (this.tug) this.stepTug(dt, park);
@@ -85,7 +94,7 @@ export class Ownship {
       // steering: tiller (keys) with authority falling off with speed; pedals take over above ~40 kt
       const kt = Math.abs(this.u) * KT, steerKey = (this.keys.has('z') ? -1 : 0) + (this.keys.has('x') ? 1 : 0);
       const maxT = kt < 20 ? 75 : kt < 70 ? 75 - (kt - 20) * (69 / 50) : 6;
-      if (steerKey) this.tiller = Math.max(-maxT, Math.min(maxT, this.tiller + steerKey * dt * (kt < 20 ? 55 : 18)));
+      if (steerKey) this.tiller = Math.max(-maxT, Math.min(maxT, this.tiller + steerKey * dt * (kt < 20 ? 45 : 15)));
       else this.tiller -= Math.sign(this.tiller) * Math.min(Math.abs(this.tiller), dt * 70);
       this.tiller = Math.max(-maxT, Math.min(maxT, this.tiller));
       const target = this.steeringAvailable() ? (kt > 130 ? 0 : this.tiller) : 0;
@@ -159,7 +168,7 @@ export class Ownship {
   makeHud() {
     const d = document.createElement('div'); d.id = 'gnd-hud';
     d.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
-    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">Q / A thrust levers<br>B brakes (hold) · Shift+B parking brake<br>Z / X steer (hold)<br>P push-back · SPACE talk to ATC</div>';
+    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">Q / A thrust levers (A stops at idle)<br>Shift+A reverse thrust<br>B brakes (hold) · Shift+B parking brake<br>Z / X steer (hold)<br>P push-back · SPACE talk to ATC</div>';
     document.body.appendChild(d);
     d.querySelector('#gnd-k').onclick = () => { const h = d.querySelector('#gnd-h'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; };
     return d;

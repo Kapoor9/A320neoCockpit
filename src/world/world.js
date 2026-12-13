@@ -8,9 +8,47 @@ import { buildPavement } from './pavement.js';
 import { buildSky, buildGround, buildRoads, buildBuildings, buildTrees, buildFence, buildSigns, buildParked } from './scenery.js';
 import { airlinerGeometry, airlinerMaterial } from './models.js';
 import { Traffic } from './traffic.js';
+import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND } from './airport.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
+// Sun shadows: two orthographic depth maps along the sun, one sharp (about 0.25 m per texel round you), one
+// coarse out to a few km for terminals, hangars, the city and aircraft further off. Only shadow casters (layer 1)
+// are drawn into them.
+class SunShadows {
+  constructor() { this.maps = []; this.n = 0; this.depthMat = new THREE.MeshDepthMaterial(); this.depthMat.side = THREE.DoubleSide; }
+  setup(size0, size1) {
+    for (const m of this.maps) { m.rt.dispose(); }
+    this.maps = [[size0, 300], [size1, 3200]].map(([size, R]) => {
+      const rt = new THREE.WebGLRenderTarget(size, size, { depthTexture: new THREE.DepthTexture(size, size), samples: 0 });
+      const cam = new THREE.OrthographicCamera(-R, R, R, -R, 10, 12000); cam.layers.set(1);
+      return { rt, cam, R, size, last: null };
+    });
+    U.shMap0.value = this.maps[0].rt.depthTexture; U.shMap1.value = this.maps[1].rt.depthTexture;
+    U.shTex0.value = 1 / size0; U.shTex1.value = 1 / size1;
+  }
+  place(m, c) {   // the camera along the sun, its centre snapped to whole texels so shadows do not crawl
+    const sd = U.sunDir.value, texel = (2 * m.R) / m.size;
+    const z = sd.clone(), x = new THREE.Vector3(0, 1, 0).cross(z).normalize(), y = z.clone().cross(x);
+    const a = Math.round(c.dot(x) / texel) * texel, b = Math.round(c.dot(y) / texel) * texel, d = c.dot(z);
+    const cen = x.multiplyScalar(a).add(y.multiplyScalar(b)).add(z.multiplyScalar(d));
+    m.cam.position.copy(cen).addScaledVector(sd, 6000); m.cam.lookAt(cen); m.cam.updateMatrixWorld(); m.cam.matrixWorldInverse.copy(m.cam.matrixWorld).invert();
+  }
+  update(renderer, scene, camPos, fwd) {
+    if (!this.maps.length || U.night.value > 0.5) { U.shOn.value = 0; return; }
+    this.n++;
+    const prevT = renderer.getRenderTarget(), ov = scene.overrideMaterial;
+    this.maps.forEach((m, i) => {
+      const c = new THREE.Vector3(camPos.x + fwd.x * m.R * 0.55, 0, camPos.z + fwd.z * m.R * 0.55);
+      if (i === 1 && m.last && m.last.distanceTo(c) < 250 && this.n % 90) return;   // the far map: now and then
+      m.last = c.clone(); this.place(m, c);
+      renderer.setRenderTarget(m.rt); renderer.clear(); scene.overrideMaterial = this.depthMat; renderer.render(scene, m.cam);
+      (i ? U.shMat1 : U.shMat0).value.multiplyMatrices(m.cam.projectionMatrix, m.cam.matrixWorldInverse);
+    });
+    scene.overrideMaterial = ov; renderer.setRenderTarget(prevT); U.shOn.value = 1;
+  }
+}
+
 export const COCKPIT_FROM_NOSEGEAR = new THREE.Vector3(0, 2.7, -3.2);
 
 export class World {
@@ -25,6 +63,13 @@ export class World {
     this.parked = buildParked(this.airliner.geo, this.airliner.mat); this.scene.add(this.parked);
     this.lights = buildAirfieldLights(); this.scene.add(this.lights);
     this.traffic = new Traffic(this, this.parked);
+    // your own aircraft, seen from outside (drone view); it always casts its shadow
+    this.own = new THREE.Mesh(this.airliner.geo, this.airliner.mat); this.own.frustumCulled = false; this.own.layers.set(1); this.scene.add(this.own);
+    // what casts shadows: buildings, the terminal and tower, jet bridges, trees, aircraft (yours too, also from the cockpit)
+    this.scene.traverse((o) => { if (o.isMesh && !/^(ground|sky)$/.test(o.name) && (o.isInstancedMesh || o.parent?.name === 'buildings' || o.parent?.parent?.name === 'buildings' || o === this.parked)) o.layers.enable(1); });
+    for (const o of [this.parked, this.traffic.mesh]) o.layers.enable(1);
+    this.shadows = new SunShadows(); this.quality = null;
+    this.grass = new Grass(this.scene);
     // obstacle lights: control tower and terminal roofs (steady red), tall Aerocity towers
     { const L = new LightSet(); const [te, tn] = BUILDINGS.tower.c; L.add(te, tn, BUILDINGS.tower.h + 11, 'red', 1.2, null, 0, 0, 0, 0, 2);
       for (const [e, n] of [[-1190, 30], [-690, 30], [1940, -10], [2340, -10]]) L.add(e, n, 30, 'red', 0.8, null, 0, 0, 0, 0, 1);
@@ -43,7 +88,21 @@ export class World {
   // the sun as seen from inside the cockpit (for the cockpit's own sunlight and shadows)
   sunInCockpit(out = new THREE.Vector3()) { return out.copy(U.sunDir.value).applyAxisAngle(this._Y, (this.pose.hdg * Math.PI) / 180); }
   // moving things: other aircraft and cars (`ownNose`: your nose wheel position, so taxiing traffic keeps clear)
-  step(dt, ownNose) { this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); }
+  step(dt, ownNose) { this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); this.placeOwn(); }
+  showOwn(on) { on ? this.own.layers.enable(0) : this.own.layers.disable(0); }
+  // quality preset: shadow map sizes (none on Low) and the 3D grass
+  setQuality(q) {
+    if (q === this.quality) return; this.quality = q;
+    if (q === 'low') { this.shadows.setup(1, 1); this.shadows.maps = []; U.shOn.value = 0; }
+    else this.shadows.setup(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
+    this.grass?.setQuality(q);
+  }
+  // before the frame is drawn: shadow maps for the current view
+  renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }
+  placeOwn() {
+    const p = this.pose; this.own.position.set(p.e, p.heave || 0, -p.n);
+    this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, 0, 'YXZ'); this.own.updateMatrixWorld();
+  }
   setNight(on) {   // night: no sun, dark haze and sky light, every light on
     U.night.value = on ? 1 : 0;
     U.fogCol.value.setRGB(...(on ? [0.035, 0.04, 0.055] : [0.66, 0.69, 0.72])); U.skyCol.value.setRGB(...(on ? [0.03, 0.035, 0.05] : [0.40, 0.45, 0.52]));

@@ -22,6 +22,7 @@ import { CockpitSound } from './sim/sound.js';
 import { batchStatic, batchControls } from './batch.js';
 import { World } from '../world/world.js';
 import { Ownship } from '../world/ownship.js';
+import { Drone } from '../world/drone.js';
 
 await loadFonts();
 
@@ -73,6 +74,9 @@ const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 60);
 const { refs } = buildCockpit(scene);
 // the outside world (Delhi IGI), drawn first with its own camera; the cockpit is drawn over it
 const world = new World({ lite: LITE });
+// drone view: fly around the airport (C); the cockpit is hidden and your aircraft is drawn outside meanwhile
+const drone = new Drone(world, canvas, { onToggle: (on) => { scene.visible = !on; world.showOwn(on); document.getElementById('drone-btn')?.classList.toggle('sel', on); const h = document.getElementById('drone-help'); if (h) h.style.display = on ? 'block' : 'none'; } });
+world.drone = drone;
 renderer.autoClear = false;
 const controls = new CockpitCamera(camera, canvas, scene);
 
@@ -115,6 +119,9 @@ function setNight(on) {
   world.setNight(on);
   renderer.toneMappingExposure = on ? 1.25 : 1.0; renderer.shadowMap.needsUpdate = true; dirty = 3;
 }
+{ const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
+  const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
+  h.textContent = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit'; document.body.appendChild(h); }
 { const b = document.createElement('button'); b.textContent = 'Night'; b.onclick = () => { setNight(!night); b.classList.toggle('sel', night); }; bar.appendChild(b); }
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
@@ -136,6 +143,7 @@ const contentChanged = () => { dirty = Math.max(dirty, 1); };
 const setQuality = (full) => {
   const pr = full ? DPR_FULL : DPR_MOVE; if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); }
   const fx = full && QUALITY[qName].fx; if (gtao) gtao.enabled = fx && !slowGpu; if (bloom) bloom.enabled = fx;
+  world.setQuality(qName);
 };
 { const b = document.createElement('button'); const label = () => (b.textContent = 'Quality: ' + qName[0].toUpperCase() + qName.slice(1));
   label(); b.onclick = () => { qName = { high: 'medium', medium: 'low', low: 'high' }[qName]; try { localStorage.setItem('a320q', qName); } catch (e) { /* storage unavailable */ }
@@ -151,6 +159,7 @@ renderer.setAnimationLoop(() => {
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) contentChanged();
+  drone.step(dt);
   try { world.step(dt, own?.nose()); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
   if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
@@ -160,6 +169,7 @@ renderer.setAnimationLoop(() => {
   // the world moves (traffic, your own aircraft): draw every frame
   world.frame(camera, now / 1000, renderer.domElement.height);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
+  world.renderShadows(renderer);
   if (composer) composer.render();
   else { renderer.clear(); renderer.render(world.scene, world.camera); renderer.clearDepth(); renderer.render(scene, camera); }
   dirty = Math.max(0, dirty - 1);

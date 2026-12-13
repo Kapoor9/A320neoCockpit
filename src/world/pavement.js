@@ -27,13 +27,44 @@ function designatorAtlas() {
   return { tex: t, cells };
 }
 
+// surfaces, per pixel: asphalt (aggregate, mottling, sealed repairs, fine cracks), concrete (slabs of slightly
+// different tone, sealant joints, dirt along joints, stains); fine detail fades out before it can shimmer
+export const PAVE = /* glsl */`
+vec3 asphalt(vec2 p){
+  float f1 = detailFade(p, 0.05), f2 = detailFade(p, 0.25);
+  vec3 c = vec3(0.185, 0.19, 0.2) * (0.8 + 0.24 * fbm(p * 0.05) + 0.12 * fbm(p * 0.6));
+  c += vec3(0.07) * (h21(floor(p * 28.0)) - 0.5) * f1 + vec3(0.05) * (n21(p * 8.0) - 0.5) * f2;
+  vec2 cell = floor(p / vec2(34.0, 15.0)), q = fract(p / vec2(34.0, 15.0));
+  if (h21(cell) > 0.84) { vec2 lo = vec2(0.1 + 0.3 * h21(cell + 1.0), 0.15 + 0.3 * h21(cell + 2.0)), hi = lo + vec2(0.25 + 0.35 * h21(cell + 3.0), 0.3);
+    float r = band(q.x, lo.x, hi.x) * band(q.y, lo.y, min(hi.y, 0.95)); c = mix(c, c * (0.68 + 0.1 * h21(cell + 4.0)), r);
+    float edge = r * (1.0 - band(q.x, lo.x + 0.006, hi.x - 0.006) * band(q.y, lo.y + 0.012, min(hi.y, 0.95) - 0.012)); c = mix(c, vec3(0.07), edge * 0.8 * f2); }
+  float cr = abs(fbm(p * 0.05 + 3.0) - 0.5) + (1.0 - f2); c *= 1.0 - 0.4 * (1.0 - smoothstep(0.003, 0.01, cr));
+  return c;
+}
+vec3 concrete(vec2 p, float slab){
+  vec2 cl = floor(p / slab), q = fract(p / slab); float f1 = detailFade(p, 0.06), f2 = detailFade(p, 0.3);
+  vec3 c = vec3(0.47, 0.465, 0.445) * (0.9 + 0.12 * h21(cl)) * (0.9 + 0.12 * fbm(p * 0.16));
+  c += vec3(0.05) * (h21(floor(p * 22.0)) - 0.5) * f1 + vec3(0.04) * (n21(p * 5.0) - 0.5) * f2;
+  float jw = 0.022 / slab, j = max(1.0 - band(q.x, jw, 1.0 - jw), 1.0 - band(q.y, jw, 1.0 - jw));
+  float dj = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)) * slab;
+  c *= 0.9 + 0.1 * smoothstep(0.0, 0.7, dj);
+  c = mix(c, vec3(0.16, 0.16, 0.16), j * mix(0.12, 0.75, f2));
+  c *= 1.0 - 0.28 * smoothstep(0.6, 0.86, fbm(p * 0.06 + 5.0));
+  c *= 1.0 - 0.35 * smoothstep(0.78, 0.92, fbm(p * 0.4 + 9.0)) * f2;   // oil and fuel spots
+  return c;
+}
+vec3 bump(vec2 p, float k){ float f = detailFade(p, 0.15) * k; return normalize(vec3((n21(p * 6.0) - 0.5) * f, 1.0, (n21(p * 6.0 + 3.7) - 0.5) * f)); }
+`;
+
 const RUNWAY_FRAG = /* glsl */`
   float s = vRs.x, d = vRs.y, h = W * 0.5, ad = abs(d);
   // asphalt: grain, darker rubber along the touchdown zones, a slightly lighter, worn centre
-  float g = fbm(vec2(s * 0.08, d * 0.4)) * 0.6 + n21(vec2(s, d) * 3.0) * 0.4;
-  vec3 asph = vec3(0.20, 0.205, 0.215) * (0.86 + 0.24 * g);
-  float tdz = max(band(s, dLe + 250.0, dLe + 1300.0), band(s, L - dHe - 1300.0, L - dHe - 250.0));
-  asph *= 1.0 - tdz * 0.28 * smoothstep(13.0, 3.0, ad) * (0.6 + 0.4 * fbm(vec2(s * 0.03, d * 0.7)));
+  vec3 asph = asphalt(vec2(s, d) + vec2(L * 0.37));
+  asph *= 0.97 + 0.06 * band(fract(d / 0.04), 0.0, 0.5) * detailFade(vec2(s, d), 0.06);   // transverse grooving shows as fine texture
+  float tdz = max(band(s, dLe + 250.0, dLe + 1300.0), band(s, L - dHe - 1300.0, L - dHe - 250.0)) + 0.35 * band(s, dLe, L - dHe);
+  float rub = clamp(tdz, 0.0, 1.0) * smoothstep(14.0, 2.5, ad) * (0.55 + 0.45 * fbm(vec2(s * 0.02, d * 0.9)));
+  rub *= 0.5 + 0.5 * smoothstep(0.3, 0.7, n21(vec2(s * 0.004, d * 0.35)));
+  asph = mix(asph, vec3(0.05, 0.05, 0.055), rub * 0.75);
   vec3 col = asph; float pad = 1.0 - band(s, 0.0, L);   // blast pads beyond the ends
   float paint = 0.0, yel = 0.0;
   // side stripes
@@ -73,10 +104,10 @@ const RUNWAY_FRAG = /* glsl */`
   // centreline: 30 m stripes, 20 m gaps, between the designators
   float c0 = dLe + 75.0, c1 = L - dHe - 75.0;
   paint += band(ad, 0.0, 0.45) * band(s, c0, c1) * band(mod(s - c0, 50.0), 0.0, 30.0);
-  paint = clamp(paint, 0.0, 1.0) * (0.86 + 0.14 * n21(vec2(s, d) * 0.9));
-  col = mix(col, vec3(0.86, 0.87, 0.86), paint);
-  col = mix(col, vec3(0.8, 0.62, 0.12), clamp(yel, 0.0, 1.0) * 0.9);
-  alb = col;
+  paint = clamp(paint, 0.0, 1.0) * (0.78 + 0.22 * fbm(vec2(s, d) * 1.7)) * (1.0 - rub * 0.7);
+  col = mix(col, vec3(0.82, 0.83, 0.82), paint);
+  col = mix(col, vec3(0.78, 0.6, 0.12), clamp(yel, 0.0, 1.0) * 0.85);
+  alb = col; rough = mix(mix(0.82, 0.55, rub), 0.6, paint); nrm = bump(vec2(s, d), 0.12);
 `;
 
 // a ribbon along a polyline (E/N points) at height y; per-vertex (along, across, junction distance)
@@ -120,7 +151,7 @@ export function buildPavement() {
     const m = worldMaterial({ name: 'runway ' + r.id, attributes: 'attribute vec2 rs;', varyings: 'varying vec2 vRs;', vert: 'vRs = rs;', polygonOffset: 3,
       uniforms: { L: { value: r.len }, W: { value: r.w }, dLe: { value: r.dLe }, dHe: { value: r.dHe }, atlas: { value: atlas.tex },
         cellLe: { value: new THREE.Vector4(...atlas.cells[r.le], 0, 0) }, cellHe: { value: new THREE.Vector4(...atlas.cells[r.he], 0, 0) } },
-      decl: 'uniform float L, W, dLe, dHe; uniform sampler2D atlas; uniform vec4 cellLe, cellHe;', frag: RUNWAY_FRAG });
+      decl: 'uniform float L, W, dLe, dHe; uniform sampler2D atlas; uniform vec4 cellLe, cellHe;' + PAVE, frag: RUNWAY_FRAG });
     const mesh = new THREE.Mesh(g, m); mesh.name = 'runway ' + r.id; group.add(mesh);
   }
 
@@ -151,33 +182,35 @@ export function buildPavement() {
   }
   const TAXI_FRAG = /* glsl */`
     float al = vTw.x, ac = vTw.y, jd = vTw.z, aac = abs(ac);
-    float g = fbm(vW.xz * 0.15) * 0.6 + n21(vW.xz * 2.5) * 0.4;
-    vec3 col = vec3(0.22, 0.222, 0.225) * (0.85 + 0.25 * g);
+    vec3 col = asphalt(vW.xz) * 1.08;
+    float tyre = smoothstep(3.2, 0.4, aac) * (0.6 + 0.4 * n21(vec2(al * 0.03, ac * 1.6)));   // tyre polish along the centreline
+    col = mix(col, vec3(0.08, 0.08, 0.085), tyre * 0.35);
+    col *= 1.0 + 0.12 * smoothstep(9.0, 11.5, aac);   // older, paler shoulders
     float yel = 0.0;
     if (ac < 90.0) {
       yel += band(aac, 0.0, 0.15);                                                     // centreline
       yel += band(aac, 10.25, 10.4) * smoothstep(28.0, 32.0, jd);                       // edge lines (not across junctions)
       yel += band(aac, 10.6, 10.75) * smoothstep(28.0, 32.0, jd);
     }
-    col = mix(col, vec3(0.82, 0.63, 0.12), clamp(yel, 0.0, 1.0) * (0.85 + 0.15 * n21(vW.xz * 0.7)));
-    alb = col;`;
-  const taxiMat = worldMaterial({ name: 'taxiway', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, frag: TAXI_FRAG });
+    yel = clamp(yel, 0.0, 1.0) * (0.75 + 0.25 * fbm(vW.xz * 1.3));
+    col = mix(col, vec3(0.78, 0.6, 0.12), yel);
+    alb = col; rough = mix(mix(0.82, 0.62, tyre), 0.6, yel); nrm = bump(vW.xz, 0.12);`;
+  const taxiMat = worldMaterial({ name: 'taxiway', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: TAXI_FRAG });
   group.add(new THREE.Mesh(merge(taxiParts), taxiMat));
 
   // ---------------- aprons: concrete slabs with joints, oil stains; floodlit at night
-  const APRONS = [[-1720, -90, 440, 640], [-1720, -90, 140, 420], [1810, 2500, 50, 205]];
+  const APRONS = [[-1720, -90, 140, 640], [1810, 2500, 40, 205]];
   const apronGeo = [];
   for (const [e0, e1, n0, n1] of APRONS) apronGeo.push({ pos: [e0, 0.035, -n0, e1, 0.035, -n0, e1, 0.035, -n1, e0, 0.035, -n1], tw: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], idx: [0, 1, 2, 0, 2, 3] });
   const CONCRETE_FRAG = /* glsl */`
-    vec2 p = vW.xz; vec2 q = fract(p / 7.5); float j = max(1.0 - band(q.x, 0.012, 0.988), 1.0 - band(q.y, 0.012, 0.988));
-    vec3 col = vec3(0.47, 0.465, 0.45) * (0.88 + 0.16 * fbm(p * 0.21)) * (0.95 + 0.07 * h21(floor(p / 7.5)));
-    col *= 1.0 - j * 0.3; col *= 1.0 - 0.22 * smoothstep(0.58, 0.85, fbm(p * 0.09 + 3.0));
-    float yel = 0.0;
-    if (vTw.y < 90.0 && abs(vTw.y) > 0.0) yel = band(abs(vTw.y), 0.0, 0.15);
-    col = mix(col, vec3(0.82, 0.63, 0.12), yel);
-    alb = col; emis = col * vec3(1.0, 0.85, 0.6) * 0.22 * night;`;
-  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, frag: CONCRETE_FRAG })));
-  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, frag: CONCRETE_FRAG })));
+    vec2 p = vW.xz; vec3 col = concrete(p, 7.5);
+    float yel = 0.0, tyre = 0.0;
+    if (vTw.y < 90.0 && abs(vTw.y) > 0.0) { yel = band(abs(vTw.y), 0.0, 0.15) * (0.75 + 0.25 * fbm(p * 1.3)); tyre = smoothstep(3.0, 0.4, abs(vTw.y)) * 0.25; }
+    col = mix(col, col * 0.55, tyre);
+    col = mix(col, vec3(0.78, 0.6, 0.12), yel);
+    alb = col; rough = mix(0.86, 0.6, yel); nrm = bump(p, 0.1); emis = col * vec3(1.0, 0.85, 0.6) * 0.22 * night;`;
+  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, decl: PAVE, frag: CONCRETE_FRAG })));
+  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: CONCRETE_FRAG })));
 
   // ---------------- paint: holding-position markings, stand lead-in lines, stop bars
   const paint = { pos: [], col: [], idx: [] };
@@ -207,7 +240,7 @@ export function buildPavement() {
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(paint.pos, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(paint.col, 3)); pg.setIndex(paint.idx);
   pg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(paint.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  group.add(new THREE.Mesh(pg, worldMaterial({ name: 'paint', attributes: 'attribute vec3 color;', varyings: 'varying vec3 vC;', vert: 'vC = color;', polygonOffset: 4, frag: 'alb = vC * (0.85 + 0.15 * n21(vW.xz * 0.8));' })));
+  group.add(new THREE.Mesh(pg, worldMaterial({ name: 'paint', attributes: 'attribute vec3 color;', varyings: 'varying vec3 vC;', vert: 'vC = color;', polygonOffset: 4, frag: 'alb = vC * (0.72 + 0.28 * fbm(vW.xz * 1.5)); rough = 0.6;' })));
 
   // ---------------- stand numbers painted on the apron (yellow on black), one texture
   const sn = STANDS.length, cw = 64, cv = document.createElement('canvas'); cv.width = cw * sn; cv.height = 48; const c = cv.getContext('2d');

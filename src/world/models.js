@@ -38,7 +38,7 @@ export function airlinerGeometry() {
   const parts = [];
   // fuselage: radius profile along the body (nose tip at z = -5, tail cone to z = 32.6)
   const prof = [[0, -5.0], [0.55, -4.8], [1.15, -4.2], [1.65, -3.2], [1.9, -2.0], [1.98, -0.5], [1.98, 24], [1.75, 27], [1.3, 29.5], [0.75, 31.6], [0.25, 32.6]];
-  const lathe = new THREE.LatheGeometry(prof.map(([r, z]) => new THREE.Vector2(r, z)), 20);
+  const lathe = new THREE.LatheGeometry(prof.map(([r, z]) => new THREE.Vector2(r, z)), 32);
   parts.push({ g: X(lathe, M().makeRotationX(Math.PI / 2).premultiply(M().makeTranslation(0, 3.75, 0)).multiply(M().makeRotationY(0))), r: 0 });
   // lathe makes y the axis; rotate so the axis lies along z (done above), then fix the orientation (nose at -z)
   // wings (swept, dihedral), horizontal tail, fin
@@ -46,7 +46,10 @@ export function airlinerGeometry() {
     parts.push({ g: X(panel(s * 1.6, 9.8, 6.4, s * 17.9, 17.6, 1.6, 2.55, 3.95, 0.7, 0.18), M()), r: 4 });
     parts.push({ g: X(panel(s * 0.7, 28.4, 3.6, s * 6.25, 31.2, 1.4, 4.9, 5.25, 0.3, 0.1), M()), r: 4 });
     // engine nacelle and pylon
-    const nac = new THREE.CylinderGeometry(1.0, 0.85, 4.4, 14, 1, false); parts.push({ g: X(nac, M().makeTranslation(s * 5.75, 2.25, 9.6).multiply(M().makeRotationX(Math.PI / 2))), r: 2 });
+    const nac = new THREE.CylinderGeometry(1.02, 0.8, 4.4, 20, 1, false); parts.push({ g: X(nac, M().makeTranslation(s * 5.75, 2.25, 9.6).multiply(M().makeRotationX(Math.PI / 2))), r: 2 });
+    // sharklet at the wing tip, intake lip
+    { const sk = panel(0, 16.6, 2.4, 2.3, 18.2, 0.9, 0, 0, 0.12, 0.06); X(sk, M().makeRotationZ(s > 0 ? Math.PI / 2 - 0.15 : Math.PI / 2 + 0.15)); X(sk, M().makeTranslation(s * 17.9, 3.9, 0)); parts.push({ g: sk, r: 1 }); }
+    parts.push({ g: X(new THREE.TorusGeometry(0.95, 0.09, 8, 20), M().makeTranslation(s * 5.75, 2.25, 7.42)), r: 4 });
     const fan = new THREE.CircleGeometry(0.88, 14); parts.push({ g: X(fan, M().makeTranslation(s * 5.75, 2.25, 7.39).multiply(M().makeRotationY(Math.PI))), r: 5 });
     parts.push({ g: X(new THREE.BoxGeometry(0.3, 0.9, 3.0), M().makeTranslation(s * 5.75, 3.0, 10.6)), r: 4 });
     // main gear: strut and two wheels
@@ -89,7 +92,7 @@ export function airlinerMaterial() {
         cc = mix(cc, vLiv, band(vLoc.y, 3.45, 3.62) * band(vLoc.z, -3.0, 27.0) * 0.9);
         cc = mix(cc, grey * 0.85, smoothstep(2.6, 2.3, vLoc.y));
       }
-      alb = cc; ao = 0.75 + 0.25 * smoothstep(1.0, 3.5, vLoc.y);
+      alb = cc; ao = 0.75 + 0.25 * smoothstep(1.0, 3.5, vLoc.y); rough = vReg < 1.5 ? 0.32 : vReg < 4.5 ? 0.45 : 0.7;
       emis = vec3(1.0, 0.85, 0.55) * 0.9 * night * band(vLoc.y, 3.95, 4.3) * step(1.2, abs(vLoc.x)) * band(vLoc.z, -1.0, 25.0) * band(fract(vLoc.z / 0.53), 0.0, 0.45) * step(vReg, 0.5);`,
   });
 }

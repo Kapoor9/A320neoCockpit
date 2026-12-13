@@ -21,13 +21,27 @@ export function buildSky() {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: { ...U },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }',
-    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol; uniform float night, time; varying vec3 vD;
+    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos; uniform float night, time; varying vec3 vD;
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
       float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main(){ vec3 d = normalize(vD); float y = d.y;
-        vec3 top = vec3(0.30, 0.47, 0.74), hz = fogCol * 1.02;
-        vec3 c = mix(hz, top, pow(clamp(y, 0.0, 1.0), 0.45));
-        c = y < 0.0 ? fogCol * 0.92 : c;
-        float sd = max(dot(d, sunDir), 0.0); c += vec3(1.0, 0.92, 0.78) * (pow(sd, 1600.0) * 40.0 + pow(sd, 60.0) * 0.35 + pow(sd, 6.0) * 0.12);
+        vec3 top = vec3(0.2, 0.38, 0.68), hz = fogCol * 1.03;
+        vec3 c = mix(hz, top, pow(clamp(y, 0.0, 1.0), 0.42));
+        c = y < 0.0 ? fogCol * 0.9 : c;
+        float sd = max(dot(d, sunDir), 0.0); vec3 sunC = vec3(1.0, 0.92, 0.78);
+        c += sunC * (pow(sd, 2000.0) * 60.0 + pow(sd, 120.0) * 0.5 + pow(sd, 10.0) * 0.16 + pow(sd, 3.0) * 0.06);
+        // clouds: scattered fair-weather cumulus at 1.8 km and a thin high veil, lit from the sun's side
+        if (y > 0.015) {
+          vec2 q = camPos.xz + d.xz * ((1800.0 - camPos.y) / y); vec2 w = q / 2200.0 + vec2(time * 0.0015, 0.0);
+          float cov = fbm(w) * 0.7 + fbm(w * 3.1 + 7.0) * 0.3; float cl = smoothstep(0.55, 0.78, cov) * smoothstep(0.015, 0.12, y);
+          float lit = 0.75 + 0.35 * fbm(w * 3.1 + sunDir.xz * 0.4);
+          vec3 cc = mix(vec3(0.62, 0.65, 0.7), vec3(1.0, 0.98, 0.95), lit) * (1.0 + 0.6 * pow(sd, 6.0));
+          c = mix(c, mix(cc, hz, smoothstep(0.25, 0.015, y) * 0.75), cl * 0.92);
+          vec2 q2 = camPos.xz + d.xz * ((9000.0 - camPos.y) / y); float ci = smoothstep(0.5, 0.85, fbm(q2 / vec2(9000.0, 2500.0))) * smoothstep(0.03, 0.3, y);
+          c = mix(c, vec3(0.92, 0.94, 0.97), ci * 0.35);
+        }
         // night: deep blue-black, stars, the city's orange glow low on the horizon
         vec3 nc = mix(vec3(0.07, 0.05, 0.035), vec3(0.006, 0.009, 0.022), smoothstep(-0.01, 0.12, y));
         vec3 g = floor(d * 380.0); float st = step(0.9975, h(g)) * smoothstep(0.05, 0.3, y); nc += st * (0.6 + 0.8 * h(g + 3.0));
@@ -57,14 +71,22 @@ export function buildGround() {
   const g = new THREE.PlaneGeometry(EXT * 6, EXT * 6, 1, 1); g.rotateX(-Math.PI / 2);
   const m = worldMaterial({ name: 'ground', uniforms: { land: { value: tex }, ext: { value: EXT } }, decl: 'uniform sampler2D land; uniform float ext;',
     frag: `vec2 p = vW.xz; vec2 uv = vec2((p.x + ext) / (2.0 * ext), 1.0 - (ext + p.y) / (2.0 * ext));
-      vec3 base = texture2D(land, uv).rgb; base = pow(base, vec3(1.0));
-      float dn = fbm(p * 0.02) * 0.6 + fbm(p * 0.35) * 0.4;
-      base *= 0.82 + 0.3 * dn;
-      // mowing stripes and dry patches on the airport grass
+      vec3 base = texture2D(land, uv).rgb;
       float grass = smoothstep(0.02, 0.06, base.g - base.r);
-      base = mix(base, base * (0.94 + 0.08 * step(0.5, fract(p.x / 24.0))), grass * 0.6);
-      base = mix(base, vec3(0.5, 0.45, 0.32), grass * smoothstep(0.62, 0.8, fbm(p * 0.012 + 9.0)) * 0.6);
-      alb = base * 0.9;` });
+      float f1 = detailFade(p, 0.12), f2 = detailFade(p, 0.6), f3 = detailFade(p, 2.5);
+      float m1 = fbm(p * 0.006), m2 = fbm(p * 0.045), m3 = n21(p * 1.3) * f2, m4 = n21(p * 6.0) * f1, m5 = h21(floor(p * 18.0)) * f1;
+      // airport grass: green and dry straw in patches, clumps, mowing stripes along the runways, bare soil here and there
+      vec3 gGreen = vec3(0.2, 0.29, 0.1), gDry = vec3(0.46, 0.42, 0.24), soil = vec3(0.4, 0.34, 0.25);
+      vec3 gc = mix(gGreen, gDry, smoothstep(0.32, 0.78, m1 * 0.65 + m2 * 0.35));
+      float m6 = fbm(p * 0.25) * detailFade(p, 3.0);
+      gc *= 0.74 + 0.22 * m3 + 0.16 * m4 + 0.1 * m5 + 0.14 * m6;
+      gc = mix(gc, gc * vec3(1.12, 1.05, 0.8), smoothstep(0.55, 0.75, fbm(p * 0.11 + 4.0)) * 0.6);   // sun-bleached tufts
+      gc *= 0.93 + 0.1 * step(0.5, fract(dot(p, vec2(-0.25, 0.97)) / 12.0)) * f3;
+      gc = mix(gc, soil * (0.85 + 0.25 * m4), smoothstep(0.68, 0.82, fbm(p * 0.018 + 11.0)) * 0.75);
+      // the city's ground: dusty earth, compacted, with litter-grey patches
+      vec3 city = base * (0.78 + 0.3 * (m2 * 0.6 + fbm(p * 0.3) * 0.4)) * (0.9 + 0.14 * m4);
+      alb = mix(city, gc, grass); rough = 0.96;
+      nrm = normalize(vec3((m4 - 0.5) * 0.35 * f1, 1.0, (n21(p * 6.0 + 3.1) - 0.5) * 0.35 * f1));` });
   const mesh = new THREE.Mesh(g, m); mesh.name = 'ground'; mesh.renderOrder = -5; return mesh;
 }
 
@@ -118,13 +140,13 @@ const FACADE = /* glsl */`
       float pane = band(cf.x, 0.04, 0.96) * band(cf.y, 0.08, 0.97) * step(0.8, vW.y) * step(vW.y, vH - 1.4);
       float fres = 0.3 + 0.5 * smoothstep(0.0, 14.0, vW.y);
       vec3 refl = mix(vec3(0.07, 0.1, 0.12), vec3(0.42, 0.55, 0.66), fres) * (0.85 + 0.3 * n21(vec2(u * 0.05, vW.y * 0.1)));
-      base = mix(base, refl, pane);
+      base = mix(base, refl * 0.6, pane); rough = mix(0.8, 0.08, pane);
       win = pane * 0.7;
     } else base = mix(base, glass, win * vGlz);
     float lit = step(vGlz > 1.5 ? 0.35 : 0.62, h21(floor(cell) + vSeed * 13.1)) * win;
     emis = vec3(1.0, 0.8, 0.5) * lit * night * (vGlz > 1.5 ? 0.9 : 0.7);
     ao = 0.8 + 0.2 * smoothstep(0.0, 6.0, vW.y);
-  } else { base *= 0.78 + 0.1 * n21(vW.xz * 0.5); }
+  } else { base = mix(base * 0.7, vec3(0.5, 0.48, 0.45), 0.5) * (0.8 + 0.2 * n21(vW.xz * 0.7)) * (0.92 + 0.08 * h21(floor(vW.xz / 4.0))); rough = 0.95; }
   alb = base;`;
 function boxes(list, glazing = 1) {   // list of [e, n, w, d, h, rot, color]
   const g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0);
@@ -208,8 +230,9 @@ export function buildBuildings() {
     const k = 1 + (rnd() * 3) | 0;
     for (let j = 0; j < k; j++) {
       const w = rr(14, 40), d = rr(14, 36), h = dwarka ? rr(12, 45) : rr(6, 20) * (rnd() < 0.08 ? 2.2 : 1);
-      const tone = rr(0.5, 0.78), warm = rr(0, 0.1);
-      city.push([cx + rr(-BL / 2 + w / 2 + 8, BL / 2 - w / 2 - 8), cy + rr(-BL / 2 + d / 2 + 8, BL / 2 - d / 2 - 8), w, d, h, 0, [tone + warm, tone, tone - warm * 0.8]]);
+      const pal = [[0.78, 0.7, 0.56], [0.74, 0.66, 0.6], [0.62, 0.42, 0.33], [0.82, 0.78, 0.7], [0.66, 0.64, 0.6], [0.76, 0.6, 0.52], [0.86, 0.82, 0.72], [0.58, 0.56, 0.52]];
+      const c0 = pal[(rnd() * pal.length) | 0], k2 = rr(0.82, 1.05);
+      city.push([cx + rr(-BL / 2 + w / 2 + 8, BL / 2 - w / 2 - 8), cy + rr(-BL / 2 + d / 2 + 8, BL / 2 - d / 2 - 8), w, d, h, 0, [c0[0] * k2, c0[1] * k2, c0[2] * k2]]);
     }
   }
   grp.add(boxes(city, 1));
@@ -229,13 +252,21 @@ export function buildTrees() {
   for (let i = 0; i < BOUNDARY.length; i++) { const a = BOUNDARY[i], b = BOUNDARY[(i + 1) % BOUNDARY.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let s = 0; s < l; s += rr(10, 22)) { const t = s / l, o = rr(1.06, 1.1); tryAdd((a[0] + (b[0] - a[0]) * t) * o, (a[1] + (b[1] - a[1]) * t) * o); } }
   for (let i = 0; i < 9000; i++) { const r = Math.sqrt(rnd()) * EXT, a = rnd() * 7; tryAdd(Math.cos(a) * r, Math.sin(a) * r); }
   for (let i = 0; i < 1600; i++) { const e = 6500 + rr(-1400, 1400), n = 1500 + rr(-3000, 3000); tryAdd(e, n); }   // the Ridge forest
-  const canopy = new THREE.IcosahedronGeometry(1, 1), trunk = new THREE.CylinderGeometry(0.12, 0.18, 1, 5); trunk.translate(0, 0.5, 0);
+  const canopy = (() => {   // a crown of three overlapping lobes, roughened
+    const parts = [[0, 0, 0, 1], [0.45, -0.15, 0.2, 0.75], [-0.35, -0.1, -0.3, 0.7], [0.05, 0.45, -0.1, 0.6]].map(([x, y, z, r]) => { const g = new THREE.IcosahedronGeometry(r, 2); g.translate(x, y, z); return g; });
+    const pos = [], nor = []; for (const g of parts) { const ng = g.toNonIndexed(); pos.push(...ng.attributes.position.array); nor.push(...ng.attributes.normal.array); }
+    for (let i = 0; i < pos.length; i += 3) { const k = 1 + 0.12 * Math.sin(pos[i] * 9.1 + pos[i + 1] * 7.3 + pos[i + 2] * 5.7); pos[i] *= k; pos[i + 1] *= k; pos[i + 2] *= k; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g;
+  })();
+  const trunk = new THREE.CylinderGeometry(0.12, 0.2, 1, 6); trunk.translate(0, 0.5, 0);
   const cm = worldMaterial({ name: 'tree crowns', varyings: 'varying vec3 vC;', vert: `
       #ifdef USE_INSTANCING_COLOR
         vC = instanceColor;
       #else
         vC = vec3(0.2, 0.3, 0.15);
-      #endif`, frag: 'alb = vC * (0.75 + 0.4 * n21(vW.xz * 1.7 + vW.y)); ao = 0.6 + 0.4 * clamp(nrm.y * 0.5 + 0.5, 0.0, 1.0);' });
+      #endif`, frag: `float leaf = n21(vW.xz * 4.0 + vW.y * 3.0) * 0.6 + n21(vW.xy * 9.0) * 0.4;
+      alb = vC * (0.6 + 0.6 * leaf); ao = 0.45 + 0.55 * clamp(nrm.y * 0.5 + 0.5, 0.0, 1.0); rough = 0.9;
+      emis = vC * 0.25 * pow(max(dot(normalize(camPos - vW), -sunDir), 0.0), 3.0) * sunCol * (1.0 - night);` });
   const tm = worldMaterial({ name: 'tree trunks', frag: 'alb = vec3(0.3, 0.24, 0.18);' });
   const C = new THREE.InstancedMesh(canopy, cm, pts.length), T = new THREE.InstancedMesh(trunk, tm, pts.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
   pts.forEach(([e, n], i) => {
