@@ -27,6 +27,7 @@ import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { Stick } from './stick.js';
 import { FlightMap } from './map.js';
+import { APT, AIRPORTS } from '../world/airport.js';
 
 await loadFonts();
 
@@ -245,6 +246,11 @@ applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 1500);   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 { const st = document.getElementById('state') || bar;
+  // airport menu: picking one reloads the cockpit there (remembered in this browser; ?apt=XXXX in the address works too)
+  const ap = document.createElement('select'); ap.title = 'Airport: where your aircraft starts'; ap.style.cssText = 'font:600 12px system-ui;padding:6px 8px;border-radius:6px;background:#1d242c;color:#e8edf2;border:1px solid #3a4652;cursor:pointer';
+  for (const [k, n] of AIRPORTS) { const o = document.createElement('option'); o.value = k; o.textContent = '✈ ' + n; o.selected = k === APT; ap.appendChild(o); }
+  ap.onchange = () => { try { localStorage.setItem('a320-apt', ap.value); } catch (e) { /* no storage */ } const u = new URL(location.href); u.searchParams.set('apt', ap.value); location.href = u.toString(); };
+  st.appendChild(ap);
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
   const b = document.createElement('button'); b.textContent = 'Cold & dark'; b.title = 'Everything off, ground power available'; b.onclick = () => { applyPreset(sim, systems, 'cold'); systems.atc.newFlight(); renderer.shadowMap.needsUpdate = true; }; st.appendChild(b);

@@ -1,13 +1,22 @@
-# JFK ground layout for the sim, from FlightGear's TerraSync airport data (GPL-2.0-or-later):
+# Airport ground layouts for the sim (JFK by default), from FlightGear's TerraSync airport data (GPL-2.0-or-later):
 #   KJFK.groundnet.xml (taxi network, gates, push-back points), KJFK.threshold.xml (runway ends, displaced thresholds)
 # Writes src/world/apt/kjfk-data.js: runways, taxi network (junctions joined into polylines), holding points,
 # gates and the airport fence. Taxiway names are not in the data: long straight runs get letters (the two rings round
 # the terminals become A and B, as at the real airport); the rest are labels, not the real chart's names.
+# Also does Singapore Changi: python3 apt_from_flightgear.py WSSS (writes src/world/apt/wsss-data.js; stands are the real
+# pier letters + numbers, e.g. B6; taxiway names come from the data where it has a letter, else labels).
 import xml.etree.ElementTree as ET, math, json, sys, collections, os
 HERE = os.path.dirname(os.path.abspath(__file__))
-G = ET.parse(os.path.join(HERE, 'KJFK.groundnet.xml')).getroot()
-TH = ET.parse(os.path.join(HERE, 'KJFK.threshold.xml')).getroot()
-O_LAT, O_LON = 40.63975, -73.77893
+ICAO = (sys.argv[1] if len(sys.argv) > 1 else 'KJFK').upper()
+CFG = {
+  'KJFK': {'origin': (40.63975, -73.77893), 'wid': {'4L': 46, '4R': 61, '13L': 46, '13R': 61}, 'ring': True, 'name': 'JFK',
+           'stand': lambda nm: nm.startswith('T'), 'sid': lambda nm, num: (nm.rstrip('-'), f"{nm.rstrip('-')} {num}", num, True)},
+  'WSSS': {'origin': (1.35019, 103.994433), 'wid': {'02L': 60, '02C': 60, '02R': 60}, 'ring': False, 'zero': True, 'name': 'Singapore Changi',
+           'stand': lambda nm: bool(nm), 'sid': lambda nm, num: (nm, nm + str(int(num)) if nm.isalpha() else nm + num, (nm + str(int(num))) if nm.isalpha() else nm + num, nm.isalpha())},
+}[ICAO]
+G = ET.parse(os.path.join(HERE, ICAO + '.groundnet.xml')).getroot()
+TH = ET.parse(os.path.join(HERE, ICAO + '.threshold.xml')).getroot()
+O_LAT, O_LON = CFG['origin']
 KX, KY = 111320 * math.cos(math.radians(O_LAT)), 110574
 EN = lambda lat, lon: (round((lon - O_LON) * KX, 1), round((lat - O_LAT) * KY, 1))
 def dm(s):
@@ -16,12 +25,12 @@ def dm(s):
 d = lambda a, b: math.hypot(a[0] - b[0], a[1] - b[1])
 
 # ---------------------------------------------------------------- runways
-WID = {'4L': 46, '4R': 61, '13L': 46, '13R': 61}
+WID = CFG['wid']
 rw = []
 for r in TH.findall('runway'):
     t = r.findall('threshold'); ends = []
     for x in t:
-        des = x.find('rwy').text.lstrip('0'); ends.append((des, EN(float(x.find('lat').text), float(x.find('lon').text)), float(x.find('displ-m').text)))
+        des = x.find('rwy').text if CFG.get('zero') else x.find('rwy').text.lstrip('0'); ends.append((des, EN(float(x.find('lat').text), float(x.find('lon').text)), float(x.find('displ-m').text)))
     ends.sort(key=lambda e: int(''.join(c for c in e[0] if c.isdigit())))
     (le, a, dle), (he, b, dhe) = ends
     rw.append({'id': f'{le}/{he}', 'le': le, 'he': he, 'a': a, 'b': b, 'w': WID[le], 'dLe': dle, 'dHe': dhe})
@@ -41,10 +50,12 @@ park = {int(p.get('index')): p for p in G.find('parkingList')}
 nodes = {}
 for n in G.find('TaxiNodes'):
     i = int(n.get('index')); nodes[i] = {'p': EN(dm(n.get('lat')), dm(n.get('lon'))), 'rw': n.get('isOnRunway') == '1', 'pb': n.get('holdPointType') == 'PushBack'}
-und = {}
+und, arcname = {}, {}
 for s in G.find('TaxiWaySegments'):
     a, b = int(s.get('begin')), int(s.get('end')); k = (min(a, b), max(a, b))
     und[k] = und.get(k, False) or s.get('isPushBackRoute') == '1'
+    nm = (s.get('name') or '').strip()
+    if len(nm) <= 3 and nm[:1].isalpha() and nm.isalnum() and nm.upper() == nm: arcname[k] = nm
 # taxi graph: node-node segments that are not push-back routes
 adj = collections.defaultdict(set)
 for (a, b), pb in und.items():
@@ -70,8 +81,8 @@ NOSE_FWD = 0.0   # FlightGear's parking point taken as the nose-wheel stop point
 stands = []
 for i, p in park.items():
     nm = p.get('name') or ''
-    if p.get('type') != 'gate' or not nm.startswith('T'): continue
-    term = nm.rstrip('-'); hdg = float(p.get('heading')); pos = EN(dm(p.get('lat')), dm(p.get('lon')))
+    if p.get('type') != 'gate' or not CFG['stand'](nm): continue
+    term, sid, num, bridge = CFG['sid'](nm, p.get('number') or ''); hdg = float(p.get('heading')); pos = EN(dm(p.get('lat')), dm(p.get('lon')))
     fwd = (math.sin(math.radians(hdg)), math.cos(math.radians(hdg)))
     stop = (round(pos[0] + fwd[0] * NOSE_FWD, 1), round(pos[1] + fwd[1] * NOSE_FWD, 1))
     pbn = int(p.get('pushBackRoute') or -1)
@@ -80,8 +91,8 @@ for i, p in park.items():
     if pbn not in main:
         back = (stop[0] - fwd[0] * 60, stop[1] - fwd[1] * 60)
         cand = min(main, key=lambda k: d(nodes[k]['p'], back)); pbn, lane = cand, nodes[cand]['p']
-    num = p.get('number'); stands.append({'id': f'{term} {num}', 'num': num, 'term': term, 'stop': stop, 'hdg': round(hdg, 1), 'laneNode': pbn, 'laneAt': lane,
-                                          'span': float(p.get('radius')) * 2, 'airlines': p.get('airlineCodes') or '', 'bridge': True})
+    stands.append({'id': sid, 'num': num, 'term': term, 'stop': stop, 'hdg': round(hdg, 1), 'laneNode': pbn, 'laneAt': lane,
+                                          'span': float(p.get('radius')) * 2, 'airlines': p.get('airlineCodes') or '', 'bridge': bridge})
 # gates too close to each other (FlightGear lists some twice, e.g. 20): keep one
 uniq = []
 for s in stands:
@@ -111,7 +122,8 @@ for u in junc:
         kind = 'runway' if rid else 'taxi'
         if not rid and (nodes[chain[0]]['rw'] or nodes[chain[-1]]['rw']):
             kind = 'conn'; rid = on_runway(pts[0] if nodes[chain[0]]['rw'] else pts[-1], 40)
-        edges.append({'a': chain[0], 'b': chain[-1], 'pts': pts, 'len': L, 'kind': kind, 'runway': rid})
+        nms = collections.Counter(arcname[(min(chain[i], chain[i + 1]), max(chain[i], chain[i + 1]))] for i in range(len(chain) - 1) if (min(chain[i], chain[i + 1]), max(chain[i], chain[i + 1])) in arcname)
+        edges.append({'a': chain[0], 'b': chain[-1], 'pts': pts, 'len': L, 'kind': kind, 'runway': rid, 'given': nms.most_common(1)[0][0] if nms else None})
 print('junctions', len(junc), 'edges', len(edges), collections.Counter(e['kind'] for e in edges))
 
 # ---------------------------------------------------------------- names: straight runs of taxi edges
@@ -146,10 +158,17 @@ tc = (sum(s['stop'][0] for s in stands) / len(stands), sum(s['stop'][1] for s in
 def wlen(w): return sum(edges[i]['len'] for i in w)
 def wdist(w): pts = [p for i in w for p in edges[i]['pts']]; return sum(d(p, tc) for p in pts) / len(pts)
 long_ways = sorted([w for w in ways if wlen(w) > 700], key=wlen, reverse=True)
-ring = sorted([w for w in long_ways if wdist(w) < 1500], key=wdist)[:2]
-letters = [c for c in 'CDEFGHJKLMNPQRSTUVWYZ']
+ring = sorted([w for w in long_ways if wdist(w) < 1500], key=wdist)[:2] if CFG['ring'] else []
+# names the data gives (a letter on most of a run) are kept and not handed out again
+givenw = {}
+for w in ways:
+    c = collections.Counter(edges[i]['given'] for i in w if edges[i].get('given'))
+    if c: givenw[id(w)] = c.most_common(1)[0][0]
+letters = [c for c in 'CDEFGHJKLMNPQRSTUVWYZ' if c not in set(givenw.values())]
 names = {}
 for k, w in enumerate(ring): names[id(w)] = 'AB'[k]
+for w in ways:
+    if id(w) in givenw and id(w) not in names: names[id(w)] = givenw[id(w)]
 li = 0
 for w in long_ways:
     if id(w) in names: continue
@@ -163,7 +182,7 @@ for w in ways:
             for end in (edges[i]['a'], edges[i]['b']):
                 for j in J.get(end, []):
                     for ww in long_ways:
-                        if j in ww and id(ww) in names: base = names[id(ww)]; break
+                        if j in ww and id(ww) in names and not names[id(ww)][-1].isdigit(): base = names[id(ww)]; break
                     if base: break
                 if base: break
             if base: break
@@ -216,8 +235,8 @@ out = {'origin': {'lat': O_LAT, 'lon': O_LON}, 'runways': rw,
        'holds': holds,
        'stands': [{k: v for k, v in s.items() if k != 'laneNode'} | {'laneNode': ids.get(s['laneNode'])} for s in stands],
        'fence': fence}
-js = ('// JFK ground layout, generated by tools/world/kjfk_from_flightgear.py from FlightGear TerraSync data\n'
-      '// (KJFK.groundnet.xml, KJFK.threshold.xml; GPL-2.0-or-later). Do not edit by hand.\n'
+js = (f'// {CFG["name"]} ground layout, generated by tools/world/apt_from_flightgear.py from FlightGear TerraSync data\n'
+      f'// ({ICAO}.groundnet.xml, {ICAO}.threshold.xml; GPL-2.0-or-later). Do not edit by hand.\n'
       'export default ' + json.dumps(out, separators=(',', ':')) + ';\n')
-open(os.path.join(HERE, '..', '..', 'src', 'world', 'apt', 'kjfk-data.js'), 'w').write(js)
+open(os.path.join(HERE, '..', '..', 'src', 'world', 'apt', ICAO.lower() + '-data.js'), 'w').write(js)
 print('stands', len(stands), collections.Counter(s['term'] for s in stands), 'bytes', len(js))

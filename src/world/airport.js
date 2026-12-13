@@ -1,9 +1,15 @@
-// The airport as data, shared by the 3D world, the traffic and ATC. Two airports: New York JFK (the default) and
-// Delhi (open the cockpit with ?apt=VIDP). Both give the same things: runways, the taxi network (nodes at junctions,
+// The airport as data, shared by the 3D world, the traffic and ATC. Three airports: New York JFK (the default),
+// Singapore Changi (?apt=WSSS) and Delhi (?apt=VIDP); the Airport menu in the cockpit picks one. Both give the same things: runways, the taxi network (nodes at junctions,
 // edges between, holding points), stands / gates, the session's runway flow and the radio names and frequencies.
 // Units: metres. Planar frame: E (east), N (north) from the airport reference point. In three.js: x = E, z = -N, y = up.
 import KJFK from './apt/kjfk-data.js';
-export const APT = (() => { try { return (new URLSearchParams(location.search).get('apt') || '').toUpperCase() === 'VIDP' ? 'VIDP' : 'KJFK'; } catch (e) { return 'KJFK'; } })();
+import WSSS from './apt/wsss-data.js';
+// which airport: ?apt=WSSS in the address, else the last one picked in the Airport menu (kept in this browser), else JFK
+export const AIRPORTS = [['KJFK', 'New York JFK'], ['WSSS', 'Singapore Changi'], ['VIDP', 'Delhi']];
+export const APT = (() => {
+  let q = ''; try { q = (new URLSearchParams(location.search).get('apt') || localStorage.getItem('a320-apt') || '').toUpperCase(); } catch (e) { /* no storage */ }
+  return AIRPORTS.some(([k]) => k === q) ? q : 'KJFK';
+})();
 export const FT = 0.3048;
 const enFrom = (o) => { const KX = 111320 * Math.cos((o.lat * Math.PI) / 180), KY = 110574; return (lat, lon) => [(lon - o.lon) * KX, (lat - o.lat) * KY]; };
 // runway frame helpers: P(s, d) = point at s metres along from the le end, d to its left; S(p) = (s, d) of a point
@@ -183,7 +189,7 @@ function delhi() {
     cargo: [[1000, 250, 260, 90], [-2200, -200, 220, 80]],
     aerocity: { c: [3600, -1200], w: 900, d: 700 },
   };
-  const PLACE = { icao: 'VIDP', name: 'Delhi', city: 'Delhi', elev: 777, style: 'icao', gate: 'stand', ground: 'Delhi Ground', tower: 'Delhi Tower', departure: 'Delhi Departure',
+  const PLACE = { icao: 'VIDP', name: 'Delhi', city: 'Delhi', elev: 777, style: 'icao', gate: 'stand', hello: 'namaste', ground: 'Delhi Ground', tower: 'Delhi Tower', departure: 'Delhi Departure',
     freq: { ground: '121.8', tower: '118.7', departure: '126.35' }, voices: 'in', fixes: ['PARVA', 'SIPRA', 'BUBIM', 'NIKAS', 'GUDUM', 'LUMAN', 'AKBAN', 'TELAP', 'RIDAV', 'OSKAN', 'MOLAD', 'KAMRI'],
     flows: { west: { wind: [250, 310], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [60, 130], atis: ['Papa', 'Quebec', 'Romeo'] } } };
   const APRONS = [[-1720, -90, 140, 640], [1810, 2500, 40, 205]].map(([e0, e1, n0, n1]) => [[e0, n0], [e1, n0], [e1, n1], [e0, n1]]);
@@ -196,10 +202,30 @@ function delhi() {
 // Taxiway names are not in that data: the two rings round the terminals are A and B as at the real airport, the other
 // letters are labels. The buildings are Google's (photo scenery); there are no hand-built ones here.
 function kennedy() {
-  const D = KJFK, ORIGIN = D.origin, toEN = enFrom(ORIGIN);
   // session flow: west = depart 31L, land 31R; east = depart 13R, land 13L (the usual JFK pairs)
+  const PLACE = { icao: 'KJFK', name: 'Kennedy', city: 'New York', elev: 13, style: 'us', gate: 'gate', ground: 'Kennedy Ground', tower: 'Kennedy Tower', departure: 'New York Departure',
+    freq: { ground: '121.9', tower: '119.1', departure: '135.9' }, voices: 'us', sid: 'Kennedy', hello: 'good day', fixes: ['MERIT', 'BETTE', 'COATE', 'DEEZZ', 'GREKI', 'HAPIE', 'SKORR', 'RNGRR', 'WAVEY', 'DIXIE', 'BDR', 'GAYEL'],
+    flows: { west: { wind: [280, 330], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [100, 150], atis: ['Papa', 'Quebec', 'Romeo'] } } };
+  return fromFlightGear(KJFK, { PLACE, dep: { west: '31L', east: '13R' }, arr: { west: '31R', east: '13L' }, own: (s) => s.term === 'T5' && s.num === '17', ownTerm: 'T5' });
+}
+
+// ================================================================== Singapore Changi (WSSS / SIN)
+// Same source as JFK (FlightGear TerraSync, GPL-2.0-or-later; tools/world/apt_from_flightgear.py WSSS -> apt/wsss-data.js).
+// Gates are the real pier letters and numbers (A-G, e.g. B6), remote stands are the 200-400 numbers. FlightGear's
+// network joins the runways in few places, so the flows use the ends it does join: north = depart 02L, land 02C;
+// south = depart 20C, land 20R. Radio: Singapore Ground 124.3, Singapore Tower 118.6, Singapore Departure 120.3.
+function changi() {
+  const PLACE = { icao: 'WSSS', name: 'Changi', city: 'Singapore', elev: 22, style: 'icao', gate: 'gate', ground: 'Singapore Ground', tower: 'Singapore Tower', departure: 'Singapore Departure',
+    freq: { ground: '124.3', tower: '118.6', departure: '120.3' }, voices: 'gb', hello: 'good day', fixes: ['ANITO', 'LAVAX', 'SAMKO', 'REMES', 'BOBAG', 'PASPU', 'KILOT', 'BIDUS', 'MASBO', 'NYLON', 'VENIX', 'TOKIM'],
+    flows: { west: { wind: [180, 250], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [10, 70], atis: ['Papa', 'Quebec', 'Romeo'] } } };
+  return fromFlightGear(WSSS, { PLACE, dep: { west: '20C', east: '02L' }, arr: { west: '20R', east: '02C' }, own: (s) => s.id === 'B6', ownTerm: 'B' });
+}
+
+// an airport made from FlightGear data (apt/*-data.js): the taxi network with a lead-in edge for every gate, aprons round the gates
+function fromFlightGear(D, cfg) {
+  const ORIGIN = D.origin, toEN = enFrom(ORIGIN), PLACE = cfg.PLACE;
   const FLOW = Math.random() < 0.5 ? 'west' : 'east';
-  const DEP = FLOW === 'west' ? ['31L'] : ['13R'], ARR = FLOW === 'west' ? ['31R'] : ['13L'];
+  const DEP = [cfg.dep[FLOW]], ARR = [cfg.arr[FLOW]];
   const RWY = D.runways.map((r) => ({ ...r })); finishRunways(RWY);
   const nodes = D.nodes.map((p, id) => ({ id, p, edges: [] }));
   const edges = D.edges.map((e, id) => { let len = 0; for (let i = 1; i < e.pts.length; i++) len += Math.hypot(e.pts[i][0] - e.pts[i - 1][0], e.pts[i][1] - e.pts[i - 1][1]); return { id, ...e, len }; });
@@ -224,22 +250,20 @@ function kennedy() {
       APRONS.push(hull(pts, 28));
     }
   }
-  const own = STANDS.find((s) => s.term === 'T5' && s.num === '17') || STANDS.find((s) => s.term === 'T5') || STANDS[0];
-  const PLACE = { icao: 'KJFK', name: 'Kennedy', city: 'New York', elev: 13, style: 'us', gate: 'gate', ground: 'Kennedy Ground', tower: 'Kennedy Tower', departure: 'New York Departure',
-    freq: { ground: '121.9', tower: '119.1', departure: '135.9' }, voices: 'us', sid: 'Kennedy', fixes: ['MERIT', 'BETTE', 'COATE', 'DEEZZ', 'GREKI', 'HAPIE', 'SKORR', 'RNGRR', 'WAVEY', 'DIXIE', 'BDR', 'GAYEL'],
-    flows: { west: { wind: [280, 330], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [100, 150], atis: ['Papa', 'Quebec', 'Romeo'] } } };
+  const own = STANDS.find(cfg.own) || STANDS.find((s) => s.term === cfg.ownTerm) || STANDS[0];
   return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3: null, OWN_STAND: own.id, NET, TAXI_RULES: { west: { dep: null, arr: null }, east: { dep: null, arr: null } }, EW: new Set(),
     BOUNDARY: D.fence, ROADS: [], BUILDINGS: null, PLACE, APRONS, holdNear: 700 };
 }
 
-const A = APT === 'VIDP' ? delhi() : kennedy();
+const A = APT === 'VIDP' ? delhi() : APT === 'WSSS' ? changi() : kennedy();
 export const ORIGIN = A.ORIGIN, toEN = A.toEN, FLOW = A.FLOW, DEP = A.DEP, ARR = A.ARR, RUNWAYS = A.RWY, STANDS = A.STANDS, T3 = A.T3;
 export const OWN_STAND = A.OWN_STAND, NET = A.NET, TAXI_RULES = A.TAXI_RULES, BOUNDARY = A.BOUNDARY, ROADS = A.ROADS, BUILDINGS = A.BUILDINGS, PLACE = A.PLACE, APRONS = A.APRONS;
 const EW = A.EW;
-export const runway = (end) => RUNWAYS.find((r) => r.le === end || r.he === end);
+const rwKey = (e) => String(e).replace(/^0+/, '');   // '04L' and '4L' are the same runway end
+export const runway = (end) => RUNWAYS.find((r) => r.le === end || r.he === end) || RUNWAYS.find((r) => rwKey(r.le) === rwKey(end) || rwKey(r.he) === rwKey(end));
 // a runway end as a direction of use: where the take-off / landing starts, its threshold and the heading
 export function runwayEnd(end) {
-  const r = runway(end), fromLe = r.le === end;
+  const r = runway(end); end = rwKey(r.le) === rwKey(end) ? r.le : r.he; const fromLe = r.le === end;
   return { r, end, fromLe, sStart: fromLe ? 0 : r.len, sThr: fromLe ? r.dLe : r.len - r.dHe, sStop: fromLe ? r.len : 0, dir: fromLe ? 1 : -1, hdg: fromLe ? r.hdg : (r.hdg + 180) % 360 };
 }
 // ------------------------------------------------------------------ routes: shortest path along taxiways (runways are not taxiways)

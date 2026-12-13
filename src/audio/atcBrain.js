@@ -20,7 +20,7 @@ const SPOKEN = { spicejet: 'Spice jet', speedbird: 'Speed bird', ifly: 'Eye fly'
 const STATION = { ground: PLACE.ground, tower: PLACE.tower };
 const OPP = { east: 'west', west: 'east', north: 'south', south: 'north' };
 const US = PLACE.style === 'us', PR = US ? 'altimeter' : 'Q N H', HP = US ? 'runway' : 'holding point runway', HPS = US ? 'runway' : 'holding point';
-const GN = PLACE.ground, TN = PLACE.tower, DN = PLACE.departure, BYE2 = US ? 'so long' : 'namaste';
+const GN = PLACE.ground, TN = PLACE.tower, DN = PLACE.departure, BYE2 = US ? 'so long' : PLACE.hello || 'good day', NM = PLACE.name.toLowerCase();
 
 // ------------------------------------------------------------------ what the pilot said, cleaned up
 const NUM = { zero: '0', oh: '0', one: '1', two: '2', three: '3', tree: '3', four: '4', five: '5', fife: '5', six: '6', seven: '7', eight: '8', nine: '9', niner: '9' };
@@ -39,7 +39,7 @@ export function normalize(raw) {
 const AIRLINE_WORDS = ['jetblue', 'endeavor', 'republic', 'alaska', 'shamrock', 'indigo', 'spicejet', 'akasa', 'vistara', 'emirates', 'qatari', 'etihad', 'speedbird', 'lufthansa', 'singapore', 'thai', 'saudia', 'united', 'virgin', 'allied', 'express', 'india', 'air', 'gulf', 'france', 'japan', 'china', 'british', 'american', 'delta', 'qantas', 'turkish', 'oman', 'kuwaiti', 'cathay', 'alliance'];
 // words a misheard word may be corrected TO: everyday radio words, callsigns, the alphabet, cities. Words that change
 // what happens in a serious way (mayday, reject, abort, stop, emergency) are never guessed: they must be heard clearly.
-const VOCAB = new Set(('kennedy altimeter delhi ground tower delivery departure request requesting clearance pushback startup taxi takeoff ready runway holding point short lined wait cleared squawk qnh weather information atis radio check vacated stand gate frequency wilco roger copy standby affirm negative approved facing east west north south destination temperature morning afternoon evening namaste contact monitor engines running heading metar position traffic '
+const VOCAB = new Set(('kennedy changi singapore altimeter delhi ground tower delivery departure request requesting clearance pushback startup taxi takeoff ready runway holding point short lined wait cleared squawk qnh weather information atis radio check vacated stand gate frequency wilco roger copy standby affirm negative approved facing east west north south destination temperature morning afternoon evening namaste contact monitor engines running heading metar position traffic '
   + NATO_WORDS + ' ' + AIRLINE_WORDS.join(' ') + ' ' + CITIES.join(' ').toLowerCase()).split(/\s+/));
 // everyday words that are never "corrected" even when close to a radio word (about/abort, where/tower, ...)
 const KEEP = new Set('about above after again also back been before being both bring call came come could does done down each even every from give going good have here into just keep know last like look make many maybe more most much must need next only other over please right said same some such take than thank thanks that them then there these they this those time today tomorrow very want well were what when where which while will with would your yours left right stop power water about after hello sorry truck catering weather'.split(' '));
@@ -47,6 +47,7 @@ const PHRASES = [
   [/\b(canady|kenedy|kennedys|kenned[ie]|canidy|kennedy's)\b(?= (ground|tower|delivery|clearance|departure))/g, 'kennedy'], [/\bjet\s?blue\b|\bjet blew\b/g, 'jetblue'],
   [/\b(alti meter|ultimeter|altimeters)\b/g, 'altimeter'],
   [/\b(deli|delly|dilly|dilli|dehli|delhis|daily|deli's|dili)\b(?= (ground|tower|delivery|departure))/g, 'delhi'],
+  [/\b(changey|changee|chungi|changi's|chang ?ee|chan gee)\b/g, 'changi'], [/\bsinga ?pore\b|\bsingapor\b/g, 'singapore'],
   [/\bpush(ed)?\s+(bag|pack|bank|back|backed|pack)\b/g, 'pushback'], [/\bpush and start\b/g, 'pushback and startup'],
   [/\btake\s+(of|on|up|off)\b/g, 'takeoff'], [/\bstart(ed)?\s+(up|app|op)\b/g, 'startup'], [/\brun\s?a?\s?way\b/g, 'runway'],
   [/\b(q n h|q and h|queue and h|cue and h|q nh|qn h|kuna|q h n)\b/g, 'qnh'], [/\b(in the go|in de go|indygo|endigo|indego|indi go|in digo)\b/g, 'indigo'],
@@ -80,7 +81,7 @@ const has = (t, re) => re.test(t);
 
 const STOP = /^(request|requesting|ready|radio|with|for|at|on|holding|good|morning|evening|afternoon|namaste|hello|hi|is|and|the|we|are|stand|bay|gate|information|runway|taxi|pushback|startup|clearance|vacated|clear|lined|line|mayday|pan|say|time|delhi|deli|dehli|dilli|kennedy|ground|tower|delivery|departure|this)$/;
 function parseCallsign(t) {
-  const w = t.replace(/^(\w+\s+)?(ground|tower|delivery|departure)\b/, ' ').replace(/\b((delhi|kennedy)\s+)?(ground|tower|delivery|clearance)\b/g, ' ').replace(/\b(good (morning|afternoon|evening|day)|namaste|hello|hi)\b/g, ' ').trim().split(' ').filter(Boolean);
+  const w = t.replace(/^(\w+\s+)?(ground|tower|delivery|departure)\b/, ' ').replace(/\b((delhi|kennedy|singapore|changi)\s+)?(ground|tower|delivery|clearance)\b/g, ' ').replace(/\b(good (morning|afternoon|evening|day)|namaste|hello|hi)\b/g, ' ').trim().split(' ').filter(Boolean);
   const i = w.findIndex((x) => /^\d{1,5}$/.test(x)); if (i < 1) return null;
   const name = []; for (let j = i - 1; j >= 0 && name.length < 3 && !STOP.test(w[j]); j--) name.unshift(w[j]);
   if (!name.length) return null;
@@ -181,7 +182,7 @@ export class AtcBrain {
   get callsign() { return this.f.cs ? this.f.cs.display : null; }
   // words this flight makes likely: the recogniser hears them more readily (it is never limited to them)
   contextWords() {
-    const f = this.f, w = new Set(['delhi', 'ground', 'tower']);
+    const f = this.f, w = new Set([NM, ...PLACE.ground.toLowerCase().split(' '), 'ground', 'tower']);
     const add = (t) => { for (const x of plain(String(t || '')).toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/)) if (x) w.add(x); };
     if (f.cs) add(f.cs.say); add(f.dest); add(f.sidSay); add(f.alt); if (f.sq) add(dig(f.sq)); if (f.rwy) add(rwy(f.rwy)); if (f.qnh) add(dig(f.qnh)); add(f.atis);
     return [...w];
@@ -222,7 +223,7 @@ export class AtcBrain {
   // them while the frequency is quiet, so the real answer plays at once. Most likely first.
   predict(stn, ctx) {
     const f = this.f, tries = [], G = stn === 'ground';
-    if (!f.cs) tries.push(['h', `delhi ${stn} indigo 1 radio check`], ['h', `delhi ${stn} indigo 1`]);   // first call: everything after the callsign
+    if (!f.cs) tries.push(['h', `${GN.split(' ')[0].toLowerCase()} ${stn} indigo 1 radio check`], ['h', `${GN.split(' ')[0].toLowerCase()} ${stn} indigo 1`]);   // first call: everything after the callsign
     else {
     if (f.pending) tries.push(['h', this.goodReadback()]);
     if (G) {
@@ -231,7 +232,7 @@ export class AtcBrain {
       else if (!f.taxiOk) tries.push(['h', 'request taxi']);
     } else tries.push(['h', f.phase === 'luw' ? 'lined up ready' : US ? 'holding short ready' : 'holding point ready for departure']);
     for (const x of f.timers) tries.push(['timer', x]);
-    tries.push(['h', 'delhi ' + stn + ' ' + f.cs.say.toLowerCase()], ['h', 'radio check'], ['h', 'say again']);
+    tries.push(['h', GN.split(' ')[0].toLowerCase() + ' ' + stn + ' ' + f.cs.say.toLowerCase()], ['h', 'radio check'], ['h', 'say again']);
     }
     const out = [];
     for (const [k, v] of tries) {

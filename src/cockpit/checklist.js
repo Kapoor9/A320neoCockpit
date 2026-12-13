@@ -107,16 +107,16 @@ const PHASES = [
 ];
 
 // radio calls you can make (hold SPACE): [station, what to say] - worded for the airport in use
-const US = PLACE.style === 'us', CS = US ? 'JetBlue 245' : 'Indigo 245', RW = DEP[0], RWS = RW.replace(/L$/, ' left').replace(/R$/, ' right');
-const GF = PLACE.freq.ground.padEnd(7, '0'), TF = PLACE.freq.tower.padEnd(7, '0'), DEST = US ? 'Boston' : 'Mumbai', PRS = US ? 'altimeter' : 'QNH';
-const OWN = STANDS.find((s) => s.id === OWN_STAND), GATE = (US ? 'gate ' : 'stand ') + (OWN?.num || OWN_STAND);
+const US = PLACE.style === 'us', SIN = PLACE.icao === 'WSSS', CS = US ? 'JetBlue 245' : SIN ? 'Singapore 245' : 'Indigo 245', RW = DEP[0], RWS = RW.replace(/^0/, 'zero ').replace(/L$/, ' left').replace(/R$/, ' right').replace(/C$/, ' center');
+const GF = PLACE.freq.ground.padEnd(7, '0'), TF = PLACE.freq.tower.padEnd(7, '0'), DEST = US ? 'Boston' : SIN ? 'Hong Kong' : 'Mumbai', PRS = US ? 'altimeter' : 'QNH';
+const OWN = STANDS.find((s) => s.id === OWN_STAND), GATE = SIN ? 'gate ' + OWN_STAND : (US ? 'gate ' : 'stand ') + (OWN?.num || OWN_STAND);
 const CALLS = [
   [`GROUND ${GF}`, `${PLACE.ground}, ${CS}, good morning  (first call: your callsign is kept for the flight)`],
   ['GROUND', `${PLACE.ground}, ${CS}, radio check ${PLACE.freq.ground}`],
   ['GROUND', `${CS}, request ${PRS}  /  request weather  /  request information`],
   ['GROUND', `${CS}, request time check`],
   ['GROUND', `${CS}, request clearance to ${DEST}  (or: ready to copy, then say the destination)`],
-  ['GROUND', `Read back the clearance: cleared to ${DEST}, ${US ? 'Kennedy 5 departure, maintain 5000' : 'PARVA 2 Alpha, runway ' + RWS + ', climb 4000 feet'}, squawk 4521, ${CS}`],
+  ['GROUND', `Read back the clearance: cleared to ${DEST}, ${US ? 'Kennedy 5 departure, maintain 5000' : PLACE.fixes[0] + ' 2 Alpha, runway ' + RWS + ', climb 4000 feet'}, squawk 4521, ${CS}`],
   ['GROUND', `${CS}, request start up`],
   ['GROUND', `${CS}, ${GATE}, request push back  /  ready for push and start`],
   ['GROUND', `Read back: push back approved, facing (the way Ground says), ${CS}`],

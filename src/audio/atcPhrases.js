@@ -14,7 +14,7 @@ export const S = (x) => '\u2039' + x + '\u203a';
 export const plain = (t) => String(t).replace(/[\u2039\u203a]/g, '');
 const digw = (s) => [...String(s)].map((c) => D[c] ?? c).join(' ');
 export const dig = (s) => S(digw(s));
-export const rwy = (r) => S(digw(r.slice(0, 2)) + ({ L: ' left', R: ' right' }[r.slice(2)] || ''));
+export const rwy = (r) => { const m = String(r).match(/^(\d+)([LRC]?)$/) || [0, String(r), '']; return S(digw(m[1].padStart(2, '0')) + ({ L: ' left', R: ' right', C: ' center' }[m[2]] || '')); };
 export const freq = (f, short) => { const [a, b] = f.split('.'); return S(digw(a) + (short ? ' ' : US ? ' point ' : ' decimal ') + digw(b)); };
 let RNG = Math.random;
 export const setRng = (f) => { RNG = f || Math.random; };   // the ATC brain plugs in its own seeded generator
@@ -35,15 +35,24 @@ const AIRLINES_JFK = [
   ['Lufthansa', 'us', 2, 3, 3], ['Air France', 'fr', 2, 3, 3], ['K L M', 'ot', 1, 3, 3], ['Swiss', 'ot', 1, 2, 3], ['Emirates', 'mix', 2, 3, 3],
   ['Qatari', 'mix', 1, 3, 3], ['Air India', 'in', 2, 3, 3], ['Turkish', 'ot', 1, 3, 3], ['El Al', 'ot', 1, 3, 3], ['Japan Air', 'jp', 1, 2, 3],
 ];
-const AIRLINES = US ? AIRLINES_JFK : AIRLINES_DEL;
+const AIRLINES_SIN = [
+  ['Singapore', 'ot', 30, 2, 3], ['Scoot', 'ot', 12, 3, 3], ['Malaysian', 'ot', 5, 3, 4], ['Cathay', 'gb', 4, 3, 3], ['Qantas', 'gb', 3, 2, 3],
+  ['Garuda', 'ot', 3, 3, 3], ['Thai', 'ot', 3, 3, 3], ['Emirates', 'mix', 3, 3, 3], ['Indigo', 'in', 2, 3, 4], ['Air India', 'in', 2, 3, 3],
+  ['Speed bird', 'gb', 2, 2, 2], ['Qatari', 'mix', 2, 3, 3], ['Japan Air', 'jp', 2, 2, 3], ['Air China', 'cn', 2, 3, 3], ['Cebu', 'ot', 2, 3, 3],
+  ['Viet Nam Airlines', 'ot', 2, 3, 3], ['Lufthansa', 'us', 1, 3, 3], ['K L M', 'ot', 1, 3, 3], ['Air France', 'fr', 1, 3, 3], ['United', 'us', 1, 2, 2],
+];
+const SIN = AP.APT === 'WSSS';
+const AIRLINES = US ? AIRLINES_JFK : SIN ? AIRLINES_SIN : AIRLINES_DEL;
 const TYPES = ['A three twenty', 'A three twenty one', 'triple seven', 'seven eight seven', 'A three fifty', 'seven three seven', 'A three eighty', 'A T R'];
 const DEST_DEL = ['Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Hyderabad', 'Goa', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow', 'Srinagar', 'Guwahati', 'Kochi', 'Dubai', 'Doha', 'London Heathrow', 'Frankfurt', 'Singapore', 'Bangkok', 'Kathmandu', 'Abu Dhabi', 'Riyadh', 'Paris', 'Tokyo Narita', 'Beijing'];
 const DEST_JFK = ['Boston', 'Washington Dulles', 'Chicago O Hare', 'Atlanta', 'Miami', 'Orlando', 'Fort Lauderdale', 'Tampa', 'Los Angeles', 'San Francisco', 'Las Vegas', 'Seattle', 'Denver', 'Dallas Fort Worth', 'Toronto', 'Montreal', 'San Juan', 'Cancun', 'London Heathrow', 'Paris', 'Frankfurt', 'Dublin', 'Madrid', 'Rome', 'Delhi', 'Dubai', 'Tel Aviv', 'Tokyo Narita', 'Mexico City'];
-const DEST = US ? DEST_JFK : DEST_DEL;
+const DEST_SIN = ['Kuala Lumpur', 'Jakarta', 'Bangkok', 'Hong Kong', 'Manila', 'Ho Chi Minh City', 'Denpasar', 'Sydney', 'Melbourne', 'Perth', 'Tokyo Narita', 'Seoul Incheon', 'Shanghai', 'Beijing', 'Taipei', 'Delhi', 'Mumbai', 'Chennai', 'Colombo', 'Dubai', 'London Heathrow', 'Frankfurt', 'Paris', 'Zurich', 'Auckland'];
+const DEST = US ? DEST_JFK : SIN ? DEST_SIN : DEST_DEL;
 const FIXES = AP.PLACE.fixes;
 const NATO_OF = Object.fromEntries('Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo Lima Mike November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-ray Yankee Zulu'.split(' ').map((w) => [w[0], w]));
 // taxiways of the airport as built: Delhi's are named in words ("Echo 3"), JFK's by letter ("C", "K3") and read out
 const TWYS = US ? [...new Set(AP.NET.edges.filter((e) => e.kind === 'taxi').map((e) => e.name.replace(/\d+$/, '')))].filter((n) => /^[A-Z]$/.test(n))
+  : SIN ? [...new Set(AP.NET.edges.filter((e) => e.kind === 'taxi').map((e) => e.name.replace(/\d+$/, '')))].filter((n) => /^[A-Z]$/.test(n))
   : ['Echo', 'Bravo', 'Charlie', 'Delta', 'Kilo', 'Golf', 'Mike', 'Tango', 'Sierra', 'Juliet', 'Papa'];
 const say = (name) => S(/^[A-Z]{1,2}\d*$/.test(name) ? name.replace(/^([A-Z]+)(\d*)$/, (_, l, d) => [...l].map((c) => NATO_OF[c]).join(' ') + (d ? ' ' + [...d].map((c) => D[c]).join(' ') : ''))
   : name.replace(/ (\d+)$/, (_, d) => ' ' + [...d].map((c) => D[c]).join(' ')));
@@ -53,7 +62,7 @@ const FLOWS = Object.fromEntries(['west', 'east'].map((fl) => [fl, {
   dep: fl === AP.FLOW ? AP.DEP : AP.DEP, arr: AP.APT === 'VIDP' ? (AP.FLOW === 'west' ? ['29L', '28', '27'] : ['11R', '10', '09']) : AP.ARR,
   wind: AP.PLACE.flows[AP.FLOW].wind, qnh: US ? 2970 + int(0, 50) : 1003 + int(0, 12), atis: pick(AP.PLACE.flows[AP.FLOW].atis) }]));
 export const GROUND = AP.PLACE.freq.ground, TOWER = AP.PLACE.freq.tower, DEPARTURE = AP.PLACE.freq.departure;
-const GND = AP.PLACE.ground, TWR = AP.PLACE.tower, DEPN = AP.PLACE.departure, HELLO = US ? 'good day' : 'namaste';
+const GND = AP.PLACE.ground, TWR = AP.PLACE.tower, DEPN = AP.PLACE.departure, HELLO = US ? 'good day' : AP.PLACE.hello || 'good day';
 
 // ------------------------------------------------------------------ voices
 // VCTK speakers in the radio voice (src/audio/ttsWorker.js), by accent. A voice is speaker a, or a blend w*a + (1-w)*b.
@@ -97,7 +106,7 @@ export class AtcGen {
   wind() { const [lo, hi] = this.f.wind; const d = lo + 10 * int(0, (hi - lo) / 10); return chance(0.12) ? 'wind calm' : US ? `wind ${dig(String(d).padStart(3, '0'))} at ${dig(int(3, 16))}` : `wind ${dig(String(d).padStart(3, '0'))} degrees, ${dig(int(3, 16))} knots`; }
   qnh() { return (US ? 'altimeter ' : 'Q N H ') + dig(this.f.qnh + pick([0, 0, 0, 1, -1])); }
   // stands and taxiways of the airport as built (src/world/airport.js); a route is the real shortest path
-  stand(id = null) { const st = AP.STANDS.find((x) => x.id === id) || pick(AP.STANDS); return US ? 'gate ' + (/^\d+$/.test(st.num) ? dig(st.num) : say(st.num)) : pick(['stand', 'stand', 'bay']) + ' ' + dig(st.num || st.id); }
+  stand(id = null) { const st = AP.STANDS.find((x) => x.id === id) || pick(AP.STANDS); if (SIN) return (/^[A-Z]/.test(st.id) ? 'gate ' + say(st.id) : 'stand ' + dig(st.id)); return US ? 'gate ' + (/^\d+$/.test(st.num) ? dig(st.num) : say(st.num)) : pick(['stand', 'stand', 'bay']) + ' ' + dig(st.num || st.id); }
   twy() { return say(pick(TWYS)); }
   route(n = int(2, 4), standId = null, end = null) {
     const st = standId || pick(AP.STANDS).id, rw = end || pick(this.f.dep);

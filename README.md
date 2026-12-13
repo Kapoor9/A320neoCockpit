@@ -68,6 +68,10 @@ moving down walks back through the recording 1.4× slower.
 
 - Engine acceleration/deceleration between thrust levels is not smooth enough yet (owner feedback).
 
+## Airports
+
+Pick the airport in the **✈ menu** at the top (it reloads there and remembers your choice): **New York JFK** (default), **Singapore Changi** (start at gate B6; Singapore Ground 124.3, Tower 118.6) or **Delhi**. `?apt=WSSS` / `?apt=KJFK` / `?apt=VIDP` in the address works too. JFK and Changi ground layouts come from FlightGear TerraSync data (GPL-2.0-or-later), converted by `tools/world/apt_from_flightgear.py`.
+
 ## Map, autopilot and ILS
 
 - **Map (M):** type an airport code or name, pick a runway, press **Fly to**. The magenta line is the plan; the yellow icon is you, live.
