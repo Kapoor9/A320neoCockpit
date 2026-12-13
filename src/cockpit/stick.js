@@ -1,9 +1,10 @@
 // The sidestick. Mouse mode (V, or the Stick button): the pointer is the stick and the whole screen is its travel,
 // as in a training simulator: the centre of the screen is neutral, the edges are full deflection; move it up (away from
-// you) to push, down to pull, left / right to roll. A cross marks the centre and a dot shows the stick position.
+// you) for nose up, down for nose down, left / right to roll. A cross marks the centre and a dot shows the stick position.
 // While it is on, the mouse does not turn the view or work cockpit switches (press V or Esc to get the mouse back).
-// The arrow keys also work as a stick (up = push, down = pull), springing back to the centre when let go.
+// The arrow keys also work as a stick (up = nose up, down = nose down), springing back to the centre when let go.
 // The output is in the Airbus sense: x right +, y pull +, each -1 ... 1.
+const GAIN = 0.5;   // overall mouse sensitivity (full screen edge = half stick)
 export class Stick {
   constructor(canvas, { onToggle } = {}) {
     this.canvas = canvas; this.on = false; this.mx = 0; this.my = 0; this.kx = 0; this.ky = 0; this.keys = new Set(); this.onToggle = onToggle;
@@ -40,12 +41,12 @@ export class Stick {
   }
   // each frame: the stick position with a small dead zone and a gentle curve (fine control near the centre)
   update(dt) {
-    const K = this.keys, tx = (K.has('arrowright') ? 1 : 0) - (K.has('arrowleft') ? 1 : 0), ty = (K.has('arrowdown') ? 1 : 0) - (K.has('arrowup') ? 1 : 0);
+    const K = this.keys, tx = (K.has('arrowright') ? 1 : 0) - (K.has('arrowleft') ? 1 : 0), ty = (K.has('arrowup') ? 1 : 0) - (K.has('arrowdown') ? 1 : 0);
     const rate = (cur, tgt) => cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * (tgt ? 2.2 : 4));
-    this.kx = rate(this.kx, tx * 0.7); this.ky = rate(this.ky, ty * 0.6);
-    const shape = (v) => { const a = Math.abs(v), d = 0.035; if (a < d) return 0; const n = (a - d) / (1 - d); return Math.sign(v) * (0.35 * n + 0.65 * n * n * n); };   // fine near the centre, full at the edges
+    this.kx = rate(this.kx, tx * 0.4); this.ky = rate(this.ky, ty * 0.35);
+    const shape = (v) => { const a = Math.abs(v), d = 0.035; if (a < d) return 0; const n = (a - d) / (1 - d); return Math.sign(v) * GAIN * (0.15 * n + 0.85 * n * n * n); };   // very fine near the centre, stronger only near the edges
     this.x = Math.max(-1, Math.min(1, (this.on ? shape(this.mx) : 0) + this.kx));
-    this.y = Math.max(-1, Math.min(1, (this.on ? shape(this.my) : 0) + this.ky));
+    this.y = Math.max(-1, Math.min(1, (this.on ? shape(-this.my) : 0) + this.ky));
     if (this.on && this.px != null) this.dot.style.transform = `translate(${this.px}px, ${this.py}px)`;
     return this;
   }

@@ -50,7 +50,7 @@ export class Autopilot {
     }
     this.wasAp = apNow;
     // sidestick moved hard while the AP flies: instinctive disconnect
-    const st = this.own.stick; if (apNow && (Math.abs(st.x) > 0.45 || Math.abs(st.y) > 0.45)) { this.stickT += dt; if (this.stickT > 0.15) this.disconnect('Autopilot disconnected by the sidestick.'); } else this.stickT = 0;
+    const st = this.own.stick; if (apNow && (Math.abs(st.x) > 0.3 || Math.abs(st.y) > 0.3)) { this.stickT += dt; if (this.stickT > 0.15) this.disconnect('Autopilot disconnected by the sidestick.'); } else this.stickT = 0;
     // ---- FCU knobs and buttons
     if (edge('hdgSel', F.hdgSel)) { if (F.hdgSel) { this.lat = this.lat === 'LOC' || this.lat === 'LOC*' ? 'HDG' : 'HDG'; this.latArm = this.latArm === 'NAV' ? null : this.latArm; } else if (nav.plan) { if (this.lat === 'HDG' || !this.lat) this.lat = 'NAV'; } else this.own.say('NAV: no flight plan - make one on the map (M).'); }
     if (edge('altPull', F.altPullT)) { this.vert = F.alt > alt + 30 ? 'OP CLB' : F.alt < alt - 30 ? 'OP DES' : 'ALT'; this.vertArm.delete('G/S'); }
