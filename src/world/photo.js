@@ -129,15 +129,18 @@ export class PhotoScenery {
   setQuality(q) {
     this.quality = q; const t = this.tiles; if (!t) return;
     // lower error target = sharper; cache limits keep weak laptops from running out of memory
-    t.errorTarget = { high: 6, medium: 12, low: 24 }[q] ?? 12;
-    const mb = { high: 500, medium: 300, low: 160 }[q] ?? 300;
-    t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.7 * 1048576;
-    t.lruCache.maxSize = { high: 2500, medium: 1500, low: 800 }[q] ?? 1500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.75);
+    // the error target is in CSS pixels (see update): ~8 keeps buildings sharp near you and still loads the city
+    // miles away; the cache must be big enough for the whole view, or far tiles are refused
+    t.errorTarget = { high: 8, medium: 12, low: 20 }[q] ?? 12;
+    const mb = { high: 1100, medium: 700, low: 380 }[q] ?? 700;
+    t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.75 * 1048576;
+    t.lruCache.maxSize = { high: 7000, medium: 4500, low: 2500 }[q] ?? 4500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.8);
+    t.downloadQueue.maxJobs = { high: 30, medium: 22, low: 14 }[q] ?? 20; t.parseQueue.maxJobs = { high: 8, medium: 6, low: 4 }[q] ?? 6;
   }
   // each frame, after the world camera is placed
   update(viewW, viewH) {
     const t = this.tiles; if (!t) return;
-    t.setResolution(this.world.camera, viewW, viewH);
+    const k = 1 / Math.max(1, devicePixelRatio || 1); t.setResolution(this.world.camera, viewW * k, viewH * k);   // CSS pixels: the same detail on a retina screen
     t.update();
     const now = performance.now();
     if (this.loaded && now - this.calib.last > (this.calib.done ? 15000 : 1500)) { this.calib.last = now; this.calibrate(); }

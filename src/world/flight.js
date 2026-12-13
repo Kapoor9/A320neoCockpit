@@ -126,12 +126,12 @@ export class FlightModel {
     const F = V > 1 ? [qbar * S * (CL * sa - CD * ca), qbar * S * CY, qbar * S * (-CL * ca - CD * sa)] : [0, 0, 0];
     const [p, q, r] = this.w, pb = V > 5 ? (p * B) / (2 * V) : 0, qc = V > 5 ? (q * CBAR) / (2 * V) : 0, rb = V > 5 ? (r * B) / (2 * V) : 0;
     const Cl = -0.09 * beta - 0.48 * pb + 0.12 * rb + 0.11 * this.da - 0.012 * this.dr + (this.stall ? 0.01 * Math.sin(this.airT * 9) : 0);
-    const Cm = 0.02 - 1.05 * alpha - 21 * qc - 1.6 * this.de - 2.4 * this.ih - 0.06 * this.flaps / 4 + 0.03 * this.spoil;
+    const Cm = -0.02 - 1.05 * alpha - 21 * qc - 1.6 * this.de - 2.4 * this.ih - 0.06 * this.flaps / 4 + 0.03 * this.spoil;
     const Cn = 0.11 * beta - 0.17 * rb - 0.04 * pb + 0.075 * this.dr - 0.005 * this.da;
     const M = V > 1 ? [qbar * S * B * Cl, qbar * S * CBAR * Cm, qbar * S * B * Cn] : [0, 0, 0];
     // ---- engines: under the wings, below the centre of gravity
     const T1 = inp.thrust[0] * this.lapse(A), T2 = inp.thrust[1] * this.lapse(A);
-    F[0] += T1 + T2; M[1] += 1.9 * (T1 + T2); M[2] += 5.75 * (T1 - T2);
+    F[0] += T1 + T2; M[1] += 1.1 * (T1 + T2); M[2] += 5.75 * (T1 - T2);
     // ---- landing gear and the ground
     const Fn = [0, 0, MASS * G], Mb = [...M];
     const fb = irot(this.q, Fn); for (let i = 0; i < 3; i++) F[i] += fb[i];
@@ -217,7 +217,7 @@ export class FlightModel {
       const d = clamp(this.iq * 0.3 * dt, -0.004 * dt, 0.004 * dt), ihN = clamp(this.ih - (1.6 * 2.2 * d) / 2.4, -11 * D2R, 4 * D2R);
       this.iq -= ((this.ih - ihN) * 2.4) / (1.6 * 2.2); this.ih = ihN;
     }
-    if (onGround && this.blend < 0.01) { this.ih = approach(this.ih, -2.5 * D2R, 0.5 * D2R, dt); this.iq = 0; }   // take-off trim
+    if (onGround && this.blend < 0.01) { this.ih = approach(this.ih, 0.5 * D2R, 0.5 * D2R, dt); this.iq = 0; }   // take-off trim: the aircraft stays on its wheels until you rotate
     this.de = clamp(deDirect * (1 - this.blend) + deLaw * this.blend, -30 * D2R, 17 * D2R);
     // ---- roll: rate demand, bank hold, 33 / 67 degree limits
     let pCmd = sx * 15 * D2R;

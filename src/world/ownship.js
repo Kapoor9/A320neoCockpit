@@ -20,7 +20,7 @@ export class Ownship {
     const st = STANDS.find((s) => s.id === OWN_STAND); this.stand = st;
     const f = fwd(st.hdg); this.m = [st.stop[0] - f[0] * WB, st.stop[1] - f[1] * WB];   // main gear centre
     this.hdg = st.hdg; this.u = 0; this.tiller = 0; this.steer = 0; this.brake = 0; this.keys = new Set(); this.tug = null; this.t = 0;
-    this.fm = new FlightModel(st.stop[0], st.stop[1], st.hdg); this.pedal = 0; this.shake = [0, 0, 0, 0, 0]; this.touchK = 0; this.lastTouch = null;
+    this.fm = new FlightModel(st.stop[0], st.stop[1], st.hdg); this.pedal = 0; this.shake = [0, 0, 0, 0, 0]; this.touchK = 0; this.kick = 0; this.lastTouch = null;
     this.stick = { x: 0, y: 0 };   // set by the sidestick (stick.js) every frame
     world.ownship = this;
     addEventListener('keydown', (e) => this.key(e, true)); addEventListener('keyup', (e) => this.key(e, false));
@@ -107,7 +107,7 @@ export class Ownship {
     const sb = this.sim.get('speedbrake.lever');
     const inp = { stickX: this.stick.x, stickY: this.stick.y, pedal: this.pedal, steer: this.steer, brakeL: park ? 1 : this.brake, brakeR: park ? 1 : this.brake,
       thrust: this.engineThrust(), reverse: (this.sys.s?.eng || []).some((E) => E.rev), flapsLever: this.sim.val('flaps.lever') ?? 0, gearLever: this.sim.val('gear.lever') ?? 1,
-      sbLever: this.sim.val('speedbrake.lever') ?? 0, sbArmed: !!sb?.armed, rough: onRwy ? 0.7 : 1.5 };
+      sbLever: this.sim.val('speedbrake.lever') ?? 0, sbArmed: !!sb?.armed, rough: onRwy ? 1.0 : 2.2 };
     if (this.tug) { this.stepTug(dt, park); fm.step(dt, { ...inp, thrust: [0, 0], brakeL: 0, brakeR: 0 }); fm.setGroundPose(this.m[0], this.m[1], this.hdg, this.u); }
     else {
       fm.step(dt, inp);
@@ -138,10 +138,18 @@ export class Ownship {
     const I = this.fm.info(), sp = I.onGround ? Math.abs(I.u) : 0, t = this.t;
     if (this.fm.touch && this.fm.touch !== this.lastTouch) { this.lastTouch = this.fm.touch; this.touchK = Math.min(1, this.fm.touch.v / 2.5); this.thump(0.25 + this.touchK * 0.6, 55); }
     this.touchK = Math.max(0, this.touchK - dt * 2.2);
-    const rough = I.onGround ? Math.min(1, sp / 70) * (onRwy ? 0.55 : 1) : 0, buf = Math.min(1, I.buffet);
-    const a = 0.0025 * rough + 0.004 * buf + 0.012 * this.touchK;
-    const n = (k) => Math.sin(t * (31 + k * 7.3)) * 0.5 + Math.sin(t * (53.7 + k * 11.1)) * 0.3 + (Math.random() - 0.5) * 0.4;
-    this.shake = [n(0) * a * 0.5, n(1) * a, n(2) * a * 0.3, n(3) * a * 0.06, n(4) * a * 0.08];   // x, y, z (m), pitch, roll (deg)
+    // ground shake: the runway is smooth but fast (fine, quick vibration growing with speed, a kick at each centreline
+    // light), taxiways and aprons are rougher and slower (slab joints); in the air only buffet and turbulence-free calm
+    const buf = Math.min(1, I.buffet);
+    let a = 0, f = 1;
+    if (I.onGround && sp > 0.3) {
+      if (onRwy) { const k = Math.min(1, sp / 75); a = 0.0018 + 0.0085 * k * k + 0.002 * k; f = 1.4 + k * 0.6; }
+      else { const k = Math.min(1, sp / 15); a = 0.0035 + 0.007 * k; f = 0.7; }
+    }
+    a += 0.005 * buf + 0.016 * this.touchK + this.kick;
+    this.kick = Math.max(0, this.kick - dt * 0.12);
+    const n = (k) => Math.sin(t * (31 + k * 7.3) * f) * 0.45 + Math.sin(t * (53.7 + k * 11.1) * f) * 0.3 + Math.sin(t * (17.1 + k * 3.7) * f) * 0.25 + (Math.random() - 0.5) * 0.3;
+    this.shake = [n(0) * a * 0.45, n(1) * a, n(2) * a * 0.3, n(3) * a * 9, n(4) * a * 7];   // x, y, z (m), pitch, roll (deg)
     this.rollSound(dt, sp, onRwy, I);
   }
   thump(gain, f) {
@@ -185,7 +193,7 @@ export class Ownship {
     const k = Math.min(1, sp / 40); this.rs.g.gain.setTargetAtTime(sp > 0.2 ? 0.08 + k * 0.5 : 0, c.currentTime, 0.15); this.rs.lp.frequency.setTargetAtTime(160 + k * 500, c.currentTime, 0.2);
     this.rs.dist += sp * dt; const step = onRwy ? 15 : 7.5;
     if (sp > 1 && this.rs.dist > step) {
-      this.rs.dist %= step;
+      this.rs.dist %= step; this.kick = Math.min(0.004, this.kick + (onRwy ? 0.0012 : 0.002) * Math.min(1, sp / 30));
       const t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(70 + Math.random() * 20, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.08);
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12 + k * 0.25, t + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
       o.connect(g).connect(bus); o.start(t); o.stop(t + 0.15);
