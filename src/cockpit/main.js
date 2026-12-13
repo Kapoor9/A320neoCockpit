@@ -75,7 +75,7 @@ const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 60);
 const { refs } = buildCockpit(scene);
 // the outside world (Delhi IGI), drawn first with its own camera; the cockpit is drawn over it
 const world = new World({ lite: LITE });
-if (/[?&]phototest=/.test(location.search)) window.__world = world;   // test hook
+if (/[?&](phototest|debug)\b/.test(location.search)) window.__world = world;   // test hook
 // drone view: fly around the airport (C); the cockpit is hidden and your aircraft is drawn outside meanwhile
 const drone = new Drone(world, canvas, { onToggle: (on) => { scene.visible = !on; world.showOwn(on); document.getElementById('drone-btn')?.classList.toggle('sel', on); const h = document.getElementById('drone-help'); if (h) h.style.display = on ? 'block' : 'none'; } });
 world.drone = drone;
