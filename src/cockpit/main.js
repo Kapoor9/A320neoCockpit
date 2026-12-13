@@ -24,6 +24,7 @@ import { World } from '../world/world.js';
 import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
+import { Stick } from './stick.js';
 
 await loadFonts();
 
@@ -121,6 +122,8 @@ function setNight(on) {
   world.setNight(on);
   renderer.toneMappingExposure = on ? 1.25 : 1.0; renderer.shadowMap.needsUpdate = true; dirty = 3;
 }
+const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active;
+{ const b = document.createElement('button'); b.id = 'stick-btn'; b.textContent = 'Stick (V)'; b.title = 'Fly with the mouse: the pointer is the sidestick (V or Esc to release)'; b.onclick = () => stick.toggle(); bar.appendChild(b); }
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
   h.textContent = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit'; document.body.appendChild(h); }
@@ -186,7 +189,7 @@ renderer.setAnimationLoop(() => {
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) contentChanged();
-  drone.step(dt);
+  drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
   try { world.step(dt, own?.nose()); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
   if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);

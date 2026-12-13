@@ -2,6 +2,7 @@
 // Drawn on canvases and applied as emissive screen textures. Phase 2 will animate these.
 import * as THREE from 'three';
 import { ewd as ewdDraw, sd as sdDraw, selfTest, isisInit } from './ecam.js';
+import { PLACE } from '../world/airport.js';
 
 const C = { bg: '#04060a', w: '#f2f2f2', g: '#2ee86a', a: '#ff9a1e', c: '#22d3f2', m: '#ff4fd8', y: '#ffe23a', sky: '#2c8ad8', gnd: '#8a4a1c', r: '#ff2a2a' };
 const FONT = '"B612", "B612 Mono", sans-serif';
@@ -10,41 +11,46 @@ const FONT = '"B612", "B612 Mono", sans-serif';
 function canvas(n = 512) { const cv = document.createElement('canvas'); cv.width = cv.height = n * 2; const c = cv.getContext('2d'); c.scale(2, 2); c.fillStyle = C.bg; c.fillRect(0, 0, n, n); c.lineCap = 'round'; return [cv, c]; }
 function txt(c, s, x, y, col, px, align = 'center') { c.fillStyle = col; c.font = `600 ${px}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 
-const FIELD_ELEV = 780;   // ft, the airfield the cockpit stands on
+const FIELD_ELEV = PLACE.elev ?? 13;   // ft, the airfield the aircraft starts at
 function pfd(side, baro = null, nav = null) {
   const [cv, c] = canvas();
   const G = '#4d5258', thin = 1.4;
   // FMA: five columns
   c.strokeStyle = '#7a7e82'; c.lineWidth = 1.5; for (const x of [100, 200, 300, 400]) { c.beginPath(); c.moveTo(x, 6); c.lineTo(x, 66); c.stroke(); }
   txt(c, '1 FD 2', 452, 36, C.w, 17); txt(c, 'A/THR', 452, 56, C.w, 15);
-  // attitude: sky over ground inside the familiar clipped shape
+  // attitude: sky over ground inside the familiar clipped shape, moving with pitch and bank
   const cx = 256, cy = 250, pp = 5.2;   // px per degree of pitch
+  const pit = nav?.pitch ?? 0, bank = ((nav?.roll ?? 0) * Math.PI) / 180;
   c.save(); c.beginPath(); c.moveTo(152, 132); c.quadraticCurveTo(cx, 96, 360, 132); c.lineTo(360, 368); c.quadraticCurveTo(cx, 404, 152, 368); c.closePath(); c.clip();
-  c.fillStyle = '#2f86e0'; c.fillRect(140, 80, 232, cy - 80); c.fillStyle = '#8a4b1d'; c.fillRect(140, cy, 232, 180);
-  c.strokeStyle = C.w; c.lineWidth = 2.5; c.beginPath(); c.moveTo(140, cy); c.lineTo(372, cy); c.stroke();
+  c.translate(cx, cy); c.rotate(-bank); c.translate(0, pit * pp);
+  c.fillStyle = '#2f86e0'; c.fillRect(-400, -900, 800, 900); c.fillStyle = '#8a4b1d'; c.fillRect(-400, 0, 800, 900);
+  c.strokeStyle = C.w; c.lineWidth = 2.5; c.beginPath(); c.moveTo(-400, 0); c.lineTo(400, 0); c.stroke();
   c.lineWidth = thin;
-  for (let d = -30; d <= 30; d += 2.5) { if (!d) continue; const y = cy - d * pp; const w = d % 10 === 0 ? 64 : d % 5 === 0 ? 36 : 16; c.beginPath(); c.moveTo(cx - w / 2, y); c.lineTo(cx + w / 2, y); c.stroke();
-    if (d % 10 === 0) { txt(c, String(Math.abs(d)), cx - w / 2 - 14, y, C.w, 14); txt(c, String(Math.abs(d)), cx + w / 2 + 14, y, C.w, 14); } }
-  // heading ticks along the horizon
-  for (let k = -4; k <= 4; k++) { c.beginPath(); c.moveTo(cx + k * 26, cy); c.lineTo(cx + k * 26, cy + 7); c.stroke(); }
+  for (let d = -80; d <= 80; d += 2.5) { if (!d || Math.abs(d - pit) > 24) continue; const y = -d * pp; const w = d % 10 === 0 ? 64 : d % 5 === 0 ? 36 : 16; c.beginPath(); c.moveTo(-w / 2, y); c.lineTo(w / 2, y); c.stroke();
+    if (d % 10 === 0) { txt(c, String(Math.abs(d)), -w / 2 - 14, y, C.w, 14); txt(c, String(Math.abs(d)), w / 2 + 14, y, C.w, 14); } }
+  for (let k = -4; k <= 4; k++) { c.beginPath(); c.moveTo(k * 26, 0); c.lineTo(k * 26, 7); c.stroke(); }
   c.restore();
-  // bank scale: ticks at 0, 10, 20, 30, 45 and the fixed yellow index; roll pointer and slip index
+  // bank scale: ticks at 0, 10, 20, 30, 45 and the fixed yellow index; the roll pointer turns with the bank
   c.strokeStyle = C.w; c.lineWidth = 2;
   for (const a of [-45, -30, -20, -10, 10, 20, 30, 45]) { const r = THREE.MathUtils.degToRad(a - 90), R0 = 140, R1 = Math.abs(a) % 30 === 0 || Math.abs(a) === 45 ? 156 : 150;
     c.beginPath(); c.moveTo(cx + Math.cos(r) * R0, cy + Math.sin(r) * R0); c.lineTo(cx + Math.cos(r) * R1, cy + Math.sin(r) * R1); c.stroke(); }
   c.fillStyle = C.y; c.beginPath(); c.moveTo(cx, cy - 140); c.lineTo(cx - 9, cy - 156); c.lineTo(cx + 9, cy - 156); c.closePath(); c.fill();
-  c.beginPath(); c.moveTo(cx, cy - 138); c.lineTo(cx - 9, cy - 124); c.lineTo(cx + 9, cy - 124); c.closePath(); c.fill(); c.fillRect(cx - 10, cy - 121, 20, 5);
+  c.save(); c.translate(cx, cy); c.rotate(-bank); c.beginPath(); c.moveTo(0, -138); c.lineTo(-9, -124); c.lineTo(9, -124); c.closePath(); c.fill();
+  const slip = Math.max(-14, Math.min(14, (nav?.beta ?? 0) * 4)); c.fillRect(-10 + slip, -121, 20, 5); c.restore();
   // aircraft symbol: yellow with black outline
   c.lineWidth = 1.5; c.strokeStyle = '#000';
   for (const s2 of [-1, 1]) { const x0 = cx + s2 * 52; c.fillStyle = C.y; c.beginPath(); c.rect(s2 < 0 ? x0 - 46 : x0, cy - 4, 46, 8); c.fill(); c.stroke(); c.beginPath(); c.rect(s2 < 0 ? x0 - 8 : x0, cy - 4, 8, 20); c.fill(); c.stroke(); }
   c.fillStyle = C.y; c.beginPath(); c.rect(cx - 5, cy - 5, 10, 10); c.fill(); c.stroke();
   // speed tape: grey band, ticks every 10 kt, labels every 20, yellow speed reference, 30 kt floor
   c.fillStyle = G; c.fillRect(24, 100, 78, 300); c.strokeStyle = C.w; c.lineWidth = thin; c.beginPath(); c.moveTo(24, 100); c.lineTo(102, 100); c.moveTo(102, 100); c.lineTo(102, 400); c.moveTo(24, 400); c.lineTo(102, 400); c.stroke();
-  for (let v = 40; v <= 100; v += 10) { const y = cy - (v - 40) * 2.6 - 0; if (y < 104 || Math.abs(y - cy) < 12) continue; c.beginPath(); c.moveTo(90, y); c.lineTo(102, y); c.stroke(); if (v % 20 === 0) txt(c, String(v).padStart(3, '0'), 58, y, C.w, 18); }
+  const ias = Math.max(30, nav?.ias ?? 0);
+  c.save(); c.beginPath(); c.rect(24, 100, 78, 300); c.clip();
+  for (let v = Math.max(30, Math.floor((ias - 60) / 10) * 10); v <= ias + 60; v += 10) { const y = cy - (v - ias) * 2.6; if (y < 104 || y > 396) continue; c.beginPath(); c.moveTo(90, y); c.lineTo(102, y); c.stroke(); if (v % 20 === 0 && Math.abs(y - cy) > 10) txt(c, String(v).padStart(3, '0'), 58, y, C.w, 18); }
+  c.restore();
   c.fillStyle = C.y; c.fillRect(18, cy - 2, 96, 4); c.beginPath(); c.moveTo(102, cy); c.lineTo(114, cy - 7); c.lineTo(114, cy + 7); c.closePath(); c.fill();
   // altitude tape: ticks every 100 ft, labels every 500 ft (in hundreds), yellow-framed window with the
   // hundreds and the tens drum; indicated altitude follows the baro setting (airfield elevation 780 ft, QNH 1013)
-  const alt = baro && baro.std ? FIELD_ELEV : FIELD_ELEV + ((baro ? baro.hpa : 1013) - 1013) * 27.3;
+  const alt = (nav?.alt ?? 0) + (baro && baro.std ? FIELD_ELEV : FIELD_ELEV + ((baro ? baro.hpa : 1013) - 1013) * 27.3);
   c.fillStyle = G; c.fillRect(398, 100, 62, 300); c.strokeStyle = C.w; c.lineWidth = thin; c.beginPath(); c.moveTo(398, 100); c.lineTo(460, 100); c.moveTo(398, 400); c.lineTo(460, 400); c.moveTo(398, 100); c.lineTo(398, 400); c.stroke();
   c.save(); c.beginPath(); c.rect(398, 100, 62, 300); c.clip();
   for (let a = Math.floor((alt - 600) / 100) * 100; a <= alt + 600; a += 100) { const y = cy - (a - alt) * 0.3; c.beginPath(); c.moveTo(398, y); c.lineTo(408, y); c.stroke(); if (a % 500 === 0 && Math.abs(y - cy) > 24) txt(c, String(Math.max(0, a / 100)).padStart(3, '0'), 430, y, C.w, 17); }
@@ -56,7 +62,9 @@ function pfd(side, baro = null, nav = null) {
   // V/S scale
   c.fillStyle = G; c.beginPath(); c.moveTo(476, 120); c.lineTo(500, 140); c.lineTo(500, 360); c.lineTo(476, 380); c.closePath(); c.fill();
   c.strokeStyle = C.w; c.lineWidth = thin; for (const k of [-3, -2, -1, 0, 1, 2, 3]) { const y = cy - k * 34; c.beginPath(); c.moveTo(478, y); c.lineTo(k ? 486 : 492, y); c.stroke(); if (k && Math.abs(k) !== 3) txt(c, String(Math.abs(k)), 471, y, C.w, 12); }
-  c.strokeStyle = C.g; c.lineWidth = 3; c.beginPath(); c.moveTo(482, cy); c.lineTo(510, cy); c.stroke();
+  { const vs = nav?.vs ?? 0, a = Math.abs(vs), k = a <= 1000 ? a / 1000 : a <= 2000 ? 1 + (a - 1000) / 1000 : Math.min(3, 2 + (a - 2000) / 4000), y = cy - Math.sign(vs) * k * 34;
+    c.strokeStyle = a > 6000 ? C.a : C.g; c.lineWidth = 3; c.beginPath(); c.moveTo(510, cy + (y - cy) * 0.15); c.lineTo(484, y); c.stroke();
+    if (a > 200) { c.fillStyle = '#000'; c.fillRect(478, y + (vs > 0 ? -22 : 6), 30, 16); txt(c, String(Math.round(a / 100)).padStart(2, '0'), 493, y + (vs > 0 ? -14 : 14), C.g, 14); } }
   // heading tape
   c.fillStyle = G; c.fillRect(150, 432, 212, 40); c.strokeStyle = C.w; c.lineWidth = thin; c.strokeRect(150, 432, 212, 40);
   { const H = nav ? nav.hdg : 54; for (let hdg = Math.floor((H - 30) / 5) * 5; hdg <= H + 30; hdg += 5) { const x = cx + (hdg - H) * 4.2; if (x < 152 || x > 360) continue; c.beginPath(); c.moveTo(x, 432); c.lineTo(x, hdg % 10 ? 440 : 446); c.stroke(); if (hdg % 10 === 0) txt(c, String((((hdg % 360) + 360) % 360) / 10), x, 458, C.w, 17); } }
@@ -179,7 +187,7 @@ export function paintDisplays(scene, refs) {
     mesh.material = m; return { mesh, mat: m, tex: tx, bright, last: null };
   };
   const S = refs.screens || {};
-  const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs)] : null);   // heading and ground speed from the aircraft's movement
+  const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs), Math.round((sys.nav.pitch ?? 0) * 2), Math.round(sys.nav.roll ?? 0), Math.round(sys.nav.ias ?? 0), Math.round((sys.nav.alt ?? 0) / 10), Math.round((sys.nav.vs ?? 0) / 100)] : null);   // the aircraft's movement
   const ir = (sys, i) => sys.adirs[i].aligned || (sys.adirs[i].mode === 2 && sys.adirs[i].aligned);
   const units = {
     PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0), navKey(sys)], (sys) => flags(pfd(-1, baroOf(sys, 0), sys.nav), 'pfd', ir(sys, 0))],

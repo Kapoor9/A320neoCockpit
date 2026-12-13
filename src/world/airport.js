@@ -183,7 +183,7 @@ function delhi() {
     cargo: [[1000, 250, 260, 90], [-2200, -200, 220, 80]],
     aerocity: { c: [3600, -1200], w: 900, d: 700 },
   };
-  const PLACE = { icao: 'VIDP', name: 'Delhi', city: 'Delhi', style: 'icao', gate: 'stand', ground: 'Delhi Ground', tower: 'Delhi Tower', departure: 'Delhi Departure',
+  const PLACE = { icao: 'VIDP', name: 'Delhi', city: 'Delhi', elev: 777, style: 'icao', gate: 'stand', ground: 'Delhi Ground', tower: 'Delhi Tower', departure: 'Delhi Departure',
     freq: { ground: '121.8', tower: '118.7', departure: '126.35' }, voices: 'in', fixes: ['PARVA', 'SIPRA', 'BUBIM', 'NIKAS', 'GUDUM', 'LUMAN', 'AKBAN', 'TELAP', 'RIDAV', 'OSKAN', 'MOLAD', 'KAMRI'],
     flows: { west: { wind: [250, 310], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [60, 130], atis: ['Papa', 'Quebec', 'Romeo'] } } };
   const APRONS = [[-1720, -90, 140, 640], [1810, 2500, 40, 205]].map(([e0, e1, n0, n1]) => [[e0, n0], [e1, n0], [e1, n1], [e0, n1]]);
@@ -225,7 +225,7 @@ function kennedy() {
     }
   }
   const own = STANDS.find((s) => s.term === 'T5' && s.num === '17') || STANDS.find((s) => s.term === 'T5') || STANDS[0];
-  const PLACE = { icao: 'KJFK', name: 'Kennedy', city: 'New York', style: 'us', gate: 'gate', ground: 'Kennedy Ground', tower: 'Kennedy Tower', departure: 'New York Departure',
+  const PLACE = { icao: 'KJFK', name: 'Kennedy', city: 'New York', elev: 13, style: 'us', gate: 'gate', ground: 'Kennedy Ground', tower: 'Kennedy Tower', departure: 'New York Departure',
     freq: { ground: '121.9', tower: '119.1', departure: '135.9' }, voices: 'us', sid: 'Kennedy', fixes: ['MERIT', 'BETTE', 'COATE', 'DEEZZ', 'GREKI', 'HAPIE', 'SKORR', 'RNGRR', 'WAVEY', 'DIXIE', 'BDR', 'GAYEL'],
     flows: { west: { wind: [280, 330], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [100, 150], atis: ['Papa', 'Quebec', 'Romeo'] } } };
   return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3: null, OWN_STAND: own.id, NET, TAXI_RULES: { west: { dep: null, arr: null }, east: { dep: null, arr: null } }, EW: new Set(),

@@ -1,15 +1,16 @@
-// Your A320 on the ground: rolls on its wheels with the engines' real thrust (from N1), brakes, parking brake,
-// nose-wheel steering (tiller up to 75 degrees at low speed, rudder pedals +/-6 degrees at speed) and a push-back tug.
-// Model: bicycle / trailer kinematics about the main gear (wheelbase 12.64 m); longitudinal forces: thrust (lapse
-// with speed), rolling friction (more to break away), brakes, aerodynamic drag. A320neo-like numbers: 64 t, two
-// engines of ~110 kN static take-off thrust. Steering needs the yellow hydraulic system and the A/SKID & N/W STRG
-// switch ON; brakes always work (accumulator).
+// Your A320: the flight model (flight.js) on its gear and in the air, driven by the cockpit's controls.
+// Thrust from each engine's real N1, brakes and parking brake, nose-wheel steering (tiller up to 75 degrees at low
+// speed, rudder pedals +/-6 degrees at speed; needs the yellow hydraulic system and the A/SKID & N/W STRG switch ON),
+// the sidestick (mouse or arrow keys, stick.js), flaps, gear and speed brake levers, and a push-back tug.
 // Keyboard: Q / A thrust levers up / down (A stops at idle; Shift+A for reverse) · B brakes (hold) · Shift+B parking
-// brake · Z / X steer left / right
-// (hold; the tiller centres when let go) · P push-back (the tug pushes you onto the taxilane, facing the way ATC said).
-import { STANDS, OWN_STAND, RUNWAYS, pushFace } from './airport.js';
+// brake · Z / X tiller on the ground, rudder pedals in the air (hold) · F / Shift+F flaps down / up · G gear ·
+// / speed brake · P push-back · V mouse sidestick · arrow keys sidestick.
+// It also gives the cockpit its feel: the ride through the oleos, a shake that grows with speed on the ground,
+// buffet, the touchdown, tyre rumble, runway-light thumps and the wind.
+import { STANDS, OWN_STAND, RUNWAYS, ARR, pushFace, runwayEnd } from './airport.js';
+import { FlightModel, REF } from './flight.js';
 
-const WB = 12.64, MASS = 64000, G = 9.81, TMAX = 110000, KT = 1.94384;
+const WB = 12.64, TMAX = 110000, KT = 1.94384;
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
 const fwd = (h) => [Math.sin(rad(h)), Math.cos(rad(h))];   // unit vector (E, N) for a true heading
 
@@ -19,7 +20,9 @@ export class Ownship {
     const st = STANDS.find((s) => s.id === OWN_STAND); this.stand = st;
     const f = fwd(st.hdg); this.m = [st.stop[0] - f[0] * WB, st.stop[1] - f[1] * WB];   // main gear centre
     this.hdg = st.hdg; this.u = 0; this.tiller = 0; this.steer = 0; this.brake = 0; this.keys = new Set(); this.tug = null; this.t = 0;
-    this.heave = 0; this.pitch = 0;
+    this.fm = new FlightModel(st.stop[0], st.stop[1], st.hdg); this.pedal = 0; this.shake = [0, 0, 0, 0, 0]; this.touchK = 0; this.lastTouch = null;
+    this.stick = { x: 0, y: 0 };   // set by the sidestick (stick.js) every frame
+    world.ownship = this;
     addEventListener('keydown', (e) => this.key(e, true)); addEventListener('keyup', (e) => this.key(e, false));
     addEventListener('blur', () => this.keys.clear());
     this.hud = this.makeHud();
@@ -29,9 +32,13 @@ export class Ownship {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
     if (this.world.drone?.active) return;   // the keys fly the drone camera then
     const k = e.key.toLowerCase();
-    if (!['q', 'a', 'b', 'z', 'x', 'p'].includes(k)) return;
+    if (!['q', 'a', 'b', 'z', 'x', 'p', 'f', 'g', '/', '?'].includes(k)) return;
     e.preventDefault();
     if (down && !e.repeat) {
+      if (k === 'r' && e.shiftKey) return;
+      if (k === 'f') { const v = this.sim.val('flaps.lever') ?? 0, n = Math.max(0, Math.min(4, v + (e.shiftKey ? -1 : 1))); this.sim.set('flaps.lever', n); this.say(`Flaps ${['0 (UP)', '1', '2', '3', 'FULL'][n]}.`); return; }
+      if (k === 'g') { const v = this.sim.val('gear.lever') ?? 1; if (v && this.fm.info().onGround) return this.say('Gear: it stays down on the ground.'); this.sim.set('gear.lever', v ? 0 : 1); this.say(`Gear ${v ? 'UP' : 'DOWN'}.`); return; }
+      if (k === '/' || k === '?') { const c = this.sim.get('speedbrake.lever'); if (e.shiftKey || k === '?') { if (c) c.armed = !c.armed; this.say(`Ground spoilers ${c?.armed ? 'ARMED' : 'disarmed'}.`); return; } const v = this.sim.val('speedbrake.lever') ?? 0, n = (v + 1) % 3; this.sim.set('speedbrake.lever', n); this.say(`Speed brake ${['RETRACTED', 'HALF', 'FULL'][n]}.`); return; }
       if (k === 'b' && e.shiftKey) { this.sim.set('parkBrake.handle', this.sim.val('parkBrake.handle') ? 0 : 1); return; }
       if (k === 'p') { this.tug ? this.stopTug('Push-back stopped.') : this.startPush(); return; }
       if (k === 'q' || k === 'a') { this.lev = { dir: k === 'q' ? 1 : -1, rev: k === 'a' && e.shiftKey, held: 0, pause: 0 }; this.leverMove(this.lev, 1.5); }
@@ -52,15 +59,11 @@ export class Ownship {
       this.sim.set(id, Math.max(-14, Math.min(45, Math.round(n * 10) / 10)));
     }
   }
-  thrust() {   // newtons, from each engine's N1 (negative in reverse)
-    let T = 0;
-    for (const E of this.sys.s?.eng || []) {
-      if (!E.running && E.n1 < 15) continue;
-      const f = 0.035 + 0.965 * Math.pow(Math.max(0, (E.n1 - 19.6) / 80.4), 1.75);
-      T += (E.rev ? -0.35 : 1) * TMAX * f * Math.max(0.6, 1 - 0.0021 * Math.abs(this.u));
-    }
-    return T;
+  engineThrust() {   // newtons per engine at rest at sea level, from its N1 (negative in reverse)
+    return [0, 1].map((i) => { const E = this.sys.s?.eng?.[i]; if (!E || (!E.running && E.n1 < 15)) return 0;
+      const f = 0.035 + 0.965 * Math.pow(Math.max(0, (E.n1 - 19.6) / 80.4), 1.75); return (E.rev ? -0.35 : 1) * TMAX * f; });
   }
+  thrust() { const t = this.engineThrust(); return t[0] + t[1]; }
   steeringAvailable() {
     const H = this.sys.s?.hyd || {}; return (H.Y ?? 0) > 1450 && (this.sim.val('gearBrake.askid') ?? 0) === 0;
   }
@@ -90,38 +93,61 @@ export class Ownship {
     if (this.lev) { const L = this.lev; L.held += dt; if (L.pause > 0) L.pause -= dt; else if (L.held > 0.3) this.leverMove(L, 30 * dt); }
     const park = !!this.sim.val('parkBrake.handle');
     const toe = this.keys.has('b'); this.brake += ((toe ? 1 : 0) - this.brake) * Math.min(1, dt * 6);
-    if (this.tug) this.stepTug(dt, park);
+    const fm = this.fm, info0 = fm.info(), kt = info0.gs, onG = info0.onGround;
+    // Z / X: tiller on the ground (authority falls off with speed), rudder pedals always
+    const zx = (this.keys.has('z') ? -1 : 0) + (this.keys.has('x') ? 1 : 0);
+    this.pedal = zx ? Math.max(-1, Math.min(1, this.pedal + zx * dt * 2.5)) : this.pedal - Math.sign(this.pedal) * Math.min(Math.abs(this.pedal), dt * 3);
+    const maxT = kt < 20 ? 75 : kt < 70 ? 75 - (kt - 20) * (69 / 50) : 6;
+    if (zx && onG) this.tiller = Math.max(-maxT, Math.min(maxT, this.tiller + zx * dt * (kt < 20 ? 45 : 15)));
+    else this.tiller -= Math.sign(this.tiller) * Math.min(Math.abs(this.tiller), dt * 70);
+    this.tiller = Math.max(-maxT, Math.min(maxT, this.tiller));
+    const target = this.steeringAvailable() ? (kt > 130 ? 0 : Math.max(-75, Math.min(75, this.tiller + this.pedal * 6))) : 0;
+    this.steer += (target - this.steer) * Math.min(1, dt * 4);
+    const nose = this.nose(), onRwy = RUNWAYS.some((r) => { const [s2, d] = r.S(nose); return s2 > 0 && s2 < r.len && Math.abs(d) < r.w / 2; });
+    const sb = this.sim.get('speedbrake.lever');
+    const inp = { stickX: this.stick.x, stickY: this.stick.y, pedal: this.pedal, steer: this.steer, brakeL: park ? 1 : this.brake, brakeR: park ? 1 : this.brake,
+      thrust: this.engineThrust(), reverse: (this.sys.s?.eng || []).some((E) => E.rev), flapsLever: this.sim.val('flaps.lever') ?? 0, gearLever: this.sim.val('gear.lever') ?? 1,
+      sbLever: this.sim.val('speedbrake.lever') ?? 0, sbArmed: !!sb?.armed, rough: onRwy ? 0.7 : 1.5 };
+    if (this.tug) { this.stepTug(dt, park); fm.step(dt, { ...inp, thrust: [0, 0], brakeL: 0, brakeR: 0 }); fm.setGroundPose(this.m[0], this.m[1], this.hdg, this.u); }
     else {
-      // steering: tiller (keys) with authority falling off with speed; pedals take over above ~40 kt
-      const kt = Math.abs(this.u) * KT, steerKey = (this.keys.has('z') ? -1 : 0) + (this.keys.has('x') ? 1 : 0);
-      const maxT = kt < 20 ? 75 : kt < 70 ? 75 - (kt - 20) * (69 / 50) : 6;
-      if (steerKey) this.tiller = Math.max(-maxT, Math.min(maxT, this.tiller + steerKey * dt * (kt < 20 ? 45 : 15)));
-      else this.tiller -= Math.sign(this.tiller) * Math.min(Math.abs(this.tiller), dt * 70);
-      this.tiller = Math.max(-maxT, Math.min(maxT, this.tiller));
-      const target = this.steeringAvailable() ? (kt > 130 ? 0 : this.tiller) : 0;
-      this.steer += (target - this.steer) * Math.min(1, dt * 4);
-      // forces along the fuselage
-      const T = this.thrust(), N = MASS * G, moving = Math.abs(this.u) > 0.05;
-      const roll = (moving ? 0.012 : 0.022) * N, brakeF = (park ? 1 : this.brake) * 0.42 * N, drag = 0.5 * 1.225 * this.u * this.u * 122.6 * 0.075;
-      if (!moving && Math.abs(T) <= roll + brakeF) this.u = 0;
-      else {
-        const res = roll + brakeF + drag, a = (T - Math.sign(this.u || T) * res) / MASS;
-        const nu = this.u + a * dt; this.u = moving && Math.sign(nu) !== Math.sign(this.u) && Math.abs(T) <= res ? 0 : nu;
-      }
-      const w = (this.u * Math.tan(rad(this.steer))) / WB;
-      this.hdg = (this.hdg + deg(w) * dt + 360) % 360;
-      const f = fwd(this.hdg); this.m[0] += f[0] * this.u * dt; this.m[1] += f[1] * this.u * dt;
-      if (this.u * KT > 135 && !this.warnedVr) { this.warnedVr = true; this.say('Rotation speed. Flying comes in the next phase: bring the thrust levers to idle and brake.'); }
-      if (this.u * KT < 60) this.warnedVr = false;
+      fm.step(dt, inp);
+      this.m = fm.mainGear(); const I = fm.info(); this.hdg = I.hdg; this.u = I.u;
     }
-    // ride: small bumps from the pavement and slab joints, nose dips when braking
-    const sp = Math.abs(this.u), onRwy = RUNWAYS.some((r) => { const [s, d] = r.S(this.nose()); return s > 0 && s < r.len && Math.abs(d) < r.w / 2; });
-    const bump = sp > 0.2 ? (Math.sin(this.t * 37) * 0.5 + Math.sin(this.t * 23.3) * 0.5) * Math.min(1, sp / 25) * (onRwy ? 0.012 : 0.02) : 0;
-    this.heave += (bump - this.heave) * Math.min(1, dt * 20);
-    const dec = this.brake * Math.min(1, sp / 3) + (park && sp > 0.1 ? 1 : 0);
-    this.pitch += ((-dec * 0.6 + (this.thrust() / (2 * TMAX)) * 0.25) - this.pitch) * Math.min(1, dt * 3);
-    this.rollSound(dt, sp, onRwy);
+    if (fm.crashed && !this.crashSaid) { this.crashSaid = true; this.say(fm.crashed + ' Press Shift+R or the Reset button to start again at the gate.'); }
+    this.feel(dt, onRwy);
     this.sync();
+  }
+  // back to the gate (or onto a 4 NM final for the arrival runway, gear down, flaps FULL)
+  resetTo(where = 'gate') {
+    this.tug = null; this.crashSaid = false; this.stick.x = this.stick.y = 0; this.pedal = 0; this.tiller = 0; this.steer = 0;
+    if (where === 'final') {
+      const E = runwayEnd(ARR[0]), thr = E.r.P(E.sThr), back = 4 * 1852, h = E.hdg * Math.PI / 180;
+      const e = thr[0] - Math.sin(h) * back, n = thr[1] - Math.cos(h) * back;
+      this.sim.set('flaps.lever', 4); this.sim.set('gear.lever', 1); this.sim.set('parkBrake.handle', 0);
+      this.fm.airStart(e, n, E.hdg, Math.tan(3 * Math.PI / 180) * back * 3.28084 + 50, 140, -3, 4, 1);
+      this.say(`On a 4 NM final for runway ${ARR[0]}, 1300 ft, 140 kt, flaps FULL, gear down. Thrust about 55% N1.`);
+    } else {
+      const st = this.stand; this.fm.reset(st.stop[0], st.stop[1], st.hdg);
+      this.sim.set('flaps.lever', 0); this.sim.set('gear.lever', 1); this.say('Back at the gate.');
+    }
+    this.m = this.fm.mainGear(); this.hdg = this.fm.info().hdg; this.u = 0;
+  }
+  // what you feel and hear: a shake that grows with speed on the ground (runway smoother than taxiways), a kick at
+  // touchdown, buffet near the stall and with speed brakes or the gear in transit; tyre rumble, light thumps, wind
+  feel(dt, onRwy) {
+    const I = this.fm.info(), sp = I.onGround ? Math.abs(I.u) : 0, t = this.t;
+    if (this.fm.touch && this.fm.touch !== this.lastTouch) { this.lastTouch = this.fm.touch; this.touchK = Math.min(1, this.fm.touch.v / 2.5); this.thump(0.25 + this.touchK * 0.6, 55); }
+    this.touchK = Math.max(0, this.touchK - dt * 2.2);
+    const rough = I.onGround ? Math.min(1, sp / 70) * (onRwy ? 0.55 : 1) : 0, buf = Math.min(1, I.buffet);
+    const a = 0.0025 * rough + 0.004 * buf + 0.012 * this.touchK;
+    const n = (k) => Math.sin(t * (31 + k * 7.3)) * 0.5 + Math.sin(t * (53.7 + k * 11.1)) * 0.3 + (Math.random() - 0.5) * 0.4;
+    this.shake = [n(0) * a * 0.5, n(1) * a, n(2) * a * 0.3, n(3) * a * 0.06, n(4) * a * 0.08];   // x, y, z (m), pitch, roll (deg)
+    this.rollSound(dt, sp, onRwy, I);
+  }
+  thump(gain, f) {
+    const A = this.sys.sound?.audio, c = A?.ctx, bus = A?.bus?.ambience; if (!c || !bus || c.state !== 'running') return;
+    const t0 = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(f + 20, t0); o.frequency.exponentialRampToValueAtTime(f * 0.5, t0 + 0.25);
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(gain, t0 + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.4); o.connect(g).connect(bus); o.start(t0); o.stop(t0 + 0.45);
   }
   stepTug(dt, park) {
     const T = this.tug;
@@ -140,8 +166,14 @@ export class Ownship {
   }
   // rolling: tyre rumble that rises with speed, and a thump each time the nose wheel crosses a slab joint or a
   // runway centreline light (every 7.5 m on the apron, every 15 m on the runway)
-  rollSound(dt, sp, onRwy) {
+  rollSound(dt, sp, onRwy, I) {
     const A = this.sys.sound?.audio, c = A?.ctx, bus = A?.bus?.ambience; if (!c || !bus || c.state !== 'running') return;
+    if (!this.wind) {   // airflow over the windshield: filtered noise rising with airspeed
+      const n = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = n.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource(); src.buffer = n; src.loop = true; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.6; bp.frequency.value = 500;
+      const g = c.createGain(); g.gain.value = 0; src.connect(bp).connect(g).connect(bus); src.start(); this.wind = { g, bp };
+    }
+    { const v = Math.min(1, (I?.ias ?? 0) / 300); this.wind.g.gain.setTargetAtTime(v * v * 0.22 + (I?.buffet ?? 0) * 0.15, c.currentTime, 0.3); this.wind.bp.frequency.setTargetAtTime(300 + v * 900, c.currentTime, 0.3); }
     if (!this.rs) {
       const n = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = n.getChannelData(0); let b = 0;
       for (let i = 0; i < d.length; i++) { b = b * 0.985 + (Math.random() * 2 - 1) * 0.015; d[i] = b * 6; }
@@ -159,28 +191,35 @@ export class Ownship {
       o.connect(g).connect(bus); o.start(t); o.stop(t + 0.15);
     }
   }
-  nose() { const f = fwd(this.hdg); return [this.m[0] + f[0] * WB, this.m[1] + f[1] * WB]; }
+  nose() { const p = this.fm.pose(); return [p.e, p.n]; }
   sync() {
-    const n = this.nose(), p = this.world.pose; p.e = n[0]; p.n = n[1]; p.hdg = this.hdg; p.heave = this.heave; p.pitch = this.pitch;
-    if (this.sys) this.sys.nav = { hdg: this.hdg, gs: Math.abs(this.u) * KT };
+    const P = this.fm.pose(), I = this.fm.info(), p = this.world.pose;
+    p.e = P.e; p.n = P.n; p.h = P.h; p.hdg = P.hdg; p.pitch = P.pitch; p.roll = P.roll; p.heave = 0; p.shake = this.shake;
+    if (this.sys) this.sys.nav = { hdg: I.hdg, gs: I.gs, ias: I.ias, alt: I.alt, vs: I.vs, pitch: I.pitch, roll: I.roll, onGround: I.onGround, alpha: I.alpha, beta: I.beta, mode: I.mode, flaps: I.flaps, gear: I.gear };
     this.showHud();
   }
   // ------------------------------------------------------------------ the small ground panel
   makeHud() {
     const d = document.createElement('div'); d.id = 'gnd-hud';
     d.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
-    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">Q / A thrust levers (A stops at idle)<br>Shift+A reverse thrust<br>B brakes (hold) · Shift+B parking brake<br>Z / X steer (hold)<br>P push-back · SPACE talk to ATC</div>';
+    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick<br>Q / A thrust levers (A stops at idle) · Shift+A reverse<br>F / Shift+F flaps down / up · G gear · / speed brake (Shift+/ arm)<br>B brakes (hold) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
     document.body.appendChild(d);
     d.querySelector('#gnd-k').onclick = () => { const h = d.querySelector('#gnd-h'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; };
+    d.querySelector('#gnd-r1').onclick = () => this.resetTo('gate'); d.querySelector('#gnd-r2').onclick = () => this.resetTo('final');
+    addEventListener('keydown', (e) => { if (e.key === 'R' && e.shiftKey && !this.world.drone?.active && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) this.resetTo('gate'); });
     return d;
   }
   say(msg) { this.msg = msg; this.msgT = this.t; this.hud.querySelector('#gnd-m').textContent = msg; }
   showHud() {
     if (!this.hud || (this.t - (this._hudT || -1) < 0.15)) return; this._hudT = this.t;
     const gs = Math.abs(this.u) * KT, park = !!this.sim.val('parkBrake.handle');
-    this.hud.querySelector('#gnd-v').textContent = `GS ${gs.toFixed(0)} kt · HDG ${String(Math.round(this.hdg) % 360).padStart(3, '0')}°`;
+    const I = this.fm.info();
+    this.hud.querySelector('#gnd-v').textContent = I.onGround && I.ias < 40 ? `GS ${gs.toFixed(0)} kt · HDG ${String(Math.round(this.hdg) % 360).padStart(3, '0')}°`
+      : `IAS ${I.ias.toFixed(0)} kt · ALT ${Math.round(I.alt / 10) * 10} ft · V/S ${Math.round(I.vs / 50) * 50} · HDG ${String(Math.round(I.hdg) % 360).padStart(3, '0')}°`;
     const steer = this.steeringAvailable() ? `steer ${this.steer > 0.5 ? 'R' : this.steer < -0.5 ? 'L' : ''}${Math.abs(Math.round(this.steer))}°` : 'no nose-wheel steering (yellow hyd / A-SKID)';
-    this.hud.querySelector('#gnd-s').textContent = `${park ? 'PARK BRAKE' : this.brake > 0.1 ? 'BRAKES' : 'brakes off'} · ${this.tug ? 'tug pushing' : steer}`;
+    const conf = ['0', '1+F', '2', '3', 'FULL'][Math.round(I.flaps)] + (Math.abs(I.flaps - Math.round(I.flaps)) > 0.02 ? '…' : ''), gr = I.gear > 0.99 ? 'gear DN' : I.gear < 0.01 ? 'gear UP' : 'gear …';
+    this.hud.querySelector('#gnd-s').textContent = I.onGround ? `${park ? 'PARK BRAKE' : this.brake > 0.1 ? 'BRAKES' : 'brakes off'} · ${this.tug ? 'tug pushing' : steer} · flaps ${conf}`
+      : `flaps ${conf} · ${gr}${I.spoil > 0.05 ? ' · SPEED BRK' : ''} · pitch ${I.pitch.toFixed(0)}° bank ${I.roll.toFixed(0)}°${I.stall ? ' · STALL' : ''}`;
     if (this.msg && this.t - this.msgT > 12) { this.msg = null; this.hud.querySelector('#gnd-m').textContent = ''; }
   }
 }

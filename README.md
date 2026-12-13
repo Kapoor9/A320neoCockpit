@@ -68,6 +68,10 @@ moving down walks back through the recording 1.4× slower.
 
 - Engine acceleration/deceleration between thrust levels is not smooth enough yet (owner feedback).
 
+## Flying
+
+`src/world/flight.js` is a six-degree-of-freedom flight model: lift, drag and side force from angle of attack, sideslip, flaps, spoilers and gear (with stall and ground effect), pitch / roll / yaw moments and damping, under-wing thrust, and landing gear as oleo springs with tyre friction, brakes and nose-wheel steering. Airbus normal law: the sidestick asks for load factor (neutral holds the flight path, auto-trim) and roll rate (neutral holds the bank to 33°), with pitch, bank, angle-of-attack and overspeed protections, turn coordination and a yaw damper; direct law on the ground. Controls: **V** mouse sidestick (the pointer is the stick; V or Esc releases the mouse) or the arrow keys; Q / A thrust; F / Shift+F flaps; G gear; / speed brake (Shift+/ arms the ground spoilers); Z / X tiller and rudder; B brakes; Shift+R back to the gate; the ground panel also has *Start on final*.
+
 ## Credits
 
 Aircraft and cockpit design: **Airbus** (A320neo). All geometry in this repository is

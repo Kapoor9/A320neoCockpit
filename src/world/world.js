@@ -77,18 +77,22 @@ export class World {
       this.scene.add(L.build()); }
     this.photo = new PhotoScenery(this); this.photoOn = false;
     this.hemiDirty = true;
-    this.M = new THREE.Matrix4(); this._e = new THREE.Euler(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._Y = new THREE.Vector3(0, 1, 0);
+    this.M = new THREE.Matrix4(); this._e = new THREE.Euler(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._Y = new THREE.Vector3(0, 1, 0);
   }
   // cockpit frame -> world, from the nose wheel position (E, N) and true heading
   cockpitToWorld(out = this.M) {
-    const p = this.pose;
-    this._q.setFromEuler(this._e.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, 0, 'YXZ'));
-    const off = this._v.copy(COCKPIT_FROM_NOSEGEAR).applyQuaternion(this._q);
-    out.compose(new THREE.Vector3(p.e + off.x, off.y + (p.heave || 0), -p.n + off.z), this._q, new THREE.Vector3(1, 1, 1));
+    const p = this.pose, k = p.shake || [0, 0, 0, 0, 0];
+    this._q.setFromEuler(this._e.set((((p.pitch || 0) + k[3]) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-((p.roll || 0) + k[4]) * Math.PI) / 180, 'YXZ'));
+    const off = this._v.copy(COCKPIT_FROM_NOSEGEAR).add(this._v2.set(k[0], k[1], k[2])).applyQuaternion(this._q);
+    out.compose(new THREE.Vector3(p.e + off.x, (p.h || 0) + off.y + (p.heave || 0), -p.n + off.z), this._q, new THREE.Vector3(1, 1, 1));
     return out;
   }
   // the sun as seen from inside the cockpit (for the cockpit's own sunlight and shadows)
-  sunInCockpit(out = new THREE.Vector3()) { return out.copy(U.sunDir.value).applyAxisAngle(this._Y, (this.pose.hdg * Math.PI) / 180); }
+  sunInCockpit(out = new THREE.Vector3()) {   // the world's sun turned into the aircraft's frame (heading, pitch and bank)
+    const p = this.pose; this._qs = this._qs || new THREE.Quaternion(); this._es = this._es || new THREE.Euler();
+    this._qs.setFromEuler(this._es.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ')).invert();
+    return out.copy(U.sunDir.value).applyQuaternion(this._qs);
+  }
   // moving things: other aircraft and cars (`ownNose`: your nose wheel position, so taxiing traffic keeps clear)
   step(dt, ownNose) { this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); this.placeOwn(); }
   showOwn(on) { on ? this.own.layers.enable(0) : this.own.layers.disable(0); }
@@ -107,8 +111,8 @@ export class World {
   // before the frame is drawn: shadow maps for the current view
   renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }
   placeOwn() {
-    const p = this.pose; this.own.position.set(p.e, p.heave || 0, -p.n);
-    this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, 0, 'YXZ'); this.own.updateMatrixWorld();
+    const p = this.pose; this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
+    this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ'); this.own.updateMatrixWorld();
   }
   setNight(on) {   // night: no sun, dark haze and sky light, every light on
     U.night.value = on ? 1 : 0;
