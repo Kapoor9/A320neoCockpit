@@ -56,10 +56,10 @@ uniform float fogDen, night, photoGain;`;
 const FRAG_BODY = /* glsl */`
 { vec3 col = gl_FragColor.rgb * photoGain * mix(1.0, 0.045, night); col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
   float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
-  float f = 1.0 - exp(-d * fogDen * (0.35 + 0.65 * hk));
-  gl_FragColor.rgb = mix(col, fogCol, clamp(f, 0.0, 0.97)); }`;
+  float f = 1.0 - exp(-d * fogDen * 0.4 * (0.35 + 0.65 * hk));   // lighter haze than our own scenery: the photos carry their own
+  gl_FragColor.rgb = mix(col, fogCol, clamp(f, 0.0, 0.9)); }`;
 
-const GAIN = { value: 0.86 };   // photos already hold their light; this undoes the brightening of the tone mapping
+const GAIN = { value: 0.92 };   // photos already hold their light; this undoes the brightening of the tone mapping
 const matCache = new WeakMap();
 function photoMaterial(src) {
   if (matCache.has(src)) return matCache.get(src);
@@ -128,7 +128,7 @@ export class PhotoScenery {
   setQuality(q) {
     this.quality = q; const t = this.tiles; if (!t) return;
     // lower error target = sharper; cache limits keep weak laptops from running out of memory
-    t.errorTarget = { high: 12, medium: 20, low: 32 }[q] ?? 20;
+    t.errorTarget = { high: 6, medium: 12, low: 24 }[q] ?? 12;
     const mb = { high: 500, medium: 300, low: 160 }[q] ?? 300;
     t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.7 * 1048576;
     t.lruCache.maxSize = { high: 2500, medium: 1500, low: 800 }[q] ?? 1500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.75);
