@@ -149,11 +149,50 @@ export class PhotoScenery {
     t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.75 * 1048576;
     t.lruCache.maxSize = { high: 7000, medium: 4500, low: 2500 }[q] ?? 4500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.8);
     t.downloadQueue.maxJobs = { high: 30, medium: 22, low: 14 }[q] ?? 20; t.parseQueue.maxJobs = { high: 8, medium: 6, low: 4 }[q] ?? 6;
+    this._scouts(q);
+  }
+  // Scout cameras: the tiles load for every camera they are given, not only where you look. Four cameras look all the
+  // way round the aircraft (90 degrees each) and one straight down, and one sits ahead on the flight path looking
+  // forward, so the whole area round the aircraft is loaded - and the area it is flying into before it gets there -
+  // whichever way your head is turned. They are never drawn; their resolution (a share of the screen's) sets how
+  // sharp that all-round detail is: when you turn to look, the view is already there and only sharpens.
+  _scouts(q) {
+    const t = this.tiles; if (!t) return;
+    for (const c of this.scouts || []) t.deleteCamera(c);
+    const spec = { high: { k: 0.75, down: true, ahead: true }, medium: { k: 0.55, down: true, ahead: true }, low: { k: 0.4, down: false, ahead: true } }[q] ?? { k: 0.55, down: true, ahead: true };
+    const far = this.world.camera.far, mk = (yaw, pitch, fov = 90) => { const c = new THREE.PerspectiveCamera(fov, 1, 1.5, far); c.userData = { yaw, pitch }; return c; };
+    this.scouts = [0, 90, 180, 270].map((y) => mk(y, -8));
+    if (spec.down) this.scouts.push(mk(0, -90));
+    if (spec.ahead) { const a = mk(0, -12, 75); a.userData.ahead = true; this.scouts.push(a); }
+    this.scoutK = spec.k;
+    for (const c of this.scouts) t.setCamera(c);
+  }
+  _placeScouts(viewW, viewH) {
+    const t = this.tiles, cam = this.world.camera; if (!this.scouts) return;
+    const p = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld), P = this.world.pose || {};
+    // where the aircraft is heading, from how it moved: the look-ahead camera sits ~40 s ahead (up to 9 km)
+    const now = performance.now();
+    if (this.prevP && now > this.prevT) { const dt = (now - this.prevT) / 1000; const v = p.clone().sub(this.prevP).divideScalar(dt); v.y = 0; this.vel = this.vel ? this.vel.lerp(v, Math.min(1, dt * 2)) : v; }
+    this.prevP = p.clone(); this.prevT = now;
+    const hdg = ((P.hdg ?? 0) * Math.PI) / 180, side = Math.max(256, Math.round(Math.min(viewW, viewH) * this.scoutK));
+    for (const c of this.scouts) {
+      const u = c.userData; let yaw = (u.yaw * Math.PI) / 180;
+      c.position.copy(p);
+      if (u.ahead) {
+        const v = this.vel || new THREE.Vector3(), sp = Math.hypot(v.x, v.z);
+        const dir = sp > 5 ? Math.atan2(v.x, -v.z) : hdg;   // track over the ground, else heading
+        const d = Math.min(9000, sp * 40); c.position.x += Math.sin(dir) * d; c.position.z -= Math.cos(dir) * d; yaw = dir;
+      } else yaw += hdg;
+      c.rotation.set(0, 0, 0); c.rotateY(-yaw); c.rotateX((u.pitch * Math.PI) / 180);
+      c.updateMatrixWorld(true);
+      t.setResolution(c, side, side);
+    }
   }
   // each frame, after the world camera is placed
   update(viewW, viewH) {
     const t = this.tiles; if (!t) return;
     const k = 1 / Math.max(1, devicePixelRatio || 1); t.setResolution(this.world.camera, viewW * k, viewH * k);   // CSS pixels: the same detail on a retina screen
+    this._placeScouts(viewW * k, viewH * k);
     t.update();
     const now = performance.now();
     if (this.loaded && now - this.calib.last > (this.calib.done ? 15000 : 1500)) { this.calib.last = now; this.calibrate(); }
