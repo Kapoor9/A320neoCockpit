@@ -96,7 +96,7 @@ export class PhotoScenery {
       const test = new URLSearchParams(location.search).get('phototest');   // a local tileset, for testing offline
       const tiles = new lib.TilesRenderer(test || undefined);
       if (!test) tiles.registerPlugin(new lib.CesiumIonAuthPlugin({ apiToken: photoPrefs.token, assetId: ASSET, autoRefreshToken: true }));
-      const draco = new DRACOLoader(); draco.setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href);
+      const draco = new DRACOLoader(); draco.setWorkerLimit(Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 2))); draco.setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href);
       tiles.registerPlugin(new lib.GLTFExtensionsPlugin({ dracoLoader: draco }));
       // ECEF -> our frame: east = +x, up = +y, north = -z, origin at the airport reference point
       this.lib = lib; this.tiles = tiles; this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0);
@@ -148,7 +148,11 @@ export class PhotoScenery {
     const mb = { high: 1100, medium: 700, low: 380 }[q] ?? 700;
     t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.75 * 1048576;
     t.lruCache.maxSize = { high: 7000, medium: 4500, low: 2500 }[q] ?? 4500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.8);
-    t.downloadQueue.maxJobs = { high: 30, medium: 22, low: 14 }[q] ?? 20; t.parseQueue.maxJobs = { high: 8, medium: 6, low: 4 }[q] ?? 6;
+    // parsing (decoding the downloaded tiles) was the bottleneck, not the network: with 8 at a time a Mac decoded ~8
+    // tiles a second and hundreds sat waiting, so the city looked half-loaded; 32 at a time decoded ~29 a second
+    const cores = navigator.hardwareConcurrency || 4;
+    t.downloadQueue.maxJobs = { high: 30, medium: 22, low: 14 }[q] ?? 20;
+    t.parseQueue.maxJobs = Math.min({ high: 32, medium: 20, low: 10 }[q] ?? 20, Math.max(6, cores * 3));
     this._scouts(q);
   }
   // Scout cameras: the tiles load for every camera they are given, not only where you look. Four cameras look all the
@@ -159,7 +163,7 @@ export class PhotoScenery {
   _scouts(q) {
     const t = this.tiles; if (!t) return;
     for (const c of this.scouts || []) t.deleteCamera(c);
-    const spec = { high: { k: 0.75, down: true, ahead: true }, medium: { k: 0.55, down: true, ahead: true }, low: { k: 0.4, down: false, ahead: true } }[q] ?? { k: 0.55, down: true, ahead: true };
+    const spec = { high: { k: 0.6, down: true, ahead: true }, medium: { k: 0.45, down: true, ahead: true }, low: { k: 0.35, down: false, ahead: true } }[q] ?? { k: 0.55, down: true, ahead: true };
     const far = this.world.camera.far, mk = (yaw, pitch, fov = 90) => { const c = new THREE.PerspectiveCamera(fov, 1, 1.5, far); c.userData = { yaw, pitch }; return c; };
     this.scouts = [0, 90, 180, 270].map((y) => mk(y, -8));
     if (spec.down) this.scouts.push(mk(0, -90));
