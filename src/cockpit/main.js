@@ -79,12 +79,13 @@ const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 60);
 const { refs } = buildCockpit(scene);
 // the outside world (New York JFK, or Delhi with ?apt=VIDP), drawn first with its own camera; the cockpit is drawn over it
 const world = new World({ lite: LITE });
-if (/[?&](phototest|debug)\b/.test(location.search)) window.__world = world;   // test hook
+if (/[?&](phototest|debug)\b/.test(location.search)) { window.__world = world; }   // test hook
 // drone view: fly around the airport (C); the cockpit is hidden and your aircraft is drawn outside meanwhile
 const drone = new Drone(world, canvas, { onToggle: (on) => { scene.visible = !on; world.showOwn(on); document.getElementById('drone-btn')?.classList.toggle('sel', on); const h = document.getElementById('drone-help'); if (h) h.style.display = on ? 'block' : 'none'; } });
 world.drone = drone;
 renderer.autoClear = false;
 const controls = new CockpitCamera(camera, canvas, scene);
+if (window.__world) window.__cam = controls;   // test hook
 
 // Post-processing: multisampled render + ambient occlusion + tone mapping
 let composer = null, gtao = null, bloom = null, slowGpu = false;
@@ -128,7 +129,7 @@ function setNight(on) {
   world.setNight(on);
   renderer.toneMappingExposure = on ? 1.25 : 1.0; renderer.shadowMap.needsUpdate = true; dirty = 3;
 }
-const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active;
+const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active; stick.cam = controls;
 { const b = document.createElement('button'); b.id = 'stick-btn'; b.textContent = 'Stick (V)'; b.title = 'Fly with the mouse: the pointer is the sidestick (V or Esc to release)'; b.onclick = () => stick.toggle(); bar.appendChild(b); }
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';

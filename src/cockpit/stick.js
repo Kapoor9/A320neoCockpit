@@ -1,7 +1,11 @@
 // The sidestick. Mouse mode (V, or the Stick button): the pointer is the stick and the whole screen is its travel,
 // as in a training simulator: the centre of the screen is neutral, the edges are full deflection; move it up (away from
 // you) for nose up, down for nose down, left / right to roll. A cross marks the centre and a dot shows the stick position.
-// While it is on, the mouse does not turn the view or work cockpit switches (press V or Esc to get the mouse back).
+// While it is on, the mouse does not work cockpit switches (press V or Esc to get the mouse back), but you can still look
+// around: press and hold (click / press the touchpad) and drag to turn your head - the stick holds where it was the whole
+// time - and the wheel / pinch or = and - zoom. When you let go the stick carries on from the same deflection (the
+// pointer's new place is taken as that deflection and eases back to the screen centre over a few seconds), so looking
+// never moves the controls.
 // The arrow keys also work as a stick (up = nose up, down = nose down), springing back to the centre when let go.
 // The output is in the Airbus sense: x right +, y pull +, each -1 ... 1.
 const GAIN = 0.5;   // overall mouse sensitivity (full screen edge = half stick)
@@ -14,7 +18,7 @@ export class Stick {
     o.innerHTML = '<div style="position:absolute;left:-16px;top:-0.5px;width:32px;height:1px;background:rgba(255,255,255,.55)"></div><div style="position:absolute;top:-16px;left:-0.5px;height:32px;width:1px;background:rgba(255,255,255,.55)"></div>'
       + '<div style="position:absolute;left:-24px;top:-24px;width:48px;height:48px;border:1px dashed rgba(255,255,255,.3);border-radius:50%"></div>'
       + '<div id="stick-dot" style="position:fixed;left:0;top:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#ffd23a;box-shadow:0 0 5px #000"></div>'
-      + '<div style="position:fixed;left:50%;bottom:150px;transform:translateX(-50%);font:11px system-ui;color:#dfe6ee;text-shadow:0 0 3px #000;white-space:nowrap">SIDESTICK · the whole screen is the stick · V or Esc to release the mouse</div>';
+      + '<div style="position:fixed;left:50%;bottom:150px;transform:translateX(-50%);font:11px system-ui;color:#dfe6ee;text-shadow:0 0 3px #000;white-space:nowrap">SIDESTICK · the whole screen is the stick · hold + drag to look around · wheel or = / − to zoom · V or Esc to release the mouse</div>';
     document.body.appendChild(o); this.ov = o; this.dot = o.querySelector('#stick-dot');
     const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable;
     addEventListener('keydown', (e) => {
@@ -28,19 +32,43 @@ export class Stick {
     addEventListener('blur', () => this.keys.clear());
     // mouse: position relative to the centre; while on, pointer events on the 3D view are kept from the cockpit
     const block = (e) => { if (this.on && e.target === canvas) { e.stopImmediatePropagation(); e.preventDefault?.(); } };
+    const raw = (e) => [(e.clientX - innerWidth / 2) / (innerWidth * 0.46), (e.clientY - innerHeight / 2) / (innerHeight * 0.44)];
+    this.ox = 0; this.oy = 0; this.look = null;
     addEventListener('pointermove', (e) => {
-      if (!this.on) return; this.px = e.clientX; this.py = e.clientY;
-      this.mx = Math.max(-1, Math.min(1, (e.clientX - innerWidth / 2) / (innerWidth * 0.46))); this.my = Math.max(-1, Math.min(1, (e.clientY - innerHeight / 2) / (innerHeight * 0.44)));
+      if (!this.on) return;
+      if (this.look && e.pointerId === this.look.id) {   // looking around: turn the head, the stick stays put
+        const cam = this.cam, dx = e.clientX - this.look.x, dy = e.clientY - this.look.y; this.look.x = e.clientX; this.look.y = e.clientY;
+        if (cam) { cam.anim = null; const k = (cam.fov / 68) * 0.0042; cam.yaw += dx * k; cam.pitch += dy * k; }
+        block(e); return;
+      }
+      this.px = e.clientX; this.py = e.clientY; const [x, y] = raw(e);
+      this.mx = Math.max(-1, Math.min(1, x + this.ox)); this.my = Math.max(-1, Math.min(1, y + this.oy));
       block(e);
     }, { capture: true });
-    for (const t of ['pointerdown', 'pointerup', 'click', 'dblclick', 'wheel', 'contextmenu']) addEventListener(t, block, { capture: true, passive: false });
+    addEventListener('pointerdown', (e) => {
+      if (this.on && e.target === canvas && !this.look) { this.look = { id: e.pointerId, x: e.clientX, y: e.clientY }; this.ov.classList.add('looking'); }
+      block(e);
+    }, { capture: true, passive: false });
+    const endLook = (e) => {
+      if (this.look && e.pointerId === this.look.id) {   // carry on from the held deflection: no jump in the controls
+        const [x, y] = raw(e); this.ox = this.mx - x; this.oy = this.my - y; this.px = e.clientX; this.py = e.clientY;
+        this.look = null; this.ov.classList.remove('looking');
+      }
+      block(e);
+    };
+    addEventListener('pointerup', endLook, { capture: true }); addEventListener('pointercancel', endLook, { capture: true });
+    // zoom with the wheel / touchpad pinch while flying (the controls under the pointer are not turned)
+    addEventListener('wheel', (e) => { if (this.on && e.target === canvas && this.cam) this.cam.zoom(e.deltaY * 0.0012); block(e); }, { capture: true, passive: false });
+    for (const t of ['click', 'dblclick', 'contextmenu']) addEventListener(t, block, { capture: true, passive: false });
   }
   toggle(on = !this.on) {
-    this.on = on; this.ov.style.display = on ? 'block' : 'none'; if (!on) { this.mx = this.my = 0; }
+    this.on = on; this.ov.style.display = on ? 'block' : 'none'; if (!on) { this.mx = this.my = 0; } this.ox = this.oy = 0; this.look = null;
     document.body.style.cursor = on ? 'crosshair' : ''; this.onToggle?.(on);
   }
   // each frame: the stick position with a small dead zone and a gentle curve (fine control near the centre)
   update(dt) {
+    // after a look-around the pointer's offset eases away (~4 s), so the screen centre becomes neutral again
+    if (!this.look && (this.ox || this.oy)) { const k = Math.exp(-dt / 4), dx = this.ox * (1 - k), dy = this.oy * (1 - k); this.ox -= dx; this.oy -= dy; this.mx = Math.max(-1, Math.min(1, this.mx - dx)); this.my = Math.max(-1, Math.min(1, this.my - dy)); if (Math.abs(this.ox) + Math.abs(this.oy) < 1e-4) this.ox = this.oy = 0; }
     const K = this.keys, tx = (K.has('arrowright') ? 1 : 0) - (K.has('arrowleft') ? 1 : 0), ty = (K.has('arrowup') ? 1 : 0) - (K.has('arrowdown') ? 1 : 0);
     const rate = (cur, tgt) => cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * (tgt ? 2.2 : 4));
     this.kx = rate(this.kx, tx * 0.4); this.ky = rate(this.ky, ty * 0.35);
