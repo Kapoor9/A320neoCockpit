@@ -145,9 +145,9 @@ export class PhotoScenery {
     // the error target is in CSS pixels (see update): ~8 keeps buildings sharp near you and still loads the city
     // miles away; the cache must be big enough for the whole view, or far tiles are refused
     t.errorTarget = { high: 8, medium: 12, low: 20 }[q] ?? 12;
-    const mb = { high: 1100, medium: 700, low: 380 }[q] ?? 700;
-    t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.75 * 1048576;
-    t.lruCache.maxSize = { high: 7000, medium: 4500, low: 2500 }[q] ?? 4500; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.8);
+    const mb = { high: 1800, medium: 1000, low: 450 }[q] ?? 1000;
+    t.lruCache.maxBytesSize = mb * 1048576; t.lruCache.minBytesSize = mb * 0.92 * 1048576;   // keep tiles until the cache is really full
+    t.lruCache.maxSize = { high: 14000, medium: 8000, low: 3000 }[q] ?? 8000; t.lruCache.minSize = Math.round(t.lruCache.maxSize * 0.92);
     // parsing (decoding the downloaded tiles) was the bottleneck, not the network: with 8 at a time a Mac decoded ~8
     // tiles a second and hundreds sat waiting, so the city looked half-loaded; 32 at a time decoded ~29 a second
     const cores = navigator.hardwareConcurrency || 4;
@@ -163,7 +163,10 @@ export class PhotoScenery {
   _scouts(q) {
     const t = this.tiles; if (!t) return;
     for (const c of this.scouts || []) t.deleteCamera(c);
-    const spec = { high: { k: 0.6, down: true, ahead: true }, medium: { k: 0.45, down: true, ahead: true }, low: { k: 0.35, down: false, ahead: true } }[q] ?? { k: 0.55, down: true, ahead: true };
+    // k = the scouts' sharpness as a share of what you see when you look (1 = the same): at 1 nothing changes
+    // when you turn your head - the tiles there are already the ones you need, and the ones you looked at before stay
+    // in use, so they are not dropped (tiles nobody needs are what the cache throws away, and their pending loads)
+    const spec = { high: { k: 1, down: true, ahead: true }, medium: { k: 0.75, down: true, ahead: true }, low: { k: 0.45, down: false, ahead: true } }[q] ?? { k: 0.75, down: true, ahead: true };
     const far = this.world.camera.far, mk = (yaw, pitch, fov = 90) => { const c = new THREE.PerspectiveCamera(fov, 1, 1.5, far); c.userData = { yaw, pitch }; return c; };
     this.scouts = [0, 90, 180, 270].map((y) => mk(y, -8));
     if (spec.down) this.scouts.push(mk(0, -90));
@@ -178,7 +181,9 @@ export class PhotoScenery {
     const now = performance.now();
     if (this.prevP && now > this.prevT) { const dt = (now - this.prevT) / 1000; const v = p.clone().sub(this.prevP).divideScalar(dt); v.y = 0; this.vel = this.vel ? this.vel.lerp(v, Math.min(1, dt * 2)) : v; }
     this.prevP = p.clone(); this.prevT = now;
-    const hdg = ((P.hdg ?? 0) * Math.PI) / 180, side = Math.max(256, Math.round(Math.min(viewW, viewH) * this.scoutK));
+    // same pixels per degree as the main view (at its normal 68 degree field, not zoomed): a 90 degree camera needs
+    // viewH / tan(34 deg) = 1.48 x the screen height for that
+    const hdg = ((P.hdg ?? 0) * Math.PI) / 180, side = Math.max(256, Math.round((viewH / Math.tan((34 * Math.PI) / 180)) * this.scoutK));
     for (const c of this.scouts) {
       const u = c.userData; let yaw = (u.yaw * Math.PI) / 180;
       c.position.copy(p);
