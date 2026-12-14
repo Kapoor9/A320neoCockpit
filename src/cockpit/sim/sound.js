@@ -118,7 +118,8 @@ export class CockpitSound {
       if (!on && P.eng[i]) a.engineStop(n);
       P.eng[i] = on;
     });
-    if (S.eng) { const tla = Math.max(...S.eng.map((E, i) => (E.running ? S.tla[i] : 0))); a.setThrust(tla < 6 ? 'IDLE' : tla < 17 ? 'N45' : tla < 28 ? 'CL' : 'FLX'); }
+    // engine sound follows N1 (the running engines' highest), not the lever: the blend does the rest
+    if (S.eng) { const run = S.eng.filter((E) => E.running); if (run.length) a.setN1(Math.max(...run.map((E) => E.n1))); }
     // master warning (continuous repetitive chime) and master caution (single chime)
     a.masterWarning(!!S.crc && !!S.elec.dcEss);
     if (S.masterCaut && !P.mc && S.elec.dcEss) a.masterCaution();

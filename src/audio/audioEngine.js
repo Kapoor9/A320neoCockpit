@@ -1,25 +1,26 @@
 // A320neo cockpit audio engine
 // - Ambience runs endlessly underneath everything (sample-accurate loop).
 // - Every event sound is a clean layer on top; no second ambience is ever added.
-// - Engine thrust: steady loops at IDLE / 45 / CL / FLX-MCT, and the real recorded
-//   spool-up between them. Spool-down walks the same recording backwards, slower.
+// - Engine thrust: four steady recordings (idle, 45 % N1, CL, FLX/MCT) blended continuously by the engines' N1
+//   (EngineBlend, below).
 
 const SOUND_DIR = new URL('../../public/sounds/', import.meta.url).href;
 
-// Positions in the takeoff recording (seconds) used for transitions.
-// up master  = the recording itself (0..12 s)
-// down master= the recording walked backwards from 7.2 s to 0.4 s at 1/1.4 speed
-// One point in the spool-up recording per mode (fan tone: IDLE ~434 Hz, N45 ~530, CL ~750, FLX ~870). Transitions
-// start and end exactly there, and each mode's loop is a frozen continuation of that same point
-// (tools/audio/build_thrust_loops.py), so arriving in a mode just carries on the sound it reached.
-const THRUST_POS = { IDLE: 1.6, N45: 3.0, CL: 5.45, FLX: 7.2 };
-const UP_FROM = THRUST_POS, UP_TO = THRUST_POS, DOWN_FROM = THRUST_POS, DOWN_TO = THRUST_POS;
-// equal-power crossfade curves (no loudness dip in the middle, unlike a linear fade between two noises)
-const XF_IN = new Float32Array(64).map((_, i) => Math.sin((i / 63) * Math.PI / 2));
-const XF_OUT = new Float32Array(64).map((_, i) => Math.cos((i / 63) * Math.PI / 2));
-const DOWN_SLOW = 1.4;
-const ORDER = ['IDLE', 'N45', 'CL', 'FLX'];
+// Engine sound: N1-driven blend of four steady recordings (MSFS / Wwise "blend track" style). The recordings are
+// points on one continuous power spectrum, placed at the N1 the sim's engine (LEAP-1A model in sim/systems.js)
+// actually runs at for them:
+//   IDLE  19.6 % N1  (ground idle)
+//   N45   45   % N1  (the "45 %" recording; its fan blade-pass tone, ~527 Hz, is what a LEAP-1A fan with 18 blades
+//                     makes at 45 % N1: 0.45 x 3856 rpm / 60 x 18 = 521 Hz)
+//   CL    80.6 % N1  (levers in the CL detent)
+//   FLX   87   % N1  (FLX/MCT detent; TOGA, 93 %, carries on from it)
+// Between two neighbours the pair is equal-power crossfaded across the whole gap, so there is never a switch, and
+// only those two are heard; the others keep running silently in step (all four loops are the same length and
+// started together, so their playback positions never drift apart and nothing restarts when weights change).
+const ENG_POINTS = [['IDLE', 19.6], ['N45', 45], ['CL', 80.6], ['FLX', 87]];
 const LOOP_FILE = { IDLE: 'eng_idle_loop', N45: 'eng_n45_loop', CL: 'eng_cl_loop', FLX: 'eng_flx_loop' };
+const PITCH_EXP = 0.3, PITCH_MIN = 0.9, PITCH_MAX = 1.1;   // pitch = (N1 / the recording's N1)^0.3, held within +-10 %
+const SEAM = 0.03;                                         // loop seam crossfade (s), baked in at load
 
 const CLICK_TYPES = [
   'pushbutton', 'toggle', 'guard_open', 'guard_close', 'knob_detent', 'knob_pushpull',
@@ -61,7 +62,7 @@ export class CockpitAudio {
 
     const names = [
       'ambience_loop', 'ac_air_loop', 'bat_power_up', 'ext_pwr_on', 'apu_start', 'apu_run_loop', 'apu_stop',
-      'eng_start', 'eng_shutdown', 'eng_up_master', 'eng_down_master',
+      'eng_start', 'eng_shutdown',
       ...Object.values(LOOP_FILE),
       'master_warning_loop', 'master_caution', 'fire_test_full',
       'ap_disconnect', 'ap_disconnect_cycle', 'chime_signs',
@@ -87,7 +88,7 @@ export class CockpitAudio {
     // Level-match the end of the start sequence to the idle loop.
     this.startGain = this.buffers.has('eng_idle_loop') && this.buffers.has('eng_start') ? this._rms('eng_idle_loop') / this._rms('eng_start', -3) : 1;
     this.ready = true;
-    this.thrust = new ThrustVoice(this);
+    this.thrust = new EngineBlend(this);
     this.emit('ready');
   }
 
@@ -221,105 +222,103 @@ export class CockpitAudio {
   }
   runningCount() { return this.eng ? Object.values(this.eng).filter((s) => s === 'running').length : 0; }
 
-  // Thrust levers: 'IDLE' | 'N45' | 'CL' | 'FLX'
-  setThrust(detent) { this.thrust.setTarget(detent); }
+  // The engines' N1 (%), as the sim computes it; the sound follows it continuously (see EngineBlend)
+  setN1(n1) { this.thrust.setN1(n1); }
 }
 
-// Plays the engine thrust sound for the aircraft (both engines' levers together).
-class ThrustVoice {
+// A loop with its seam made seamless: the last SEAM seconds are equal-power crossfaded into the first SEAM seconds
+// and the start is trimmed by the same amount, so the end flows straight into the beginning. The recording itself is
+// otherwise untouched (no gain change, no processing). Built once at load.
+function seamless(ctx, buf) {
+  const L = Math.round(SEAM * buf.sampleRate), N = buf.length - L;
+  const out = ctx.createBuffer(buf.numberOfChannels, N, buf.sampleRate);
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const x = buf.getChannelData(ch), y = out.getChannelData(ch);
+    y.set(x.subarray(L, N));   // y[i] = x[L + i]; at the wrap y[N-1] ~ x[L-1] runs into y[0] = x[L]
+    for (let j = 0; j < L; j++) { const k = (j + 0.5) / L; y[N - L + j] = x[N + j] * Math.cos(k * Math.PI / 2) + x[j] * Math.sin(k * Math.PI / 2); }
+  }
+  return out;
+}
+
+// The engine sound for the aircraft (both engines together), driven by N1. Runs on its own 25 Hz control timer,
+// independent of the 3D rendering; all nodes are made once, when the engines first run.
+class EngineBlend {
   constructor(audio) {
     this.a = audio; this.c = audio.ctx;
     this.out = this.c.createGain(); this.out.gain.value = 0;
     this.out.connect(audio.bus.engines);
-    this.state = 'IDLE';          // steady detent, or 'MOVING'
-    this.target = 'IDLE';
-    this.voice = null;            // current playing voice
-    this.seg = null;              // {dir, fromPos, toPos, t0}
-    this.running = 0;
+    this.bufs = ENG_POINTS.map(([k]) => audio.buffers.get(LOOP_FILE[k])).map((b) => (b ? seamless(this.c, b) : null));
+    // headroom: two neighbours at equal power can sum to sqrt(pA^2 + pB^2) in the worst case; scale so that never
+    // passes -1 dBFS (CL + FLX peak at about -0.1 dBFS together otherwise)
+    const pk = this.bufs.map((b) => { if (!b) return 0; let m = 0; for (let ch = 0; ch < b.numberOfChannels; ch++) { const d = b.getChannelData(ch); for (let i = 0; i < d.length; i += 2) { const v = Math.abs(d[i]); if (v > m) m = v; } } return m; });
+    let worst = 0; for (let i = 0; i + 1 < pk.length; i++) worst = Math.max(worst, Math.hypot(pk[i], pk[i + 1]));
+    this.trim = Math.min(1, 0.891 / Math.max(1e-6, worst));
+    this.running = 0; this.voices = null;
+    this.n1In = ENG_POINTS[0][1]; this.n1 = this.n1In; this.n1Prev = this.n1; this.acc = 0;
   }
-  levelGain() { return { IDLE: 1, N45: 1, CL: 1, FLX: 1 }[this.state] ?? 1; }
+  levelGain() { return 1; }
+  setN1(n1) { if (Number.isFinite(n1)) this.n1In = n1; }
 
   setRunning(count, fade = 1.0) {
     this.running = count;
-    const g = count === 2 ? 1 : count === 1 ? 0.72 : 0;
-    const t = this.c.currentTime; const p = this.out.gain;
+    const g = (count === 2 ? 1 : count === 1 ? 0.72 : 0) * this.trim;
+    const t = this.c.currentTime, p = this.out.gain;
     p.cancelScheduledValues(t); p.setValueAtTime(p.value, t); p.linearRampToValueAtTime(g, t + fade);
-    if (count > 0 && !this.voice) this._startLoop(this.state === 'MOVING' ? this.target : this.state, 0.05);
-    if (count === 0 && this.voice) { const v = this.voice; setTimeout(() => this.a.fadeOut(v, 0.1), fade * 1000); this.voice = null; }
+    if (count > 0 && !this.voices) this._start();
+    if (count === 0 && this.voices) { const vs = this.voices; this.voices = null; clearInterval(this.timer); setTimeout(() => vs.forEach((v) => { try { v.src.stop(); } catch { /* stopped */ } }), fade * 1000 + 100); }
   }
 
-  _mk(name, { loop = false, offset = 0, duration, when, gain = 1 } = {}) {
-    const src = this.c.createBufferSource(); src.buffer = this.a.buffers.get(name); src.loop = loop;
-    const g = this.c.createGain(); g.gain.value = gain;
-    src.connect(g).connect(this.out);
-    if (duration != null && !loop) src.start(when, offset, duration); else src.start(when, offset);
-    return { src, gain: g };
+  _start() {
+    const t = this.c.currentTime + 0.05;
+    this.n1 = this.n1Prev = this.n1In;
+    // every loop starts at the same moment and the same offset, so they stay in step for good
+    const off = Math.random() * 6;
+    this.voices = this.bufs.map((buf) => {
+      if (!buf) return null;
+      const src = this.c.createBufferSource(); src.buffer = buf; src.loop = true;
+      const g = this.c.createGain(); g.gain.value = 0;
+      src.connect(g).connect(this.out); src.start(t, off % buf.duration);
+      return { src, gain: g };
+    });
+    this._apply(0.02);
+    this.last = performance.now();
+    this.timer = setInterval(() => this._tick(), 40);
   }
 
-  // Equal-power fades built from short linear steps (sin / cos shape). Plain ramps can be cut off and
-  // re-scheduled at any moment, which curve automation cannot (it refuses overlapping events -> silence).
-  _hold(g, t) { if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { const v = g.value; g.cancelScheduledValues(t); g.setValueAtTime(v, t); } }
-  _shape(g, at, dur, from, to, rising) {
-    const n = 10; g.setValueAtTime(from, at);
-    for (let i = 1; i <= n; i++) { const x = (i / n) * Math.PI / 2; const k = rising ? Math.sin(x) : 1 - Math.cos(x); g.linearRampToValueAtTime(from + (to - from) * k, at + (dur * i) / n); }
+  // weights of the four recordings at this N1: equal power between the two neighbours, zero for the rest
+  static weights(n1) {
+    const P = ENG_POINTS.map(([, v]) => v), w = P.map(() => 0);
+    if (n1 <= P[0]) { w[0] = 1; return w; }
+    if (n1 >= P[P.length - 1]) { w[P.length - 1] = 1; return w; }
+    let i = 0; while (n1 > P[i + 1]) i++;
+    const x = (n1 - P[i]) / (P[i + 1] - P[i]);
+    w[i] = Math.cos(x * Math.PI / 2); w[i + 1] = Math.sin(x * Math.PI / 2);
+    return w;
   }
-  _in(v, at, dur) { const g = v.gain.gain; this._hold(g, this.c.currentTime); this._shape(g, Math.max(at, this.c.currentTime), dur, 0, 1, true); }
-  _out(v, at, dur) {
-    if (!v) return; const g = v.gain.gain; const now = this.c.currentTime;
-    if (at > now + 0.005) { g.setValueAtTime(1, at); this._shapeLater(g, at, dur); }      // later: queued after its fade-in
-    else { this._hold(g, now); this._shape(g, now, dur, g.value, 0, false); at = now; }   // now: from whatever level it has
-    try { v.src.stop(at + dur + 0.05); } catch { /* already stopped */ }
-  }
-  _shapeLater(g, at, dur) { const n = 10; for (let i = 1; i <= n; i++) { const x = (i / n) * Math.PI / 2; g.linearRampToValueAtTime(Math.cos(x), at + (dur * i) / n); } }
+  static rate(n1, ref) { return Math.min(PITCH_MAX, Math.max(PITCH_MIN, Math.pow(Math.max(1, n1) / ref, PITCH_EXP))); }
 
-  _startLoop(detent, xf = 0.4, at = null) {
-    const t = at ?? this.c.currentTime;
-    const buf = this.a.buffers.get(LOOP_FILE[detent]);
-    const v = this._mk(LOOP_FILE[detent], { loop: true, offset: Math.random() * buf.duration * 0.8, when: t, gain: 0 });
-    this._in(v, t, xf);
-    if (this.voice) this._out(this.voice, t, xf);
-    this.voice = v; this.state = detent; this.seg = null; this.pending = null;
-    this.a.emit('thrust', { state: detent });
-    return v;
+  _tick() {
+    const now = performance.now(), dt = Math.min(0.2, (now - this.last) / 1000); this.last = now;
+    // the sim's N1 already spools like the engine (it lags the levers); a little more smoothing here takes out the
+    // steps of its 10 Hz updates, so no change ever arrives as a jump
+    this.n1 += (this.n1In - this.n1) * (1 - Math.exp(-dt / 0.18));
+    const rate = (this.n1 - this.n1Prev) / Math.max(dt, 1e-3); this.n1Prev = this.n1;
+    this.acc += (rate - this.acc) * (1 - Math.exp(-dt / 0.35));   // smoothed spool rate, % N1 per second
+    this._apply(0.08);
   }
 
-  // Where in the recording the sound is right now (seconds).
-  _currentPos() {
-    if (this.seg) {
-      const el = this.c.currentTime - this.seg.t0;
-      if (this.seg.dir > 0) return Math.min(this.seg.toPos, this.seg.fromPos + el);
-      return Math.max(this.seg.toPos, this.seg.fromPos - el / DOWN_SLOW);
-    }
-    return null;
-  }
-
-  setTarget(detent) {
-    if (detent === this.target && this.running && this.voice) return;   // already there or on the way
-    this.target = detent;
-    if (!this.running) { this.state = detent; return; }
-    // a hand-over already scheduled for an earlier target is cancelled
-    if (this.pending) { const p = this.pending; this.pending = null; if (p.at > this.c.currentTime) { try { p.v.src.stop(); } catch { /* not started */ } } else this._out(p.v, this.c.currentTime, 0.3); }
-    const cur = this._currentPos() ?? THRUST_POS[this.state];
-    const toPos = THRUST_POS[detent];
-    if (Math.abs(toPos - cur) < 0.02) { if (this.state !== detent) this._startLoop(detent, 0.5); return; }
-    const dir = toPos > cur ? 1 : -1, fromPos = cur;
-    const t = this.c.currentTime; const xs = 0.35, xa = 0.7;   // start / arrival crossfades
-    let v, dur;
-    if (dir > 0) { dur = toPos - fromPos; v = this._mk('eng_up_master', { offset: fromPos, duration: dur + xa, when: t, gain: 0 }); }
-    else { const o = (7.2 - fromPos) * DOWN_SLOW; dur = (fromPos - toPos) * DOWN_SLOW; v = this._mk('eng_down_master', { offset: o, duration: dur + xa, when: t, gain: 0 }); }
-    // the recording takes over from where the sound is (same point, same pitch), equal-power
-    this._in(v, t, xs); if (this.voice) this._out(this.voice, t, xs);
-    this.voice = v; this.state = 'MOVING';
-    this.seg = { dir, fromPos, toPos, t0: t };
-    this.a.emit('thrust', { state: 'MOVING', to: detent });
-    // arrival, on the audio clock: the mode's loop (a continuation of this very point) fades in across the
-    // moment of arrival while the recording fades out - no jump in pitch or level
-    const at = t + Math.max(xs, dur - xa / 2);
-    const loop = this._mk(LOOP_FILE[detent], { loop: true, offset: Math.random() * this.a.buffers.get(LOOP_FILE[detent]).duration * 0.8, when: at, gain: 0 });
-    this._in(loop, at, xa); this._out(v, at, xa);
-    this.pending = { v: loop, at };
-    clearTimeout(this._segTimer);
-    this._segTimer = setTimeout(() => { if (this.pending && this.pending.v === loop) { this.voice = loop; this.state = detent; this.seg = null; this.pending = null; this.a.emit('thrust', { state: detent }); } }, (at - t + xa) * 1000);
+  _apply(tc) {
+    if (!this.voices) return;
+    const t = this.c.currentTime, w = EngineBlend.weights(this.n1);
+    // spooling: a touch more presence while accelerating (up to +1 dB) and a touch less while running down (to -0.7 dB),
+    // with the fan tone leading by up to 1 % - progressive, never a jump
+    const up = Math.max(0, Math.min(1, this.acc / 8)), down = Math.max(0, Math.min(1, -this.acc / 8));
+    const dyn = 1 + 0.12 * up - 0.08 * down, lead = 1 + 0.01 * up - 0.006 * down;
+    this.voices.forEach((v, i) => {
+      if (!v) return;
+      v.gain.gain.setTargetAtTime(w[i] * dyn, t, tc);
+      v.src.playbackRate.setTargetAtTime(EngineBlend.rate(this.n1, ENG_POINTS[i][1]) * lead, t, tc);
+    });
   }
 }
 
