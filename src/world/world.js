@@ -8,6 +8,7 @@ import { LIGHT_PX, buildAirfieldLights, LightSet } from './lights.js';
 import { buildPavement } from './pavement.js';
 import { buildSky, buildGround, buildRoads, buildBuildings, buildTrees, buildFence, buildSigns, buildParked } from './scenery.js';
 import { airlinerGeometry, airlinerMaterial } from './models.js';
+import { loadOwnModel } from './ownModel.js';
 import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND } from './airport.js';
@@ -65,7 +66,8 @@ export class World {
     this.lights = buildAirfieldLights(); this.scene.add(this.lights);
     this.traffic = new Traffic(this, this.parked);
     // your own aircraft, seen from outside (drone view); it always casts its shadow
-    this.ownGear = { value: 1 }; this.own = new THREE.Mesh(this.airliner.geo, airlinerMaterial(this.ownGear)); this.own.frustumCulled = false; this.own.layers.set(1); this.scene.add(this.own);
+    this.ownGear = { value: 1 }; this.own = new THREE.Group(); this.ownSimple = new THREE.Mesh(this.airliner.geo, airlinerMaterial(this.ownGear)); this.ownSimple.frustumCulled = false; this.ownSimple.layers.set(1); this.own.add(this.ownSimple); this.scene.add(this.own);
+    this.ownShown = false;
     // what casts shadows: buildings, the terminal and tower, jet bridges, trees, aircraft (yours too, also from the cockpit)
     this.scene.traverse((o) => { if (o.isMesh && !/^(ground|sky)$/.test(o.name) && (o.isInstancedMesh || o.parent?.name === 'buildings' || o.parent?.parent?.name === 'buildings' || o === this.parked)) o.layers.enable(1); });
     for (const o of [this.parked, this.traffic.mesh]) o.layers.enable(1);
@@ -95,7 +97,15 @@ export class World {
   }
   // moving things: other aircraft and cars (`ownNose`: your nose wheel position, so taxiing traffic keeps clear)
   step(dt, ownNose) { this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); this.placeOwn(); }
-  showOwn(on) { on ? this.own.layers.enable(0) : this.own.layers.disable(0); }
+  showOwn(on) {
+    this.ownShown = on; this.own.traverse((o) => { if (o.isMesh) on ? o.layers.enable(0) : o.layers.disable(0); });
+    // the detailed A320neo (7 MB) loads the first time you look at your aircraft from outside; until then, and if it
+    // fails, the simple shape stands in
+    if (on && !this.ownLoading) {
+      this.ownLoading = true;
+      loadOwnModel('./assets/models/a320neo.glb').then((m) => { this.ownModel = m; this.own.remove(this.ownSimple); this.own.add(m); this.placeOwn(); this.showOwn(this.ownShown); }).catch((e) => console.warn('own model', e));
+    }
+  }
   // quality preset: shadow map sizes (none on Low) and the 3D grass
   setQuality(q) {
     if (q === this.quality) return; this.quality = q;
@@ -111,7 +121,7 @@ export class World {
   // before the frame is drawn: shadow maps for the current view
   renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }
   placeOwn() {
-    const p = this.pose; this.ownGear.value = p.gear ?? 1; this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
+    const p = this.pose; this.ownGear.value = p.gear ?? 1; this.ownModel?.userData.setGear(this.ownGear.value); this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
     this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ'); this.own.updateMatrixWorld();
   }
   setNight(on) {   // night: no sun, dark haze and sky light, every light on

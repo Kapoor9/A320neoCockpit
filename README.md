@@ -71,6 +71,7 @@ moving down walks back through the recording 1.4× slower.
 ## Airports
 
 Pick the airport in the **✈ menu** at the top (it reloads there and remembers your choice): **New York JFK** (default), **Singapore Changi** (start at gate B6; Singapore Ground 124.3, Tower 118.6) or **Delhi**. `?apt=WSSS` / `?apt=KJFK` / `?apt=VIDP` in the address works too. JFK and Changi ground layouts come from FlightGear TerraSync data (GPL-2.0-or-later), converted by `tools/world/apt_from_flightgear.py`.
+- Aircraft exterior (drone view): the FlightGear A320-family model (https://github.com/legoboyvdlp/A320-family, GPL v2, by Josh Davidson, Jonathan Redpath, merspieler, Matthew Maring, Thorsten Herrmann, Semir Gebran), repainted in an original livery. See assets/models/README.md. The A320neo is an Airbus design; this is an independent fan project, not affiliated with or endorsed by Airbus.
 
 ## Map, autopilot and ILS
 
