@@ -57,7 +57,7 @@ uniform float fogDen, night, photoGain;`;
 const FRAG_BODY = /* glsl */`
 { vec3 col = gl_FragColor.rgb * photoGain * mix(1.0, 0.045, night); col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
   float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
-  float f = 1.0 - exp(-d * fogDen * 0.4 * (0.35 + 0.65 * hk));   // lighter haze than our own scenery: the photos carry their own
+  float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk)));   // light haze only: far scenery stays clearly visible (the photos carry their own)
   gl_FragColor.rgb = mix(col, fogCol, clamp(f, 0.0, 0.9)); }`;
 
 const GAIN = { value: 0.92 };   // photos already hold their light; this undoes the brightening of the tone mapping
