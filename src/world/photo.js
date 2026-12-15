@@ -200,7 +200,15 @@ export class PhotoScenery {
   // each frame, after the world camera is placed
   update(viewW, viewH) {
     const t = this.tiles; if (!t) return;
-    const k = 1 / Math.max(1, devicePixelRatio || 1); t.setResolution(this.world.camera, viewW * k, viewH * k);   // CSS pixels: the same detail on a retina screen
+    const k = 1 / Math.max(1, devicePixelRatio || 1);   // CSS pixels: the same detail on a retina screen
+    // zoom memory: zooming in loads finer tiles; zooming back out used to drop straight back to the coarse ones (the
+    // "melting"). The detail now follows the most zoomed-in view of the last ~30 s, easing back slowly after that, so
+    // what you zoomed into stays sharp when you zoom out again.
+    const fov = this.world.camera.fov || 68, now = performance.now(), dtz = Math.min(0.5, (now - (this.zT || now)) / 1000); this.zT = now;
+    if (!this.lodFov || fov < this.lodFov) { this.lodFov = fov; this.lodHold = now; }
+    else if (now - this.lodHold > 30000) this.lodFov = Math.min(fov, this.lodFov + 2 * dtz);
+    const zs = Math.min(2, Math.tan((fov * Math.PI) / 360) / Math.tan((this.lodFov * Math.PI) / 360));
+    t.setResolution(this.world.camera, viewW * k * zs, viewH * k * zs);
     this._placeScouts(viewW * k, viewH * k);
     t.update();
     const now = performance.now();
