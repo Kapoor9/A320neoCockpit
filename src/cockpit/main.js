@@ -258,3 +258,21 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const snd = document.createElement('button'); snd.textContent = 'Sound: on'; snd.onclick = () => { const on = !systems.sound.enabled; systems.sound.setEnabled(on); snd.textContent = 'Sound: ' + (on ? 'on' : 'off'); }; st.appendChild(snd);
   const er = document.createElement('button'); er.textContent = 'Engines running'; er.title = 'Both engines at idle, parked'; er.onclick = () => { applyPreset(sim, systems, 'running'); renderer.shadowMap.needsUpdate = true; };
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
+
+// build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
+{ const BUILD = '15-Dec-b';
+  const box = document.createElement('div'); box.id = 'scn-info';
+  box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
+  document.body.appendChild(box);
+  let on = false;
+  addEventListener('keydown', (e) => { if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) on = !on; });
+  setInterval(() => {
+    const ph = world.photo, t = ph?.tiles;
+    if (!on || !t) { box.textContent = 'build ' + BUILD + (on ? '  · scenery off' : '  · I = scenery info'); return; }
+    const s = t.stats, mb = Math.round(t.lruCache.cachedBytes / 1048576), max = Math.round(t.lruCache.maxBytesSize / 1048576);
+    box.textContent = `build ${BUILD} · scenery ${ph.state} · quality ${ph.quality}\n` +
+      `tiles ready ${s.loaded} · shown ${s.visible} · needed ${t.lruCache.usedSet.size}\n` +
+      `downloading ${s.downloading + s.queued} · unpacking ${s.parsing} · refused ${s.refused}\n` +
+      `memory ${mb} / ${max} MB · cameras ${t.cameras.length} (all-round x${ph.scoutK})`;
+  }, 500);
+}
