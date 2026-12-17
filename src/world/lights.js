@@ -86,12 +86,12 @@ export function buildAirfieldLights() {
       for (let t = 60; t <= 900; t += 30) for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { const p = r.P(E.sThr + t * E.dir, sd * (9 + k * 1.5)); L.add(p[0], p[1], 0.12, 'white', 0.35, back, 0.3); }
       // approach lights: centreline barrettes every 30 m for 900 m, crossbar at 300 m, sequenced flashers
       for (let t = 30; t <= 900; t += 30) {
-        for (let k = -2; k <= 2; k++) { const p = r.P(E.sThr - t * E.dir, k * 1.05); L.add(p[0], p[1], 0.8 + t * 0.004, 'white', 0.55, back, 0.2); }
-        if (t === 300) for (let k = -15; k <= 15; k += 1.5) { if (Math.abs(k) < 3) continue; const p = r.P(E.sThr - t * E.dir, k); L.add(p[0], p[1], 2, 'white', 0.55, back, 0.2); }
-        if (t >= 330) { const p = r.P(E.sThr - t * E.dir, 0); L.add(p[0], p[1], 1.6 + t * 0.004, [6, 6, 6.5], 0.9, back, 0.1, 2, t / 1800); }
+        for (let k = -2; k <= 2; k++) { const p = r.P(E.sThr - t * E.dir, k * 1.05); L.add(p[0], p[1], 0.35, 'white', 0.55, back, 0.2); }   // on the ground, not on tall masts (none are drawn)
+        if (t === 300) for (let k = -15; k <= 15; k += 1.5) { if (Math.abs(k) < 3) continue; const p = r.P(E.sThr - t * E.dir, k); L.add(p[0], p[1], 0.35, 'white', 0.55, back, 0.2); }
+        if (t >= 330) { const p = r.P(E.sThr - t * E.dir, 0); L.add(p[0], p[1], 0.45, [6, 6, 6.5], 0.9, back, 0.1, 2, t / 1800); }
       }
       // PAPI: four units on the left, 330 m past the threshold; nearest the runway set highest
-      for (let i = 0; i < 4; i++) { const p = r.P(E.sThr + 330 * E.dir, E.dir * (h + 15 + i * 9)); L.add(p[0], p[1], 0.9, 'white', 0.8, back, 0.3, 0, 0, [3.5, 3.17, 2.83, 2.5][i]); }
+      for (let i = 0; i < 4; i++) { const p = r.P(E.sThr + 330 * E.dir, E.dir * (h + 15 + i * 9)); L.add(p[0], p[1], 0.5, 'white', 0.8, back, 0.3, 0, 0, [3.5, 3.17, 2.83, 2.5][i]); }
     }
   }
   // taxiway centreline lights (green, every 30 m) along taxiways, not on runways or stands

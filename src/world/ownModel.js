@@ -84,27 +84,35 @@ export function loadOwnModel(url) {
       if (links) links.visible = u < 0.35;   // side stays and actuators: tucked away with the legs
     };
     root.userData.SWING = SWING;
-    // engine fans: the blades turn about the engine's axis at the real fan speed (N1 100 % = 3,894 rpm on the LEAP-1A),
-    // so a start shows them creeping round, then speeding up; once they would only strobe on screen (above ~6 % N1),
-    // the blurred fan disc takes over and turns slowly, as a camera sees a fast fan
+    // engine fans: the blades turn about the engine's axis with N1 (100 % = 3,894 rpm on the LEAP-1A, 18 blades).
+    // A screen shows the fan as a camera or your eye does: at start-up the blades visibly creep round and speed up;
+    // past a few hundred rpm the 18 blades alias against the frame rate, so as the thrust rises the pattern slows,
+    // stands still, runs backwards, then forwards again - the "wagon wheel" look of a real fan spooling up. It's
+    // computed for a steady 30 Hz view so it looks the same on any screen, and a slight blur builds with speed.
     const fans = {};
     for (const side of ['L', 'R']) {
-      const f = { blades: root.getObjectByName('FanLEAP' + side), disc: root.getObjectByName('FanSpinningLEAP' + side), a: Math.random() * 6 };
+      const f = { blades: root.getObjectByName('FanLEAP' + side), disc: root.getObjectByName('FanSpinningLEAP' + side), a: Math.random() * 6, app: 0 };
       for (const o of [f.blades, f.disc]) {
         if (!o) continue; const m = o.isMesh ? o : o.getObjectByProperty('isMesh', true); if (!m) continue;
         m.geometry.computeBoundingBox(); const c = m.geometry.boundingBox.getCenter(new THREE.Vector3()); c.z = 0;
-        m.geometry.translate(-c.x, -c.y, 0); m.position.add(c); m.userData.spin = m;
+        m.geometry.translate(-c.x, -c.y, 0); m.position.add(c);
         if (o === f.blades) f.bm = m; else f.dm = m;
       }
+      if (f.dm) f.dm.visible = false;
       fans[side] = f;
     }
+    const NB = 18, FV = 30, PER = (2 * Math.PI) / NB, OM = PER * FV;   // blade pitch (rad) and the rate at which the pattern repeats
     root.userData.setFans = (n1L, n1R, dt) => {
       for (const [side, n1] of [['L', n1L], ['R', n1R]]) {
         const f = fans[side]; if (!f.bm) continue;
-        const rps = Math.max(0, n1) * 0.649, blur = n1 > 6;
-        f.a += (blur ? Math.min(rps, 1.4) * 0.35 : rps) * 2 * Math.PI * dt * (side === 'L' ? 1 : 1);
-        f.bm.rotation.z = -f.a; if (f.dm) f.dm.rotation.z = -f.a * 0.7;
-        f.bm.visible = !blur || !f.dm; if (f.dm) f.dm.visible = blur;
+        const w = Math.max(0, n1) * 0.649 * 2 * Math.PI;        // true rad/s
+        // apparent rate: true below ~1 blade step per view frame, folded (aliased) above it
+        const wa = w < OM * 0.5 ? w : w - OM * Math.round(w / OM);
+        f.app += (wa - f.app) * Math.min(1, dt * 6);             // eye / camera smoothing between the folds
+        f.a += f.app * dt;
+        f.bm.rotation.z = -f.a;
+        // a faint shimmer at speed (blades never sit perfectly still on screen)
+        if (w > OM * 0.5) f.bm.rotation.z += Math.sin(f.a * 7.3 + w) * 0.004 * Math.min(1, w / OM);
       }
     };
     root.userData.setFans(0, 0, 0);
