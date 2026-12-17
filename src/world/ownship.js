@@ -204,9 +204,15 @@ export class Ownship {
     // up out of it over the top of a push-over or a bump, sideways in a skid; it also lags the aircraft's rotation a
     // little, so a roll or a pitch-up is felt before it is seen
     { const fs = this.fm.fs || [0, 0, -9.81], H = this.head || (this.head = { p: [0, 0, 0, 0, 0], v: [0, 0, 0, 0, 0] }), w = this.fm.w;
-      const tgt = [clamp(-fs[1] * 0.012, -0.05, 0.05), clamp((fs[2] + 9.81) * 0.0042, -0.07, 0.07), clamp(fs[0] * 0.016, -0.06, 0.06),
-        clamp(fs[0] * 0.18 - (w[1] * 57.3) * 0.06, -2.5, 2.5), clamp(-(w[0] * 57.3) * 0.07, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
-      const om = 7, ze = 0.65; for (let i = 0; i < 5; i++) { H.v[i] += (om * om * (tgt[i] - H.p[i]) - 2 * ze * om * H.v[i]) * dt; H.p[i] += H.v[i] * dt; this.shake[i] += H.p[i]; } }
+      // surge (speeding up / slowing down) is felt through the seat back or the harness: the body settles into it over
+      // a few tenths of a second, not instantly, so it's low-passed first; then the head rides it on a soft, well-damped
+      // neck - pushed gently back and tilted up a touch on the take-off roll, eased forward under braking and reverse
+      H.ax = (H.ax ?? 0) + (fs[0] - (H.ax ?? 0)) * Math.min(1, dt / 0.35);
+      H.ay = (H.ay ?? 0) + (fs[1] - (H.ay ?? 0)) * Math.min(1, dt / 0.25);
+      const tgt = [clamp(-H.ay * 0.012, -0.05, 0.05), clamp((fs[2] + 9.81) * 0.0042, -0.07, 0.07), clamp(H.ax * 0.024, -0.08, 0.08),
+        clamp(H.ax * 0.26 - (w[1] * 57.3) * 0.06, -2.5, 2.5), clamp(-(w[0] * 57.3) * 0.07 - H.ay * 0.12, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
+      const OM = [6, 7, 4.5, 4.5, 6], ZE = [0.7, 0.65, 0.85, 0.85, 0.7];
+      for (let i = 0; i < 5; i++) { const om = OM[i], ze = ZE[i]; H.v[i] += (om * om * (tgt[i] - H.p[i]) - 2 * ze * om * H.v[i]) * dt; H.p[i] += H.v[i] * dt; this.shake[i] += H.p[i]; } }
     this.rollSound(dt, sp, onRwy, I);
   }
   thump(gain, f) {
