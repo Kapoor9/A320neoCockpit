@@ -7,10 +7,11 @@
 // / speed brake · P push-back · V mouse sidestick · arrow keys sidestick.
 // It also gives the cockpit its feel: the ride through the oleos, a shake that grows with speed on the ground,
 // buffet, the touchdown, tyre rumble, runway-light thumps and the wind.
-import { STANDS, OWN_STAND, RUNWAYS, ARR, PLACE, pushFace, runwayEnd } from './airport.js';
+import { STANDS, OWN_STAND, RUNWAYS, ARR, DEP, PLACE, pushFace, runwayEnd } from './airport.js';
 import { FlightModel, REF } from './flight.js';
 import { Nav, dist } from './nav.js';
 import { Autopilot } from './autopilot.js';
+import { applyPreset } from '../cockpit/sim/presets.js';
 
 const WB = 12.64, TMAX = 110000, KT = 1.94384;
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -27,14 +28,18 @@ export class Ownship {
     world.ownship = this;
     this.nav = new Nav(); this.ap = new Autopilot(this); this.elev = PLACE.elev ?? 13; this.groundY = 0; this.groundFt = 0; this.nav.place(st.stop[0], st.stop[1]);
     addEventListener('keydown', (e) => this.key(e, true)); addEventListener('keyup', (e) => this.key(e, false));
-    addEventListener('blur', () => this.keys.clear());
+    addEventListener('blur', () => { this.keys.clear(); this.shiftDown = false; });
     this.hud = this.makeHud();
     this.sync();
   }
   key(e, down) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (this.world.drone?.active) return;   // the keys fly the drone camera then
+    const D = this.world.drone; if (D?.active && !D.cab) return;   // the keys fly the drone camera then (a window seat still flies)
     const k = e.key.toLowerCase();
+    // Shift alone, held, is the toe brakes: the longer you hold it the harder they press (light to full over ~3.5 s);
+    // Shift used with another key (Shift+B park brake, Shift+F, Shift+A ...) is just a modifier and doesn't brake
+    if (k === 'shift') { if (down && !e.repeat) { this.shiftDown = true; this.shiftUsed = false; this.shiftHold = 0; } if (!down) this.shiftDown = false; return; }
+    if (down && e.shiftKey) this.shiftUsed = true;
     if (!['q', 'a', 'b', 'z', 'x', 'p', 'f', 'g', '/', '?'].includes(k)) return;
     e.preventDefault();
     if (down && !e.repeat) {
@@ -95,7 +100,10 @@ export class Ownship {
     this.t += dt;
     if (this.lev) { const L = this.lev; L.held += dt; if (L.pause > 0) L.pause -= dt; else if (L.held > 0.3) this.leverMove(L, 30 * dt); }
     const park = !!this.sim.val('parkBrake.handle');
-    const toe = this.keys.has('b'); this.brake += ((toe ? 1 : 0) - this.brake) * Math.min(1, dt * 6);
+    const pedal = (this.shiftDown && !this.shiftUsed) || this.keys.has('brake');
+    if (pedal) this.shiftHold = (this.shiftHold || 0) + dt; else this.shiftHold = 0;
+    const x = Math.min(1, (this.shiftHold || 0) / 3.5), tgt = pedal ? 0.06 + 0.94 * x * x * (3 - 2 * x) : 0;   // smooth ramp, a light touch at first
+    this.brake += (tgt - this.brake) * Math.min(1, dt * (pedal ? 8 : 5));
     const fm = this.fm, info0 = fm.info(), kt = info0.gs, onG = info0.onGround;
     // Z / X: tiller on the ground (authority falls off with speed), rudder pedals always
     const zx = (this.keys.has('z') ? -1 : 0) + (this.keys.has('x') ? 1 : 0);
@@ -130,18 +138,35 @@ export class Ownship {
     this.feel(dt, onRwy);
     this.sync();
   }
-  // back to the gate (or onto a 4 NM final for the arrival runway, gear down, flaps FULL)
+  // where to start: 'gate' (cold & dark, parked), 'runway' (lined up on the departure runway, engines running,
+  // take-off lights and flaps 1, parking brake set) or 'final' (4 NM final, engines running at approach thrust,
+  // landing lights on, gear down, flaps FULL)
   resetTo(where = 'gate') {
-    this.tug = null; this.crashSaid = false; this.stick.x = this.stick.y = 0; this.pedal = 0; this.tiller = 0; this.steer = 0;
+    this.tug = null; this.crashSaid = false; this.stick.x = this.stick.y = 0; this.pedal = 0; this.tiller = 0; this.steer = 0; this.lev = null;
+    const S = this.sys, T = this.sim;
+    const running = (n1, tla) => {
+      if (S) applyPreset(T, S, 'running');
+      T.set('thrust.lever1', tla); T.set('thrust.lever2', tla);
+      if (S?.s?.eng) for (const E of S.s.eng) { E.n1 = n1; E.n2 = 60.2 + (n1 - 19.6) * 0.47; E.egt = 460 + (n1 - 19.6) * 4.5; E.ff = 240 + Math.pow(Math.max(0, n1 - 19.6) / 74, 1.7) * 5200; }
+      for (const [k, v] of Object.entries({ 'extLt.strobe': 0, 'extLt.beacon': 0, 'extLt.navLogo': 1, 'extLt.landL': 0, 'extLt.landR': 0, 'extLt.nose': 0, 'extLt.rwyTurnOff': 0, 'signsIntLt.seatBelts': 0 })) T.set(k, v);
+    };
     if (where === 'final') {
       const E = runwayEnd(ARR[0]), thr = E.r.P(E.sThr), back = 4 * 1852, h = E.hdg * Math.PI / 180;
       const e = thr[0] - Math.sin(h) * back, n = thr[1] - Math.cos(h) * back;
-      this.sim.set('flaps.lever', 4); this.sim.set('gear.lever', 1); this.sim.set('parkBrake.handle', 0);
+      running(55, 12.8);   // ~55 % N1: the thrust that holds 140 kt on a 3 degree path with flaps FULL and gear down
+      T.set('flaps.lever', 4); T.set('gear.lever', 1); T.set('parkBrake.handle', 0); T.set('speedbrake.lever', 0);
       this.fm.airStart(e, n, E.hdg, Math.tan(3 * Math.PI / 180) * back * 3.28084 + 50, 140, -3, 4, 1);
-      this.say(`On a 4 NM final for runway ${ARR[0]}, 1300 ft, 140 kt, flaps FULL, gear down. Thrust about 55% N1.`);
+      this.say(`On a 4 NM final for runway ${ARR[0]}, 1300 ft, 140 kt, flaps FULL, gear down, engines at about 55% N1.`);
+    } else if (where === 'runway') {
+      const E = runwayEnd(DEP[0]), p = E.r.P(E.sStart + E.dir * 45);
+      this.fm.reset(p[0], p[1], E.hdg);
+      running(19.6, 0);
+      T.set('flaps.lever', 1); T.set('gear.lever', 1); T.set('parkBrake.handle', 1); T.set('speedbrake.lever', 0);
+      this.say(`Lined up on runway ${DEP[0]}, engines at idle, flaps 1, parking brake ON. Release the brake and set thrust to take off.`);
     } else {
       const st = this.stand; this.fm.reset(st.stop[0], st.stop[1], st.hdg);
-      this.sim.set('flaps.lever', 0); this.sim.set('gear.lever', 1); this.say('Back at the gate.');
+      if (S) applyPreset(T, S, 'cold');   // at the gate: cold & dark
+      T.set('flaps.lever', 0); T.set('gear.lever', 1); T.set('thrust.lever1', 0); T.set('thrust.lever2', 0); this.say('Back at the gate, cold & dark.');
     }
     this.m = this.fm.mainGear(); this.hdg = this.fm.info().hdg; this.u = 0; this.groundY = 0;
     const pp = this.fm.pose(); this.nav.place(pp.e, pp.n); this.ap.lat = this.ap.vert = null; this.ap.vertArm.clear(); this.ap.latArm = null;
@@ -235,10 +260,10 @@ export class Ownship {
   makeHud() {
     const d = document.createElement('div'); d.id = 'gnd-hud';
     d.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
-    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers (A stops at idle) · Shift+A reverse<br>F / Shift+F flaps down / up · G gear · / speed brake (Shift+/ arm)<br>B brakes (hold) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
+    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers (A stops at idle) · Shift+A reverse<br>F / Shift+F flaps down / up · G gear · / speed brake (Shift+/ arm)<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r3" style="font:11px system-ui">On runway</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
     document.body.appendChild(d);
     d.querySelector('#gnd-k').onclick = () => { const h = d.querySelector('#gnd-h'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; };
-    d.querySelector('#gnd-r1').onclick = () => this.resetTo('gate'); d.querySelector('#gnd-r2').onclick = () => this.resetTo('final');
+    d.querySelector('#gnd-r1').onclick = () => this.resetTo('gate'); d.querySelector('#gnd-r2').onclick = () => this.resetTo('final'); d.querySelector('#gnd-r3').onclick = () => this.resetTo('runway');
     addEventListener('keydown', (e) => { if (e.key === 'R' && e.shiftKey && !this.world.drone?.active && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) this.resetTo('gate'); });
     return d;
   }

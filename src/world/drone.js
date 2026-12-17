@@ -6,30 +6,33 @@ export class Drone {
   constructor(world, canvas, { onToggle } = {}) {
     this.world = world; this.canvas = canvas; this.onToggle = onToggle; this.active = false;
     this.p = { e: 0, n: 0, y: 30, yaw: 0, pitch: -15 }; this.speed = 25; this.keys = new Set(); this.drag = null;
-    const block = (e) => { if (!this.active || !this.onCanvas(e)) return; e.stopImmediatePropagation(); };
+    const pass = () => this.cab && this.passPointer?.();   // window seat flying with the mouse sidestick: the stick takes the pointer
+    const block = (e) => { if (!this.active || !this.onCanvas(e) || pass()) return; e.stopImmediatePropagation(); };
     addEventListener('keydown', (e) => {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'c' && !e.repeat) { this.toggle(); e.preventDefault(); return; }
-      if (k === 'b' && !e.repeat) { this.cabinNext(); e.preventDefault(); return; }
+      if (k === 'b' && !e.repeat && !e.shiftKey) { this.cabinNext(); e.preventDefault(); return; }
       if (!this.active) return;
       if (k === 'escape') { this.toggle(false); return; }
+      if (this.cab) return;   // at a window the flying keys (thrust, flaps, arrows...) go to the aircraft
       if (['w', 'a', 's', 'd', 'r', 'f', 'e', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) { this.keys.add(k); e.preventDefault(); e.stopImmediatePropagation(); }
     }, { capture: true });
     addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()), { capture: true });
     addEventListener('blur', () => this.keys.clear());
-    addEventListener('pointerdown', (e) => { if (!this.active || !this.onCanvas(e)) return; this.drag = { x: e.clientX, y: e.clientY }; block(e); }, { capture: true });
+    addEventListener('pointerdown', (e) => { if (!this.active || !this.onCanvas(e) || pass()) return; this.drag = { x: e.clientX, y: e.clientY }; block(e); }, { capture: true });
     addEventListener('pointermove', (e) => {
-      if (!this.active) return;
+      if (!this.active || pass()) return;
       if (this.drag) {
         const P = this.cab || this.p, sg = this.cab ? -1 : 1;
         P.yaw += sg * (e.clientX - this.drag.x) * 0.18; P.pitch = Math.max(-89, Math.min(89, P.pitch - (e.clientY - this.drag.y) * 0.18)); this.drag = { x: e.clientX, y: e.clientY };
       }
       block(e);
     }, { capture: true });
-    addEventListener('pointerup', (e) => { if (this.active) { this.drag = null; block(e); } }, { capture: true });
+    addEventListener('pointerup', (e) => { if (this.active && !pass()) { this.drag = null; block(e); } }, { capture: true });
     for (const t of ['click', 'dblclick', 'contextmenu']) addEventListener(t, block, { capture: true });
-    addEventListener('wheel', (e) => { if (!this.active || !this.onCanvas(e)) return; this.speed = Math.max(3, Math.min(400, this.speed * (e.deltaY > 0 ? 0.85 : 1.18))); e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true, passive: false });
+    addEventListener('wheel', (e) => { if (!this.active || !this.onCanvas(e) || this.cab) return;   // at a window the wheel zooms (the cockpit camera's zoom)
+      this.speed = Math.max(3, Math.min(400, this.speed * (e.deltaY > 0 ? 0.85 : 1.18))); e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true, passive: false });
   }
   onCanvas(e) { return e.target === this.canvas; }
   // window-seat views in the cabin (B cycles: ahead of the wing -> behind the wing -> back to the cockpit); drag to look
