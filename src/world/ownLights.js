@@ -48,14 +48,24 @@ const FS = /* glsl */`
 const GVS = /* glsl */`varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
 const GFS = /* glsl */`
   uniform vec3 gPos[10]; uniform vec3 gCol[10]; varying vec3 vW;
+  // spot lamps (landing, taxi, take-off, runway turn-off): position, beam direction, colour x intensity, cone
+  // (cos of the bright core, cos of the edge). Same inverse-square law, times the beam's profile: a bright core
+  // fading smoothly to its edge, so the light lies on the ground as a long, stretched oval that brightens near you
+  uniform vec3 sPos[6]; uniform vec3 sDir[6]; uniform vec3 sCol[6]; uniform vec2 sCone[6];
   void main(){
     vec3 e = vec3(0.0);
     for (int i = 0; i < 10; i++) {
       vec3 L = gPos[i] - vW; float h = max(L.y, 0.3); float d2 = dot(L, L) + 0.6;
       e += gCol[i] * h / (d2 * sqrt(d2));
     }
+    for (int i = 0; i < 6; i++) {
+      vec3 L = sPos[i] - vW; float h = max(L.y, 0.3); float d2 = dot(L, L) + 1.0, d = sqrt(d2);
+      float c = dot(-L / d, sDir[i]), prof = smoothstep(sCone[i].y, sCone[i].x, c);
+      prof = prof * prof * (0.75 + 0.25 * smoothstep(sCone[i].x, 1.0, c));
+      e += sCol[i] * prof * h / (d2 * d);
+    }
     e *= vec3(0.42, 0.41, 0.39);                         // concrete reflects ~40%
-    e = e / (1.0 + e * 0.6);                             // soft roll-off so the hot spot doesn't clip flat
+    e = (1.0 - exp(-e * 1.3)) * 0.95;                   // soft roll-off: the hot spot never clips to a flat white blob
     if (max(e.r, max(e.g, e.b)) < 0.002) discard;
     gl_FragColor = vec4(e, 1.0);
   }`;
@@ -89,8 +99,9 @@ export class OwnLights {
     const tex = poolTexture();
     const pool = (col) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); m.rotation.order = 'YXZ'; m.frustumCulled = false; m.renderOrder = 4; m.visible = false; world.scene.add(m); return m; };
     this.pools = { landL: pool(0xfff3e2), landR: pool(0xfff3e2), taxi: pool(0xfff0dc), to: pool(0xfff4e6), turnL: pool(0xfff0dc), turnR: pool(0xfff0dc), flash: pool(0xffffff) };
-    this.gU = { gPos: { value: Array.from({ length: 10 }, () => new THREE.Vector3(0, -1e4, 0)) }, gCol: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) } };
-    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), new THREE.ShaderMaterial({ vertexShader: GVS, fragmentShader: GFS, uniforms: this.gU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    this.gU = { gPos: { value: Array.from({ length: 10 }, () => new THREE.Vector3(0, -1e4, 0)) }, gCol: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) },
+      sPos: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e4, 0)) }, sDir: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1, 0)) }, sCol: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) }, sCone: { value: Array.from({ length: 6 }, () => new THREE.Vector2(0.99, 0.98)) } };
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ vertexShader: GVS, fragmentShader: GFS, uniforms: this.gU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
     this.ground.rotation.x = -Math.PI / 2; this.ground.frustumCulled = false; this.ground.renderOrder = 4; this.ground.visible = false; world.scene.add(this.ground);
     this.v = new THREE.Vector3(); this.d = new THREE.Vector3();
   }
@@ -119,12 +130,19 @@ export class OwnLights {
       m.position.set(gx, 0.06, gz); m.rotation.set(-Math.PI / 2, 0, Math.atan2(-d.x, -d.z)); m.scale.set(w, len, 1);
       m.material.opacity = Math.min(1, gain * 900 / (60 + s * s * 0.35)); m.visible = m.material.opacity > 0.01;
     };
-    beam(this.pools.landL, 'landL', [-0.02, -0.075, -1], 0.13, ext.land?.[0] ? 0.95 : 0);
-    beam(this.pools.landR, 'landR', [0.02, -0.075, -1], 0.13, ext.land?.[1] ? 0.95 : 0);
-    beam(this.pools.taxi, 'taxi', [0, -0.16, -1], 0.22, ext.nose === 'taxi' || ext.nose === 'to' ? 0.7 : 0);
-    beam(this.pools.to, 'taxi', [0, -0.08, -1], 0.12, ext.nose === 'to' ? 0.8 : 0);
-    beam(this.pools.turnL, 'turnL', [-0.55, -0.2, -0.8], 0.3, ext.turnoff ? 0.55 : 0);
-    beam(this.pools.turnR, 'turnR', [0.55, -0.2, -0.8], 0.3, ext.turnoff ? 0.55 : 0);
+    for (const m of Object.values(this.pools)) m.visible = false;   // (the old flat pool quads: replaced by real beams below)
+    // spot beams on the ground: landing lights (very bright, narrow, a little below the nose line), nose taxi light
+    // (wide, close in), take-off light (narrower, further out), runway turn-off lights (angled out to each side)
+    const SP = this.gU.sPos.value, SD = this.gU.sDir.value, SC = this.gU.sCol.value, SK = this.gU.sCone.value;
+    const spot = (i, lamp, dir, inner, outer, I, col = [1, 0.95, 0.86]) => {
+      SP[i].set(...LAMPS[lamp]).applyMatrix4(M); SD[i].set(...dir).normalize().transformDirection(M);
+      SC[i].set(col[0] * I, col[1] * I, col[2] * I); SK[i].set(Math.cos(inner * Math.PI / 180), Math.cos(outer * Math.PI / 180));
+    };
+    const lnd = (k) => (ext.land?.[k] ? 1 : 0), nose = ext.nose;
+    spot(0, 'landL', [-0.03, -0.07, -1], 4, 11, 60000 * lnd(0)); spot(1, 'landR', [0.03, -0.07, -1], 4, 11, 60000 * lnd(1));
+    spot(2, 'taxi', [0, -0.15, -1], 9, 24, nose === 'taxi' || nose === 'to' ? 9000 : 0);
+    spot(3, 'taxi', [0, -0.085, -1], 5, 13, nose === 'to' ? 26000 : 0, [1, 0.96, 0.9]);
+    spot(4, 'turnL', [-0.6, -0.18, -0.8], 10, 30, ext.turnoff ? 5000 : 0); spot(5, 'turnR', [0.6, -0.18, -0.8], 10, 30, ext.turnoff ? 5000 : 0);
     // the lamps light the ground around the aircraft: strobe flashes under the wingtips and tail, the red beacon
     // under the belly, red / green nav and the wing lights - fading with height like real light
     const GP = this.gU.gPos.value, GC = this.gU.gCol.value;
@@ -133,8 +151,10 @@ export class OwnLights {
     gput(3, 'beaconB', [1, 0.07, 0.02], st.beaconB ? 160 * f.beacon : 0); gput(4, 'beaconT', [1, 0.07, 0.02], st.beaconT ? 60 * f.beacon : 0);
     gput(5, 'navL', [1, 0.08, 0.04], ext.nav ? 3 : 0); gput(6, 'navR', [0.08, 1, 0.3], ext.nav ? 3 : 0); gput(7, 'tail', [1, 1, 1], ext.nav ? 2 : 0);
     gput(8, 'wingL', [1, 0.97, 0.9], ext.wing ? 40 : 0); gput(9, 'wingR', [1, 0.97, 0.9], ext.wing ? 40 : 0);
-    const gl = this.ground, gv = night && agl < 120;
-    if (gv) { const o = this.v.set(0, 0, 14).applyMatrix4(M); gl.position.set(o.x, 0.07, o.z); }
+    // the lit ground: 140 m round the aircraft, stretched ~1 km ahead when a forward beam is on
+    const fwd = lnd(0) || lnd(1) || nose === 'to' ? 1 : nose === 'taxi' || ext.turnoff ? 0.25 : 0;
+    const gl = this.ground, gv = night && agl < (fwd ? 450 : 120);
+    if (gv) { const L = 140 + fwd * 900, o = this.v.set(0, 0, 70 - L / 2).applyMatrix4(M); gl.position.set(o.x, 0.07, o.z); gl.rotation.order = 'YXZ'; gl.rotation.set(-Math.PI / 2, hdg, 0); gl.scale.set(140 + fwd * 260, L, 1); }
     gl.visible = gv; this.pools.flash.visible = false;
   }
 }
