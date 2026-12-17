@@ -79,6 +79,7 @@ const camera = new THREE.PerspectiveCamera(68, 1, 0.01, 60);
 const { refs } = buildCockpit(scene);
 // the outside world (New York JFK, or Delhi with ?apt=VIDP), drawn first with its own camera; the cockpit is drawn over it
 const world = new World({ lite: LITE });
+setTimeout(() => (window.requestIdleCallback || setTimeout)(() => world.loadOwn(), { timeout: 3000 }), 3000);   // fetch the detailed aircraft in the background (once per browser, then from cache)
 if (/[?&](phototest|debug)\b/.test(location.search)) { window.__world = world; }   // test hook
 // drone view: fly around the airport (C); the cockpit is hidden and your aircraft is drawn outside meanwhile
 const drone = new Drone(world, canvas, { onToggle: (on) => { scene.visible = !on; world.showOwn(on); document.getElementById('drone-btn')?.classList.toggle('sel', on); const h = document.getElementById('drone-help'); if (h) h.style.display = on ? 'block' : 'none'; } });
@@ -262,7 +263,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '18-Dec-g';
+{ const BUILD = '18-Dec-h';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

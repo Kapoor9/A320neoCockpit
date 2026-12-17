@@ -102,12 +102,13 @@ export class World {
   step(dt, ownNose) { this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); this.placeOwn(); }
   showOwn(on) {
     this.ownShown = on; this.own.traverse((o) => { if (o.isMesh) on ? o.layers.enable(0) : o.layers.disable(0); });
-    // the detailed A320neo (7 MB) loads the first time you look at your aircraft from outside; until then, and if it
-    // fails, the simple shape stands in
-    if (on && !this.ownLoading) {
-      this.ownLoading = true;
-      loadOwnModel('./assets/models/a320neo.glb').then((m) => { this.ownModel = m; this.own.remove(this.ownSimple); this.own.add(m); this.placeOwn(); this.showOwn(this.ownShown); }).catch((e) => console.warn('own model', e));
-    }
+    if (on) this.loadOwn();
+  }
+  // the detailed A320neo (7 MB): starts loading in the background right after the cockpit is up (from the browser's
+  // cache after the first visit), so it's ready before you step outside; the simple shape stands in only until then
+  loadOwn() {
+    if (this.ownLoading) return; this.ownLoading = true;
+    loadOwnModel('./assets/models/a320neo.glb').then((m) => { this.ownModel = m; this.own.remove(this.ownSimple); this.own.add(m); this.placeOwn(); this.showOwn(!!this.ownShown); }).catch((e) => { console.warn('own model', e); this.ownLoading = false; });
   }
   // quality preset: shadow map sizes (none on Low) and the 3D grass
   setQuality(q) {

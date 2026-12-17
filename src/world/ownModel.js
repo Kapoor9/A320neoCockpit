@@ -47,8 +47,26 @@ function shadeFrom(m) {
   });
 }
 
+// the model file is kept in the browser's Cache Storage under its version, so it downloads once per browser and
+// loads from disk on every later visit (bump MODEL_VER when the .glb changes)
+export const MODEL_VER = '656775f1';
+async function cachedBytes(url) {
+  const key = url + '?v=' + MODEL_VER;
+  try {
+    const c = await caches.open('a320-models');
+    let r = await c.match(key);
+    if (!r) {
+      const net = await fetch(key); if (!net.ok) throw new Error('HTTP ' + net.status);
+      await c.put(key, net.clone()); r = net;
+      for (const k of await c.keys()) if (k.url.includes(url.replace('./', '')) && !k.url.endsWith('v=' + MODEL_VER)) c.delete(k);   // drop old versions
+    }
+    return await r.arrayBuffer();
+  } catch (e) {   // no Cache Storage (private mode, file://): plain download
+    const net = await fetch(key); return await net.arrayBuffer();
+  }
+}
 export function loadOwnModel(url) {
-  return new Promise((resolve, reject) => new GLTFLoader().load(url, (gl) => {
+  return cachedBytes(url).then((buf) => new Promise((resolve, reject) => new GLTFLoader().parse(buf, '', (gl) => {
     const root = gl.scene, mats = new Map();
     root.traverse((o) => {
       if (!o.isMesh) return;
@@ -67,5 +85,5 @@ export function loadOwnModel(url) {
     };
     root.userData.SWING = SWING;
     resolve(root);
-  }, undefined, reject));
+  }, reject)));
 }
