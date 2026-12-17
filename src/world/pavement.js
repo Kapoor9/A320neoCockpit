@@ -41,18 +41,48 @@ vec3 asphalt(vec2 p){
   float cr = abs(fbm(p * 0.05 + 3.0) - 0.5) + (1.0 - f2); c *= 1.0 - 0.4 * (1.0 - smoothstep(0.003, 0.01, cr));
   return c;
 }
+float pvRough; vec3 pvN;   // set by concrete(): per-pixel roughness and surface normal
 vec3 concrete(vec2 p, float slab){
-  vec2 cl = floor(p / slab), q = fract(p / slab); float f1 = detailFade(p, 0.06), f2 = detailFade(p, 0.3);
-  vec3 c = vec3(0.47, 0.465, 0.445) * (0.9 + 0.12 * h21(cl)) * (0.9 + 0.12 * fbm(p * 0.16));
-  c += vec3(0.05) * (h21(floor(p * 22.0)) - 0.5) * f1 + vec3(0.04) * (n21(p * 5.0) - 0.5) * f2;
-  float jw = 0.022 / slab, j = max(1.0 - band(q.x, jw, 1.0 - jw), 1.0 - band(q.y, jw, 1.0 - jw));
+  vec2 pp = p / slab, cl = floor(pp), q = fract(pp);
+  float f1 = detailFade(p, 0.03), f2 = detailFade(p, 0.12), f3 = detailFade(p, 0.5);
+  float sh = h21(cl), sh2 = h21(cl + 5.3);
+  // each slab poured on a different day: its own tone and a slight warm / cool cast; big weathered patches over it
+  vec3 c = vec3(0.5, 0.495, 0.47) * (0.86 + 0.18 * sh) * mix(vec3(1.0), vec3(1.035, 1.0, 0.93), sh2);
+  c *= 0.84 + 0.28 * fbm(p * 0.011) ;
+  c *= 0.93 + 0.12 * fbm(p * 0.085 + sh * 9.0);
+  // broom finish: fine streaks across each slab, direction alternating slab to slab
+  float dir = step(0.5, h21(cl + 2.1));
+  float broom = n21(vec2(mix(p.x, p.y, dir) * 38.0, mix(p.y, p.x, dir) * 1.4));
+  c *= 1.0 + (broom - 0.5) * 0.07 * f1;
+  // aggregate: light and dark stones in the surface
+  float ag = h21(floor(p * 55.0));
+  c += vec3(0.07) * (ag - 0.5) * f1; c *= 1.0 - 0.35 * step(0.982, ag) * f1;
+  c += vec3(0.035) * (n21(p * 6.5) - 0.5) * f2;
+  // joints: dirt gathered along them, chipped edges here and there, a dark sealant line of uneven width
   float dj = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)) * slab;
-  c *= 0.9 + 0.1 * smoothstep(0.0, 0.7, dj);
-  c = mix(c, vec3(0.16, 0.16, 0.16), j * mix(0.12, 0.75, f2));
-  c *= 1.0 - 0.28 * smoothstep(0.6, 0.86, fbm(p * 0.06 + 5.0));
-  c *= 1.0 - 0.35 * smoothstep(0.78, 0.92, fbm(p * 0.4 + 9.0)) * f2;   // oil and fuel spots
+  float jw = 0.011 + 0.012 * n21(p * 2.7);
+  float joint = 1.0 - smoothstep(jw, jw + max(fwidth(dj), 0.004), dj);
+  c *= 0.85 + 0.15 * smoothstep(0.0, 0.45 + 0.5 * n21(p * 1.3), dj);
+  float chip = step(0.74, n21(p * 3.6)) * (1.0 - smoothstep(0.0, 0.07, dj));
+  c = mix(c, c * 0.62, chip * f2);
+  c = mix(c, vec3(0.085, 0.085, 0.09), joint * mix(0.2, 0.9, f3));
+  // hairline cracks across some slabs
+  float hasCr = step(0.72, h21(cl + 11.0));
+  float cr = abs(n21(p * 0.8 + cl * 3.1) - 0.5) + abs(n21(p * 2.6 + cl) - 0.5) * 0.35;
+  c *= 1.0 - hasCr * 0.5 * (1.0 - smoothstep(0.004, 0.018, cr)) * f2;
+  // stains: oil and hydraulic fluid (darker, a touch glossy), rust streaks, rubber smears
+  float oil = smoothstep(0.64, 0.84, fbm(p * 0.33 + 9.0)) * (0.5 + 0.5 * n21(p * 1.7));
+  c *= 1.0 - 0.42 * oil * f3;
+  float rust = smoothstep(0.74, 0.9, fbm(p * 0.19 + 21.0)); c = mix(c, c * vec3(1.06, 0.9, 0.74), rust * 0.45);
+  pvRough = clamp(0.9 - 0.35 * oil - 0.06 * broom * f1 + 0.05 * joint, 0.4, 0.95);
+  // surface: grain from the aggregate and broom marks, edges of each slab rounded off slightly
+  vec2 g = vec2(n21(p * 8.0) - 0.5, n21(p * 8.0 + 3.7) - 0.5) * 0.14 * f2 + vec2(broom - 0.5) * 0.05 * f1 * vec2(1.0 - dir, dir);
+  vec2 e = vec2(q.x < 0.5 ? 1.0 : -1.0, q.y < 0.5 ? 1.0 : -1.0) * (1.0 - smoothstep(0.0, 0.05, dj)) * 0.25 * f2;
+  pvN = normalize(vec3(g.x + (min(q.x, 1.0 - q.x) < min(q.y, 1.0 - q.y) ? e.x : 0.0), 1.0, g.y + (min(q.y, 1.0 - q.y) <= min(q.x, 1.0 - q.x) ? e.y : 0.0)));
   return c;
 }
+// apron floodlight masts on a rough grid: pools of warm light at night, dark between them
+float floods(vec2 p){ vec2 c = floor(p / 110.0), f = fract(p / 110.0) - 0.5 - (vec2(h21(c), h21(c + 4.0)) - 0.5) * 0.35; return exp(-dot(f, f) * 22.0); }
 vec3 bump(vec2 p, float k){ float f = detailFade(p, 0.15) * k; return normalize(vec3((n21(p * 6.0) - 0.5) * f, 1.0, (n21(p * 6.0 + 3.7) - 0.5) * f)); }
 `;
 
@@ -207,7 +237,7 @@ export function buildPavement() {
     if (vTw.y < 90.0 && abs(vTw.y) > 0.0) { yel = band(abs(vTw.y), 0.0, 0.15) * (0.75 + 0.25 * fbm(p * 1.3)); tyre = smoothstep(3.0, 0.4, abs(vTw.y)) * 0.25; }
     col = mix(col, col * 0.55, tyre);
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
-    alb = col; rough = mix(0.86, 0.6, yel); nrm = bump(p, 0.1); emis = col * vec3(1.0, 0.85, 0.6) * 0.22 * night;`;
+    alb = col; rough = mix(pvRough, 0.6, yel); nrm = pvN; emis = col * vec3(1.0, 0.84, 0.6) * (0.05 + 0.55 * floods(p)) * night;`;
   group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, decl: PAVE, frag: CONCRETE_FRAG })));
   group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: CONCRETE_FRAG })));
 

@@ -142,8 +142,14 @@ export class World {
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
     if (this.cabinView) {   // a window seat in the cabin: { seat, yaw, pitch } relative to the aircraft
-      const v = this.cabinView, S = SEATS[v.seat] || SEATS[0];
-      c.matrix.copy(this.own.matrixWorld).multiply(new THREE.Matrix4().compose(new THREE.Vector3(...S.pos), new THREE.Quaternion().setFromEuler(new THREE.Euler((v.pitch * Math.PI) / 180, (v.yaw * Math.PI) / 180, 0, 'YXZ')), new THREE.Vector3(1, 1, 1)));
+      // the head follows the drag with a little weight, and rides the aircraft: the same bumps, g and lag the
+      // pilots feel (ownship.feel), a bit stronger back in the cabin, plus a slow sway
+      const v = this.cabinView, S = SEATS[v.seat] || SEATS[0], dt = Math.min(0.1, Math.max(0, t - (this._ct ?? t))); this._ct = t;
+      if (v._y === undefined || v._seat !== v.seat) { v._y = v.yaw; v._p = v.pitch; v._seat = v.seat; }
+      const a = 1 - Math.exp(-dt / 0.09); v._y += (v.yaw - v._y) * a; v._p += (v.pitch - v._p) * a;
+      const k = this.pose.shake || [0, 0, 0, 0, 0], g = 1.35, sw = [Math.sin(t * 0.29) * 0.06 + Math.sin(t * 0.71) * 0.03, Math.sin(t * 0.21 + 2) * 0.05];
+      c.matrix.copy(this.own.matrixWorld).multiply(new THREE.Matrix4().compose(new THREE.Vector3(S.pos[0] + k[0] * g, S.pos[1] + k[1] * g, S.pos[2] + k[2] * g),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(((v._p + k[3] * g + sw[1]) * Math.PI) / 180, ((v._y + sw[0]) * Math.PI) / 180, (-k[4] * g * Math.PI) / 180, 'YXZ')), new THREE.Vector3(1, 1, 1)));
     } else if (this.debugView) {   // a free camera for checking the scenery: { e, n, y, yaw (deg true), pitch (deg) }
       const d = this.debugView; c.matrix.compose(new THREE.Vector3(d.e, d.y, -d.n), new THREE.Quaternion().setFromEuler(new THREE.Euler((d.pitch * Math.PI) / 180, (-d.yaw * Math.PI) / 180, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
     } else c.matrix.copy(this.cockpitToWorld()).multiply(cockpitCam.matrixWorld);

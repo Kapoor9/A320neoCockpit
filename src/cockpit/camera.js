@@ -20,6 +20,8 @@ export class CockpitCamera {
   constructor(camera, dom, scene) {
     this.cam = camera; this.dom = dom; this.scene = scene;
     this.yaw = 0; this.pitch = 0; this.fov = camera.fov;
+    // where the head is turning to: input moves these, the head follows with a little weight (no instant snaps)
+    this.ty = 0; this.tp = 0; this.tf = camera.fov; this.tPrev = performance.now();
     this.anim = null; this.seat = 'cpt';
     this.pointers = new Map(); this.lastTap = 0;
     this.ray = new THREE.Raycaster();
@@ -45,7 +47,7 @@ export class CockpitCamera {
     const from = { pos: this.cam.position.clone(), yaw: this.yaw, pitch: this.pitch, fov: this.fov };
     // shortest way round for yaw
     let dy = yaw - from.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
-    if (dur <= 0) { this.cam.position.copy(pos); this.yaw = yaw; this.pitch = pitch; this.fov = fov; this._apply(); return; }
+    if (dur <= 0) { this.cam.position.copy(pos); this.yaw = this.ty = yaw; this.pitch = this.tp = pitch; this.fov = this.tf = fov; this._apply(); return; }
     this.anim = { from, to: { pos, yaw: from.yaw + dy, pitch, fov }, t0: performance.now(), dur: dur * 1000 };
   }
 
@@ -61,30 +63,42 @@ export class CockpitCamera {
     this.current = null;
   }
 
-  _apply() {
+  _apply(sw = 0) {
     this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch));
     // fov is set for a landscape screen; on tall screens keep the same sideways view
     const a = this.cam.aspect || 1.6, ref = 1.6;
     const v = a >= ref ? this.fov
       : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(this.fov) / 2) * ref / a));
     this.cam.fov = Math.min(v, 105); this.cam.updateProjectionMatrix();
-    this.cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    const S = this._sway || [0, 0]; this.cam.rotation.set(this.pitch + S[1] * sw, this.yaw + S[0] * sw, 0, 'YXZ');
   }
 
   update() {
+    const now = performance.now(), dt = Math.min(0.1, (now - this.tPrev) / 1000); this.tPrev = now;
     if (this.anim) {
-      const k = Math.min(1, (performance.now() - this.anim.t0) / this.anim.dur); const e = ease(k);
+      const k = Math.min(1, (now - this.anim.t0) / this.anim.dur); const e = ease(k);
       const { from, to } = this.anim;
       this.cam.position.lerpVectors(from.pos, to.pos, e);
-      this.yaw = from.yaw + (to.yaw - from.yaw) * e;
-      this.pitch = from.pitch + (to.pitch - from.pitch) * e;
-      this.fov = from.fov + (to.fov - from.fov) * e;
+      this.yaw = this.ty = from.yaw + (to.yaw - from.yaw) * e;
+      this.pitch = this.tp = from.pitch + (to.pitch - from.pitch) * e;
+      this.fov = this.tf = from.fov + (to.fov - from.fov) * e;
       if (k >= 1) this.anim = null;
+    } else {
+      // the head turns towards where you're dragging with a short, smooth lag (~0.09 s), and zoom eases in
+      this.tp = Math.max(-1.35, Math.min(1.35, this.tp));
+      const a = 1 - Math.exp(-dt / 0.09), z = 1 - Math.exp(-dt / 0.14);
+      this.yaw += (this.ty - this.yaw) * a; this.pitch += (this.tp - this.pitch) * a; this.fov += (this.tf - this.fov) * z;
     }
-    this._apply();
+    // a living head: a very slow, tiny sway (breathing, sitting) so the view never looks bolted to a tripod
+    const t = now / 1000, sw = this.fov / 68;
+    this._sway = [Math.sin(t * 0.31) * 0.0011 + Math.sin(t * 0.73 + 1) * 0.0005, Math.sin(t * 0.23 + 2) * 0.0008 + Math.sin(t * 0.61) * 0.0004];
+    this._apply(sw);
   }
 
-  zoom(delta) { this.anim = null; this.fov = Math.max(18, Math.min(82, this.fov * Math.exp(delta))); }
+  // look by a mouse / touch drag (also used by the sidestick's hold-to-look)
+  look(dx, dy) { this.anim = null; const k = (this.tf / 68) * 0.0042; this.ty += dx * k; this.tp += dy * k; }
+
+  zoom(delta) { if (this.anim) { this.ty = this.yaw; this.tp = this.pitch; this.anim = null; } this.tf = Math.max(18, Math.min(82, this.tf * Math.exp(delta))); }
 
   _bind() {
     const el = this.dom;
@@ -101,9 +115,7 @@ export class CockpitCamera {
         const d = this._pinchDist(); if (this.pinch) this.zoom(-Math.log(d / this.pinch)); this.pinch = d; return;
       }
       const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
-      this.anim = null;
-      const k = (this.fov / 68) * 0.0042;          // slower look when zoomed in
-      this.yaw += dx * k; this.pitch += dy * k;
+      this.look(dx, dy);          // slower look when zoomed in
     });
     const end = (e) => {
       const p = this.pointers.get(e.pointerId); this.pointers.delete(e.pointerId); this.pinch = null;
@@ -120,8 +132,8 @@ export class CockpitCamera {
     el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoom(e.deltaY * 0.0012); }, { passive: false });
     window.addEventListener('keydown', (e) => {
       const s = 0.05;
-      if (e.key === 'ArrowLeft') this.yaw += s; else if (e.key === 'ArrowRight') this.yaw -= s;
-      else if (e.key === 'ArrowUp') this.pitch += s; else if (e.key === 'ArrowDown') this.pitch -= s;
+      if (e.key === 'ArrowLeft') this.ty += s; else if (e.key === 'ArrowRight') this.ty -= s;
+      else if (e.key === 'ArrowUp') this.tp += s; else if (e.key === 'ArrowDown') this.tp -= s;
       else if (e.key === '+' || e.key === '=') this.zoom(-0.1); else if (e.key === '-') this.zoom(0.1);
       else if (e.key === 'Escape') { this.seatView(); return; }
       else return;

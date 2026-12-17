@@ -38,7 +38,7 @@ export class Stick {
       if (!this.on) return;
       if (this.look && e.pointerId === this.look.id) {   // looking around: turn the head, the stick stays put
         const cam = this.cam, dx = e.clientX - this.look.x, dy = e.clientY - this.look.y; this.look.x = e.clientX; this.look.y = e.clientY;
-        if (cam) { cam.anim = null; const k = (cam.fov / 68) * 0.0042; cam.yaw += dx * k; cam.pitch += dy * k; }
+        if (cam) cam.look(dx, dy);
         block(e); return;
       }
       this.px = e.clientX; this.py = e.clientY; const [x, y] = raw(e);
