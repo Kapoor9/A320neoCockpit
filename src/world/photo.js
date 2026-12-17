@@ -54,39 +54,40 @@ const FRAG_HEAD = /* glsl */`
 varying vec3 vTW;
 uniform vec3 camPos, fogCol;
 uniform float fogDen, night, photoGain;
-// ---- the city at night, drawn on the real 3D photo buildings and streets:
-// building walls get windows on a floor grid (3.3 m storeys, 2.6-3.6 m bays), each lit or dark at random, in warm
-// tungsten, neutral or cool LED / office white, some dimmed by blinds; ground floors are brighter (shops, lobbies);
-// streets and car parks get pools of sodium-orange and LED-white street lighting on a pole grid; grass, trees and
-// water stay dark. Too small to resolve far away, the lights blend into the carpet of light a city shows from the air.
+// ---- the city at night, on the real 3D photo city. From the air a real city at night is mostly dark, picked out by
+// countless small, sharp points of light - street lamps along the roads (sodium orange and LED white), lit windows
+// on the walls of taller buildings - not a wash of glow. So: lamps are tiny bright dots (each at least about a pixel
+// across, so they stay visible far away and twinkle into a fine carpet), set on a jittered grid on paved ground; a
+// lamp lights only a small patch of street round its foot; windows appear only on clearly vertical walls; grass,
+// trees and water stay dark.
 float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 cityLights(vec3 base, vec3 wp){
   vec3 n = normalize(cross(dFdx(wp), dFdy(wp))); if (n.y < 0.0) n = -n;
   float lum = dot(base, vec3(0.3, 0.59, 0.11)), sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));
-  float veg = smoothstep(0.02, 0.07, base.g - max(base.r, base.b) * 0.95);          // green: grass and trees
+  float veg = smoothstep(0.015, 0.05, base.g - max(base.r, base.b) * 0.95);
   float water = smoothstep(0.03, 0.09, base.b - base.r) * (1.0 - smoothstep(0.35, 0.5, lum));
   float built = (1.0 - veg) * (1.0 - water);
+  float pxm = length(fwidth(wp)) + 1e-3;                                    // metres per pixel here
   vec3 e = vec3(0.0);
-  if (n.y < 0.45 && wp.y > 1.5) {   // a wall: windows
+  if (abs(n.y) < 0.22 && wp.y > 3.0) {   // a wall: windows, sharp, only some lit
     vec2 t = normalize(vec2(-n.z, n.x)); float u = dot(wp.xz, t), v = wp.y;
-    float bay = mix(2.6, 3.6, h1(floor(vec2(dot(wp.xz, vec2(n.x, n.z)) * 0.05, 7.0)))), fl = 3.3;
+    float bay = 3.0, fl = 3.3;
     vec2 cell = vec2(floor(u / bay), floor(v / fl)), q = vec2(fract(u / bay), fract(v / fl));
-    float r = h1(cell + floor(wp.xz * 0.002) * 13.7), on = step(0.48, r);
-    float win = smoothstep(0.12, 0.18, q.x) * (1.0 - smoothstep(0.82, 0.88, q.x)) * smoothstep(0.22, 0.3, q.y) * (1.0 - smoothstep(0.82, 0.9, q.y));
+    float on = step(0.72, h1(cell + floor(wp.xz * 0.004) * 13.7));
+    float win = smoothstep(0.18, 0.24, q.x) * (1.0 - smoothstep(0.76, 0.82, q.x)) * smoothstep(0.3, 0.36, q.y) * (1.0 - smoothstep(0.78, 0.84, q.y));
     float k = h1(cell * 1.7 + 3.0);
-    vec3 tint = k < 0.45 ? vec3(1.0, 0.72, 0.42) : k < 0.8 ? vec3(1.0, 0.9, 0.75) : vec3(0.78, 0.88, 1.0);
-    float lvl = mix(0.35, 1.0, h1(cell + 9.1)) * (cell.y < 1.0 ? 1.6 : 1.0);
-    float px = length(fwidth(vec2(u / bay, v / fl)));                                  // how many windows per pixel
-    float fine = 1.0 - smoothstep(0.25, 0.9, px);
-    float avg = 0.5 * 0.42;                                                             // far away: the average glow of a lit facade
-    e += tint * lvl * mix(avg, win * on, fine) * built * 1.15;
-  } else if (n.y > 0.8) {   // the ground: street and car-park lighting where it's paved
-    float paved = built * (1.0 - smoothstep(0.08, 0.22, sat)) * smoothstep(0.08, 0.2, lum);
-    vec2 g = wp.xz / 32.0, c = floor(g), f = fract(g) - 0.5 - (vec2(h1(c), h1(c + 5.0)) - 0.5) * 0.5;
-    float pole = exp(-dot(f, f) * 20.0) * step(0.3, h1(c + 2.0));
-    vec3 lamp = h1(c + 8.0) < 0.6 ? vec3(1.0, 0.6, 0.25) : vec3(0.95, 0.95, 1.0);
-    float px = length(fwidth(g)), fine = 1.0 - smoothstep(0.3, 1.0, px);
-    e += lamp * paved * mix(0.22, pole * 0.85, fine) * 0.7 + vec3(1.0, 0.75, 0.5) * paved * 0.03;
+    vec3 tint = k < 0.5 ? vec3(1.0, 0.68, 0.38) : k < 0.85 ? vec3(1.0, 0.88, 0.7) : vec3(0.75, 0.86, 1.0);
+    float fine = 1.0 - smoothstep(0.35, 1.0, pxm / 1.2);                     // windows resolvable?
+    e += tint * on * mix(0.012, win * 0.9, fine) * built;
+  } else if (n.y > 0.85) {   // flat ground and roofs: street / car-park lamps as small sharp points, a little light round each
+    float paved = built * (1.0 - smoothstep(0.1, 0.24, sat)) * (1.0 - smoothstep(0.55, 0.75, lum));
+    vec2 g = wp.xz / 28.0, c = floor(g);
+    vec2 lp = (c + 0.5 + (vec2(h1(c), h1(c + 5.0)) - 0.5) * 0.7) * 28.0;     // the lamp's foot
+    float d = length(wp.xz - lp), has = step(0.35, h1(c + 2.0));
+    vec3 lamp = h1(c + 8.0) < 0.65 ? vec3(1.0, 0.55, 0.18) : vec3(0.92, 0.95, 1.0);
+    float r = max(0.5, pxm * 0.9), dot_ = (1.0 - smoothstep(r * 0.5, r, d)) * min(1.0, 0.25 / (r * r)) * 6.0;   // >= ~1 px, energy kept
+    float pool = exp(-d * d / 60.0) * 0.12 * (1.0 - smoothstep(1.5, 6.0, pxm));                                  // lit street round the pole, near only
+    e += lamp * paved * has * (dot_ + pool);
   }
   return e;
 }`;
