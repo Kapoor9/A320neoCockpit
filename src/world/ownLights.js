@@ -1,5 +1,5 @@
 // Your own aircraft's exterior lights, as the overhead switches set them (sim/systems.js -> env.setExterior):
-//  - lamps: glowing points with a soft halo (and a star flare on the strobes), sized by distance so they stay visible
+//  - lamps: glowing points with a soft halo sized by distance so they stay visible
 //    from far away; seen day and night, much brighter at night
 //  - A320 flash cycle (1.2 s): the red beacons flash once, then the white strobes give their double flash - never
 //    at the same time
@@ -57,12 +57,12 @@ export class OwnLights {
   constructor(world) {
     this.world = world; this.names = Object.keys(LAMPS);
     const COL = { navL: [1, 0.08, 0.05], navR: [0.1, 1, 0.3], tail: [1, 1, 1], strobeL: [1, 1, 1], strobeR: [1, 1, 1], strobeT: [1, 1, 1], beaconT: [1, 0.06, 0.02], beaconB: [1, 0.06, 0.02], landL: [1, 0.96, 0.88], landR: [1, 0.96, 0.88], taxi: [1, 0.95, 0.85], turnL: [1, 0.95, 0.85], turnR: [1, 0.95, 0.85], wingL: [1, 0.97, 0.9], wingR: [1, 0.97, 0.9] };
-    const SIZE = { navL: 1.1, navR: 1.1, tail: 1.0, strobeL: 2.6, strobeR: 2.6, strobeT: 2.2, beaconT: 1.8, beaconB: 1.8, landL: 1.3, landR: 1.3, taxi: 0.9, turnL: 0.8, turnR: 0.8, wingL: 1.0, wingR: 1.0 };
+    const SIZE = { navL: 1.1, navR: 1.1, tail: 1.0, strobeL: 1.8, strobeR: 1.8, strobeT: 1.5, beaconT: 1.8, beaconB: 1.8, landL: 1.3, landR: 1.3, taxi: 0.9, turnL: 0.8, turnR: 0.8, wingL: 1.0, wingR: 1.0 };
     const g = new THREE.BufferGeometry(), n = this.names.length;
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.names.flatMap((k) => LAMPS[k]), 3));
     g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.names.flatMap((k) => COL[k]), 3));
     g.setAttribute('aSize', new THREE.Float32BufferAttribute(this.names.map((k) => SIZE[k]), 1));
-    g.setAttribute('aStar', new THREE.Float32BufferAttribute(this.names.map((k) => (k.startsWith('strobe') ? 1 : 0)), 1));
+    g.setAttribute('aStar', new THREE.Float32BufferAttribute(this.names.map(() => 0), 1));   // no star flare: a real lamp is a bright core with a soft round glow
     this.on = new THREE.Float32BufferAttribute(new Float32Array(n), 1); g.setAttribute('aOn', this.on);
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.night }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.points.frustumCulled = false; this.points.renderOrder = 6;
