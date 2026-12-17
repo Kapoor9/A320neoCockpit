@@ -42,6 +42,24 @@ const FS = /* glsl */`
     gl_FragColor = vec4(vCol * a + vec3(core * 0.6 * vOn), 1.0);
   }`;
 
+// light thrown on the ground around the aircraft by its point-like lamps (strobes, beacons, nav, wing lights):
+// irradiance from a lamp at height h is I*h/(h^2+r^2)^1.5 - a bright spot right under the bulb that fades smoothly
+// outward - times the ground's colour, added on top of the scenery
+const GVS = /* glsl */`varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const GFS = /* glsl */`
+  uniform vec3 gPos[10]; uniform vec3 gCol[10]; varying vec3 vW;
+  void main(){
+    vec3 e = vec3(0.0);
+    for (int i = 0; i < 10; i++) {
+      vec3 L = gPos[i] - vW; float h = max(L.y, 0.3); float d2 = dot(L, L) + 0.6;
+      e += gCol[i] * h / (d2 * sqrt(d2));
+    }
+    e *= vec3(0.42, 0.41, 0.39);                         // concrete reflects ~40%
+    e = e / (1.0 + e * 0.6);                             // soft roll-off so the hot spot doesn't clip flat
+    if (max(e.r, max(e.g, e.b)) < 0.002) discard;
+    gl_FragColor = vec4(e, 1.0);
+  }`;
+
 function poolTexture() {   // a soft elliptical pool, brightest a little way in from the near edge
   const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128; const c = cv.getContext('2d');
   const img = c.createImageData(64, 128);
@@ -71,6 +89,9 @@ export class OwnLights {
     const tex = poolTexture();
     const pool = (col) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 })); m.rotation.order = 'YXZ'; m.frustumCulled = false; m.renderOrder = 4; m.visible = false; world.scene.add(m); return m; };
     this.pools = { landL: pool(0xfff3e2), landR: pool(0xfff3e2), taxi: pool(0xfff0dc), to: pool(0xfff4e6), turnL: pool(0xfff0dc), turnR: pool(0xfff0dc), flash: pool(0xffffff) };
+    this.gU = { gPos: { value: Array.from({ length: 10 }, () => new THREE.Vector3(0, -1e4, 0)) }, gCol: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) } };
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), new THREE.ShaderMaterial({ vertexShader: GVS, fragmentShader: GFS, uniforms: this.gU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+    this.ground.rotation.x = -Math.PI / 2; this.ground.frustumCulled = false; this.ground.renderOrder = 4; this.ground.visible = false; world.scene.add(this.ground);
     this.v = new THREE.Vector3(); this.d = new THREE.Vector3();
   }
   // ext: switch states; t: seconds
@@ -81,10 +102,10 @@ export class OwnLights {
     this.names.forEach((k, i) => { A[i] = st[k] ? (k.startsWith('beacon') ? f.beacon : 1) : 0; });
     this.on.needsUpdate = true;
     // skin lighting (8 slots): strobes, beacons, nav
-    const P = OWN_LIGHTS.pos.value, C = OWN_LIGHTS.col.value, k = night ? 1 : 0.12;
+    const P = OWN_LIGHTS.pos.value, C = OWN_LIGHTS.col.value, k = night ? 1 : 0.15;
     const put = (i, name, col, s) => { P[i].set(...LAMPS[name]).applyMatrix4(M); C[i].set(col[0] * s * k, col[1] * s * k, col[2] * s * k); };
-    put(0, 'strobeL', [1, 1, 1], st.strobeL ? 9 : 0); put(1, 'strobeR', [1, 1, 1], st.strobeR ? 9 : 0); put(2, 'strobeT', [1, 1, 1], st.strobeT ? 7 : 0);
-    put(3, 'beaconT', [1, 0.08, 0.03], st.beaconT ? 6 * f.beacon : 0); put(4, 'beaconB', [1, 0.08, 0.03], st.beaconB ? 6 * f.beacon : 0);
+    put(0, 'strobeL', [1, 1, 1], st.strobeL ? 14 : 0); put(1, 'strobeR', [1, 1, 1], st.strobeR ? 14 : 0); put(2, 'strobeT', [1, 1, 1], st.strobeT ? 11 : 0);
+    put(3, 'beaconT', [1, 0.08, 0.03], st.beaconT ? 7 * f.beacon : 0); put(4, 'beaconB', [1, 0.08, 0.03], st.beaconB ? 7 * f.beacon : 0);
     put(5, 'navL', [1, 0.1, 0.05], ext.nav ? 1.2 : 0); put(6, 'navR', [0.1, 1, 0.3], ext.nav ? 1.2 : 0); put(7, 'wingL', [1, 0.97, 0.9], ext.wing ? 1.5 : 0);
     // ground pools: aim each beam, find where it meets the ground (y = 0 at the airport), size and fade it
     const agl = (W.pose.h || 0), hdg = (-W.pose.hdg * Math.PI) / 180;
@@ -104,11 +125,16 @@ export class OwnLights {
     beam(this.pools.to, 'taxi', [0, -0.08, -1], 0.12, ext.nose === 'to' ? 0.8 : 0);
     beam(this.pools.turnL, 'turnL', [-0.55, -0.2, -0.8], 0.3, ext.turnoff ? 0.55 : 0);
     beam(this.pools.turnR, 'turnR', [0.55, -0.2, -0.8], 0.3, ext.turnoff ? 0.55 : 0);
-    // a flash washes the ground under the aircraft when it's low (beacon red, strobe white)
-    const fl = this.pools.flash, fi = (st.strobeL ? 0.6 : 0) + (st.beaconB ? 0.35 * f.beacon : 0);
-    if (night && fi > 0 && agl < 60) {
-      const o = this.v.set(0, 0, 13).applyMatrix4(M); fl.position.set(o.x, 0.07, o.z); fl.rotation.set(-Math.PI / 2, 0, hdg); fl.scale.set(46, 52, 1);
-      fl.material.color.set(st.strobeL ? 0xffffff : 0xff2a12); fl.material.opacity = fi * (1 - agl / 60); fl.visible = true;
-    } else fl.visible = false;
+    // the lamps light the ground around the aircraft: strobe flashes under the wingtips and tail, the red beacon
+    // under the belly, red / green nav and the wing lights - fading with height like real light
+    const GP = this.gU.gPos.value, GC = this.gU.gCol.value;
+    const gput = (i, name, col, s) => { GP[i].set(...LAMPS[name]).applyMatrix4(M); GC[i].set(col[0] * s, col[1] * s, col[2] * s); };
+    gput(0, 'strobeL', [1, 1, 1], st.strobeL ? 520 : 0); gput(1, 'strobeR', [1, 1, 1], st.strobeR ? 520 : 0); gput(2, 'strobeT', [1, 1, 1], st.strobeT ? 420 : 0);
+    gput(3, 'beaconB', [1, 0.07, 0.02], st.beaconB ? 160 * f.beacon : 0); gput(4, 'beaconT', [1, 0.07, 0.02], st.beaconT ? 60 * f.beacon : 0);
+    gput(5, 'navL', [1, 0.08, 0.04], ext.nav ? 9 : 0); gput(6, 'navR', [0.08, 1, 0.3], ext.nav ? 9 : 0); gput(7, 'tail', [1, 1, 1], ext.nav ? 5 : 0);
+    gput(8, 'wingL', [1, 0.97, 0.9], ext.wing ? 40 : 0); gput(9, 'wingR', [1, 0.97, 0.9], ext.wing ? 40 : 0);
+    const gl = this.ground, gv = night && agl < 120;
+    if (gv) { const o = this.v.set(0, 0, 14).applyMatrix4(M); gl.position.set(o.x, 0.07, o.z); }
+    gl.visible = gv; this.pools.flash.visible = false;
   }
 }

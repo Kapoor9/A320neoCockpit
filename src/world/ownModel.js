@@ -37,8 +37,12 @@ function shadeFrom(m) {
       // the aircraft's own lights on its skin
       for (int i = 0; i < 8; i++) {
         vec3 L = plPos[i] - vW; float d2 = dot(L, L); vec3 ln = L * inversesqrt(max(d2, 1e-4));
-        float nl = max(dot(nrm, ln), 0.0) * 0.85 + 0.15;
-        emis += alb * plCol[i] * nl / (1.0 + d2 * 0.9);
+        float att = 1.0 / (1.0 + d2 * 0.12);                                   // inverse-square, softened near the bulb
+        float nl = max(dot(nrm, ln), 0.0);
+        emis += alb * plCol[i] * (nl * 0.9 + 0.04) * att;                     // diffuse: the paint lit by the flash
+        vec3 hh = normalize(ln + vv); float nh = max(dot(nrm, hh), 0.0);        // glossy highlight: the bulb mirrored in the clear coat
+        float sp = pow(nh, mix(40.0, 600.0, coat)) * (2.0 + 10.0 * coat) * (0.25 + 0.75 * fres * 4.0);
+        emis += plCol[i] * sp * nl * att * 0.35;
       }`,
   });
 }
