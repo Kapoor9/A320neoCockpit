@@ -27,6 +27,8 @@ import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
+import { FLEX } from '../world/ownModel.js';
+const flexState = { x: 0, v: 0, g: 0 };
 import { FlightMap } from './map.js';
 import { APT, AIRPORTS } from '../world/airport.js';
 
@@ -210,6 +212,20 @@ renderer.setAnimationLoop(() => {
   }
   world.extState = lighting?.ext || {};
   { const E = systems?.s?.eng, f = world.ownModel?.userData.setFans; if (E && f) f(E[0].n1, E[1].n1, dt); }   // engine fans turn with N1
+  if (own && world.ownModel?.userData.setSurfaces) {   // control surfaces, flaps, slats, spoilers, wheels and wing flex follow the flight model
+    const fm = own.fm, I = fm.info();
+    world.ownModel.userData.setSurfaces({ da: fm.da, de: fm.de, dr: fm.dr, flaps: fm.flaps, spoil: Math.max(fm.spoil || 0, fm.gndSpl || 0), speed: I.u || 0, onGround: I.onGround, gearUp: (sim.val('gear.lever') ?? 1) === 0 }, dt);
+    // wing flex: a spring with little damping (~1.3 Hz), pushed by lift x load factor, gusts in the air
+    const F = flexState, lift = I.onGround ? Math.max(0, Math.min(1, (I.ias - 60) / 80)) : 1, nz = I.nz ?? 1;
+    F.g = (F.g || 0) + ((Math.random() - 0.5) * 2 - (F.g || 0) * 0.6) * dt * 3;   // slow random gusts
+    const tgt = -0.12 * (1 - lift) + lift * (0.55 * nz + (I.onGround ? 0 : F.g * 0.18)) + (own.shake?.[1] || 0) * 6, om = 2 * Math.PI * 1.3;
+    F.v += (om * om * (tgt - F.x) - 2 * 0.12 * om * F.v) * dt; F.x += F.v * dt;
+    FLEX.tip.value = F.x; FLEX.inv.value.copy(world.own.matrixWorld).invert(); FLEX.up.value.setFromMatrixColumn(world.own.matrixWorld, 1).normalize();
+  }
+  if (refs.sidestickCpt && (stick.on || stick.x || stick.y)) {   // the captain's sidestick follows your mouse / arrow-key stick
+    const c = sim.get('sidestick.capt'), v = [stick.x * 0.3, stick.y * 0.28];
+    if (c && (Math.abs(c.value[0] - v[0]) > 0.002 || Math.abs(c.value[1] - v[1]) > 0.002)) sim.set(c, v);
+  }
   try { world.step(dt, own?.nose()); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
   if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
@@ -269,7 +285,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '18-Dec-m';
+{ const BUILD = '18-Dec-n';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

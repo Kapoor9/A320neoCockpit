@@ -65,6 +65,6 @@ export class Grass {
         alb = gc * mix(0.7, 1.12, vHt) * (0.85 + 0.3 * h21(floor(p * 3.0))); ao = mix(0.65, 1.0, vHt); rough = 0.8;
         nrm = normalize(vec3(0.0, 1.0, 0.0) + (vN - vec3(0.0, 1.0, 0.0)) * 0.4);   // lit like the turf it stands in, both sides alike`,
     });
-    this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.name = 'grass blades'; this.scene.add(this.mesh);
+    this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.name = 'grass blades'; this.mesh.position.y = -0.15;   // the ground sits just under the pavement this.scene.add(this.mesh);
   }
 }

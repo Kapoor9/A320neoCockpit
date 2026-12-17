@@ -68,7 +68,7 @@ export function buildGround() {
   c.fillStyle = 'rgba(130,122,82,0.7)'; { const [x, y] = px(-10000, -2000); c.beginPath(); c.ellipse(x, y, 160, 500, 0, 0, 7); c.fill(); }
   c.fillStyle = 'rgb(104,114,70)'; c.beginPath(); AIRPORT.forEach(([e, n], i) => { const [x, y] = px(e, n); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); c.fill();
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 8; tex.colorSpace = THREE.SRGBColorSpace;
-  const g = new THREE.PlaneGeometry(EXT * 6, EXT * 6, 1, 1); g.rotateX(-Math.PI / 2);
+  const g = new THREE.PlaneGeometry(EXT * 6, EXT * 6, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, -0.15, 0);   // just under the pavement: no depth fight
   const m = worldMaterial({ name: 'ground', uniforms: { land: { value: tex }, ext: { value: EXT } }, decl: 'uniform sampler2D land; uniform float ext;',
     frag: `vec2 p = vW.xz; vec2 uv = vec2((p.x + ext) / (2.0 * ext), 1.0 - (ext + p.y) / (2.0 * ext));
       vec3 base = texture2D(land, uv).rgb;

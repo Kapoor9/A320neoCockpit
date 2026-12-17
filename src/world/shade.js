@@ -104,6 +104,6 @@ export function worldMaterial({ name, uniforms = {}, vert = '', varyings = '', a
         #include <colorspace_fragment>
       }`,
   });
-  if (polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -polygonOffset; m.polygonOffsetUnits = -polygonOffset * 4; }
+  if (polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = -polygonOffset * 2; m.polygonOffsetUnits = -polygonOffset * 8; }
   return m;
 }

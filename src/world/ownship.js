@@ -40,13 +40,15 @@ export class Ownship {
     // Shift used with another key (Shift+B park brake, Shift+F, Shift+A ...) is just a modifier and doesn't brake
     if (k === 'shift') { if (down && !e.repeat) { this.shiftDown = true; this.shiftUsed = false; this.shiftHold = 0; } if (!down) this.shiftDown = false; return; }
     if (down && e.shiftKey) this.shiftUsed = true;
-    if (!['q', 'a', 'b', 'z', 'x', 'p', 'f', 'g', '/', '?'].includes(k)) return;
+    if (!['q', 'a', 'b', 'z', 'x', 'p', 'f', 'g', 's', '/', '?'].includes(k)) return;
     e.preventDefault();
     if (down && !e.repeat) {
       if (k === 'r' && e.shiftKey) return;
       if (k === 'f') { const v = this.sim.val('flaps.lever') ?? 0, n = Math.max(0, Math.min(4, v + (e.shiftKey ? -1 : 1))); this.sim.set('flaps.lever', n); this.say(`Flaps ${['0 (UP)', '1', '2', '3', 'FULL'][n]}.`); return; }
       if (k === 'g') { const v = this.sim.val('gear.lever') ?? 1; if (v && this.fm.info().onGround) return this.say('Gear: it stays down on the ground.'); this.sim.set('gear.lever', v ? 0 : 1); this.say(`Gear ${v ? 'UP' : 'DOWN'}.`); return; }
       if (k === '/' || k === '?') { const c = this.sim.get('speedbrake.lever'); if (e.shiftKey || k === '?') { if (c) c.armed = !c.armed; this.say(`Ground spoilers ${c?.armed ? 'ARMED' : 'disarmed'}.`); return; } const v = this.sim.val('speedbrake.lever') ?? 0, n = (v + 1) % 3; this.sim.set('speedbrake.lever', n); this.say(`Speed brake ${['RETRACTED', 'HALF', 'FULL'][n]}.`); return; }
+      if (k === 's') {   // speed brake: S extends one step (RET -> 1/2 -> FULL), Shift+S retracts one step
+        const v = this.sim.val('speedbrake.lever') ?? 0, n = Math.max(0, Math.min(2, v + (e.shiftKey ? -1 : 1))); this.sim.set('speedbrake.lever', n); this.say(`Speed brake ${['RETRACTED', '1/2', 'FULL'][n]}.`); return; }
       if (k === 'b' && e.shiftKey) { this.sim.set('parkBrake.handle', this.sim.val('parkBrake.handle') ? 0 : 1); return; }
       if (k === 'p') { this.tug ? this.stopTug('Push-back stopped.') : this.startPush(); return; }
       if (k === 'q' || k === 'a') { this.lev = { dir: k === 'q' ? 1 : -1, rev: k === 'a' && e.shiftKey, held: 0, pause: 0 }; this.leverMove(this.lev, 1.5); }
@@ -189,6 +191,14 @@ export class Ownship {
     this.kick = Math.max(0, this.kick - dt * 0.12);
     const n = (k) => Math.sin(t * (31 + k * 7.3) * f) * 0.45 + Math.sin(t * (53.7 + k * 11.1) * f) * 0.3 + Math.sin(t * (17.1 + k * 3.7) * f) * 0.25 + (Math.random() - 0.5) * 0.3;
     this.shake = [n(0) * a * 0.45, n(1) * a, n(2) * a * 0.3, n(3) * a * 9, n(4) * a * 7];   // x, y, z (m), pitch, roll (deg)
+    // in the air: light chop - slow, uneven bumps (stronger low down and fast, calmer up high), felt as a heave of the
+    // seat and small rolls; never at rest, never repetitive
+    if (!I.onGround) {
+      const T = this.chop || (this.chop = { y: 0, vy: 0, r: 0, vr: 0 }), lvl = Math.min(1, I.ias / 220) * (I.alt < 8000 ? 1 : 0.4) * 0.9;
+      T.vy += ((Math.random() - 0.5) * 9 - T.y * 14 - T.vy * 3.2) * dt; T.y += T.vy * dt;
+      T.vr += ((Math.random() - 0.5) * 6 - T.r * 9 - T.vr * 2.6) * dt; T.r += T.vr * dt;
+      this.shake[1] += T.y * 0.035 * lvl; this.shake[3] += T.y * 0.35 * lvl; this.shake[4] += T.r * 0.9 * lvl;
+    }
     // the pilot's head on its neck, a spring with damping, pushed by what the body feels: back into the seat when
     // the engines spool up, forward under braking, down into the seat when pulling g (rotation, a turn, the flare),
     // up out of it over the top of a push-over or a bump, sideways in a skid; it also lags the aircraft's rotation a
@@ -260,7 +270,7 @@ export class Ownship {
   makeHud() {
     const d = document.createElement('div'); d.id = 'gnd-hud';
     d.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
-    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers (A stops at idle) · Shift+A reverse<br>F / Shift+F flaps down / up · G gear · / speed brake (Shift+/ arm)<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r3" style="font:11px system-ui">On runway</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
+    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers (A stops at idle) · Shift+A reverse<br>F / Shift+F flaps down / up · G gear · S / Shift+S speed brake out / in · / ground spoilers arm<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r3" style="font:11px system-ui">On runway</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
     document.body.appendChild(d);
     d.querySelector('#gnd-k').onclick = () => { const h = d.querySelector('#gnd-h'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; };
     d.querySelector('#gnd-r1').onclick = () => this.resetTo('gate'); d.querySelector('#gnd-r2').onclick = () => this.resetTo('final'); d.querySelector('#gnd-r3').onclick = () => this.resetTo('runway');

@@ -225,7 +225,9 @@ export class PhotoScenery {
       if (hit) hs.push(hit.point.y);
     }
     if (hs.length < 2) return;
-    hs.sort((a, b) => a - b); const med = hs[hs.length >> 1];
+    // the photo ground sits 0.3 m below our own runways, taxiways and aprons, so they never fight for the same depth
+    // (that flickered: pavement, grass, pavement as you moved)
+    hs.sort((a, b) => a - b); const med = hs[hs.length >> 1] + 0.3;
     if (Math.abs(med) > 0.05) this.holder.position.y -= med;
     if (++this.calib.n >= 3 && Math.abs(med) < 0.5) {
       if (!this.calib.done) { this.calib.done = true; clearTimeout(this.watch); this.holder.visible = true; this.world.photoReady(true); this.set('on', 'On'); }

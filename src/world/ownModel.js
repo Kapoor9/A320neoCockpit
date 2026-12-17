@@ -18,8 +18,11 @@ function shadeFrom(m) {
   if (glass) col.setRGB(0.03, 0.04, 0.055);
   const rough = glass ? 0.06 : paint ? 0.24 : m.roughness ?? 0.5;
   return worldMaterial({
-    name: 'own-' + m.name, varyings: 'varying vec2 vUv;', vert: 'vUv = uv;',
-    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
+    name: 'own-' + m.name, varyings: 'varying vec2 vUv;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
+    vert: `vUv = uv;
+      { vec3 lp = (flexInv * w).xyz; float sx = max(abs(lp.x) - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
+        w.xyz += flexUp * flexTip * sx * sx * inW; }`,
+    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
     decl: 'uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
     defines: map ? { USE_OWNMAP: 1 } : {},
     frag: `
@@ -49,6 +52,9 @@ function shadeFrom(m) {
 
 // the model file is kept in the browser's Cache Storage under its version, so it downloads once per browser and
 // loads from disk on every later visit (bump MODEL_VER when the .glb changes)
+// wing flex: the wings (and everything on them) bend up with lift, more under g, droop a little on the ground, and
+// keep moving in rough air; bending grows with the square of the distance from the wing root
+export const FLEX = { inv: { value: new THREE.Matrix4() }, up: { value: new THREE.Vector3(0, 1, 0) }, tip: { value: 0 } };
 export const MODEL_VER = '656775f1';
 async function cachedBytes(url) {
   const key = url + '?v=' + MODEL_VER;
@@ -116,6 +122,57 @@ export function loadOwnModel(url) {
       }
     };
     root.userData.setFans(0, 0, 0);
+    root.userData.setSurfaces = surfaces(root);
     resolve(root);
   }, reject)));
+}
+
+// ------------------------------------------------------------------ flight controls, high-lift devices, wheels
+// Each moving part turns about its real hinge line, found from its own shape: ailerons, elevators, rudder and
+// spoilers hinge on their front edge; the slats swing down and forward about their back edge; the flaps run aft and
+// down on their tracks (Fowler) while turning down; the wheels roll with the ground speed about their axles.
+const D2R = Math.PI / 180;
+function hinge(m, span, edge) {   // span: 'x' or 'y'; edge: 'front' (min z) or 'back' (max z)
+  const P = m.geometry.attributes.position, n = P.count, si = span === 'x' ? 0 : 1;
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { const v = P.array[i * 3 + si]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const pick = (at) => { let best = null; for (let i = 0; i < n; i++) { const v = P.array[i * 3 + si]; if (Math.abs(v - at) > (hi - lo) * 0.06) continue; const z = P.array[i * 3 + 2]; if (!best || (edge === 'front' ? z < best[2] : z > best[2])) best = [P.array[i * 3], P.array[i * 3 + 1], z]; } return new THREE.Vector3(...best); };
+  let A = pick(lo), B = pick(hi); if (span === 'x' && A.x > B.x) [A, B] = [B, A];
+  m.geometry.translate(-A.x, -A.y, -A.z); m.position.add(A); m.geometry.computeBoundingSphere();
+  return { m, p0: m.position.clone(), axis: B.sub(A).normalize(), q: new THREE.Quaternion() };
+}
+function surfaces(root) {
+  const mesh = (n) => { const o = root.getObjectByName(n); return o?.isMesh ? o : o?.getObjectByProperty('isMesh', true); };
+  const H = (n, span, edge) => { const m = mesh(n); return m ? hinge(m, span, edge) : null; };
+  const ail = { L: H('AileronL', 'x', 'front'), R: H('AileronR', 'x', 'front') }, elev = { L: H('ElevatorL', 'x', 'front'), R: H('ElevatorR', 'x', 'front') }, rud = H('Rudder', 'y', 'front');
+  const spl = { L: [1, 2, 3, 4, 5].map((i) => H('SpoilerL' + i, 'x', 'front')), R: [1, 2, 3, 4, 5].map((i) => H('SpoilerR' + i, 'x', 'front')) };
+  const flp = ['FlapL1', 'FlapL2', 'FlapR1', 'FlapR2'].map((n) => H(n, 'x', 'front')), slt = ['SlatL1', 'SlatL2', 'SlatR1', 'SlatR2'].map((n) => H(n, 'x', 'back'));
+  // wheels: axle = the aircraft's sideways axis seen in the wheel's own frame (gear down)
+  root.updateMatrixWorld(true); const rootInv = root.matrixWorld.clone().invert();
+  const wheels = ['MLGWheelsL', 'MLGWheelsR', 'NLGWheels'].map((n) => {
+    const m = mesh(n); if (!m) return null; m.geometry.computeBoundingBox(); const bb = m.geometry.boundingBox, c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
+    m.geometry.translate(-c.x, -c.y, -c.z); m.position.add(c);
+    const rel = new THREE.Matrix4().multiplyMatrices(rootInv, m.matrixWorld), q = new THREE.Quaternion(); rel.decompose(new THREE.Vector3(), q, new THREE.Vector3());
+    const axle = new THREE.Vector3(1, 0, 0).applyQuaternion(q.invert()).normalize();
+    return { m, q0: m.quaternion.clone(), axle, r: Math.max(0.3, Math.min(sz.x, sz.y, sz.z) > 0 ? Math.max(...[sz.x, sz.y, sz.z].sort((a, b) => a - b).slice(1, 2)) / 2 : 0.55), a: 0, w: 0 };
+  }).filter(Boolean);
+  const lerpT = (tab, x) => { const i = Math.max(0, Math.min(tab.length - 2, Math.floor(x))), f = Math.max(0, Math.min(1, x - i)); return tab[i] + (tab[i + 1] - tab[i]) * f; };
+  const rot = (h, ang) => { if (h) h.m.quaternion.setFromAxisAngle(h.axis, ang); };
+  const tmp = new THREE.Quaternion();
+  return (S, dt) => {   // S: { da, de, dr (rad), flaps 0..4, spoil 0..1, speed (m/s along), onGround }
+    rot(ail.L, S.da); rot(ail.R, -S.da);
+    rot(elev.L, S.de); rot(elev.R, S.de); rot(rud, S.dr);
+    const roll = Math.max(-1, Math.min(1, S.da / (25 * D2R)));
+    for (const side of ['L', 'R']) spl[side].forEach((h, i) => {
+      const rs = side === 'L' ? Math.max(0, -roll) : Math.max(0, roll);   // roll spoilers rise on the down-going wing (panels 2-5)
+      rot(h, -Math.min(50, S.spoil * 50 + (i ? rs * 35 : 0)) * D2R);
+    });
+    const fa = lerpT([0, 10, 15, 20, 32], S.flaps) * D2R, ft = lerpT([0, 0.08, 0.13, 0.17, 0.22], S.flaps);   // the leading edge stays tucked under the wing's trailing edge: no open gap
+    for (const h of flp) if (h) { h.m.position.set(h.p0.x, h.p0.y - ft * 0.25, h.p0.z + ft); rot(h, fa); }
+    const sa = lerpT([0, 18, 22, 22, 27], S.flaps) * D2R, st = Math.min(1, S.flaps) * 0.08;
+    for (const h of slt) if (h) { h.m.position.set(h.p0.x, h.p0.y - st * 0.4, h.p0.z - st); rot(h, -sa); }
+    for (const W of wheels) {
+      const target = S.onGround ? S.speed / W.r : W.w * Math.exp(-dt * (S.gearUp ? 3 : 0.15));   // rolling; spinning down in the air (braked as they retract)
+      W.w = S.onGround ? target : target; W.a += W.w * dt; W.m.quaternion.copy(W.q0).multiply(tmp.setFromAxisAngle(W.axle, W.a));
+    }
+  };
 }
