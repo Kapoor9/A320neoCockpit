@@ -8,7 +8,9 @@ import { LIGHT_PX, buildAirfieldLights, LightSet } from './lights.js';
 import { buildPavement } from './pavement.js';
 import { buildSky, buildGround, buildRoads, buildBuildings, buildTrees, buildFence, buildSigns, buildParked } from './scenery.js';
 import { airlinerGeometry, airlinerMaterial } from './models.js';
-import { loadOwnModel } from './ownModel.js';
+import { loadOwnModel, CABIN_CUT } from './ownModel.js';
+import { OwnLights } from './ownLights.js';
+import { buildCabin, SEATS } from './cabin.js';
 import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND } from './airport.js';
@@ -68,6 +70,7 @@ export class World {
     // your own aircraft, seen from outside (drone view); it always casts its shadow
     this.ownGear = { value: 1 }; this.own = new THREE.Group(); this.ownSimple = new THREE.Mesh(this.airliner.geo, airlinerMaterial(this.ownGear)); this.ownSimple.frustumCulled = false; this.ownSimple.layers.set(1); this.own.add(this.ownSimple); this.scene.add(this.own);
     this.ownShown = false;
+    this.ownLights = new OwnLights(this); this.cabin = buildCabin(); this.own.add(this.cabin); this.extState = {};
     // what casts shadows: buildings, the terminal and tower, jet bridges, trees, aircraft (yours too, also from the cockpit)
     this.scene.traverse((o) => { if (o.isMesh && !/^(ground|sky)$/.test(o.name) && (o.isInstancedMesh || o.parent?.name === 'buildings' || o.parent?.parent?.name === 'buildings' || o === this.parked)) o.layers.enable(1); });
     for (const o of [this.parked, this.traffic.mesh]) o.layers.enable(1);
@@ -132,9 +135,15 @@ export class World {
   // before drawing a frame: carry the cockpit camera into the world
   frame(cockpitCam, t, viewportH) {
     const c = this.camera;
+    this.ownLights.update(this.extState, t); this.cabin.visible = !!this.cabinView;
+    CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert();
+    const near = this.cabinView ? 0.08 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
-    if (this.debugView) {   // a free camera for checking the scenery: { e, n, y, yaw (deg true), pitch (deg) }
+    if (this.cabinView) {   // a window seat in the cabin: { seat, yaw, pitch } relative to the aircraft
+      const v = this.cabinView, S = SEATS[v.seat] || SEATS[0];
+      c.matrix.copy(this.own.matrixWorld).multiply(new THREE.Matrix4().compose(new THREE.Vector3(...S.pos), new THREE.Quaternion().setFromEuler(new THREE.Euler((v.pitch * Math.PI) / 180, (v.yaw * Math.PI) / 180, 0, 'YXZ')), new THREE.Vector3(1, 1, 1)));
+    } else if (this.debugView) {   // a free camera for checking the scenery: { e, n, y, yaw (deg true), pitch (deg) }
       const d = this.debugView; c.matrix.compose(new THREE.Vector3(d.e, d.y, -d.n), new THREE.Quaternion().setFromEuler(new THREE.Euler((d.pitch * Math.PI) / 180, (-d.yaw * Math.PI) / 180, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
     } else c.matrix.copy(this.cockpitToWorld()).multiply(cockpitCam.matrixWorld);
     c.updateMatrixWorld(true);

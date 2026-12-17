@@ -1,25 +1,45 @@
-// Your own aircraft, seen from outside: the A320neo model (assets/models/a320neo.glb, built by
-// tools/model/build_a320neo.py) drawn with the world's own lighting, haze and night, with gear that folds.
+// Your own aircraft, seen from outside: the A320neo model (assets/models/a320neo.glb; see assets/models/README.md)
+// drawn with the world's lighting, haze and night, plus:
+//  - a glossy clear-coated paint: the sky and horizon reflect in it (stronger at grazing angles), the sun leaves a
+//    tight highlight - reflections only, it never glows
+//  - the aircraft's own lights light up its skin: beacon and strobe flashes, nav lights (see ownLights.js)
+//  - gear that swings up about its real hinge lines
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { worldMaterial } from './shade.js';
 
+export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() } };   // hide the model's parts that poke into the cabin while you sit there
+export const OWN_LIGHTS = { pos: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -1e4, 0)) }, col: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) } };
+
 function shadeFrom(m) {
   const map = m.map || null, col = (m.color || new THREE.Color(1, 1, 1)).clone(), em = m.emissive || new THREE.Color(0, 0, 0);
   const glow = (m.emissiveIntensity || 0) * Math.max(em.r, em.g, em.b) > 0.01;
-  if (/^glass$|^glass@/.test(m.name) || m.name === 'glass') col.setRGB(0.035, 0.045, 0.06);   // flight-deck windows: dark tinted glass
+  const glass = /^glass/.test(m.name), paint = !!map && !glass;
+  if (glass) col.setRGB(0.03, 0.04, 0.055);
+  const rough = glass ? 0.06 : paint ? 0.24 : m.roughness ?? 0.5;
   return worldMaterial({
     name: 'own-' + m.name, varyings: 'varying vec2 vUv;', vert: 'vUv = uv;',
-    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: /^glass/.test(m.name) ? 0.08 : m.roughness ?? 0.5 }, mtl: { value: m.metalness ?? 0 } },
-    decl: 'uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl;',
+    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
+    decl: 'uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
     defines: map ? { USE_OWNMAP: 1 } : {},
     frag: `
+      if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vW, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard; }
       vec3 cc = baseCol;
       #ifdef USE_OWNMAP
         cc *= texture2D(map, vUv).rgb;
       #endif
       alb = cc * (1.0 - 0.35 * mtl); rough = rgh; ao = 1.0;
-      ${glow ? 'emis = emCol * 2.5;' : ''}`,
+      ${glow ? 'emis = emCol * 2.5;' : ''}
+      // clear coat: the environment mirrored in the paint (bright horizon, sky above, ground below), Fresnel-weighted
+      vec3 vv = normalize(camPos - vW); vec3 rr = reflect(-vv, nrm); float fres = 0.05 + 0.95 * pow(1.0 - max(dot(nrm, vv), 0.0), 5.0);
+      vec3 envc = rr.y > 0.0 ? mix(fogCol * 1.15 + skyCol * 0.4, skyCol * 1.7, smoothstep(0.0, 0.5, rr.y)) : mix(fogCol * 0.9, gndCol * 1.3, smoothstep(0.0, 0.3, -rr.y));
+      emis += envc * fres * coat * (1.0 - 0.85 * night);
+      // the aircraft's own lights on its skin
+      for (int i = 0; i < 8; i++) {
+        vec3 L = plPos[i] - vW; float d2 = dot(L, L); vec3 ln = L * inversesqrt(max(d2, 1e-4));
+        float nl = max(dot(nrm, ln), 0.0) * 0.85 + 0.15;
+        emis += alb * plCol[i] * nl / (1.0 + d2 * 0.9);
+      }`,
   });
 }
 
@@ -31,14 +51,17 @@ export function loadOwnModel(url) {
       const m = o.material; if (!mats.has(m)) mats.set(m, shadeFrom(m));
       o.material = mats.get(m); o.frustumCulled = false; o.layers.set(1);
     });
-    const gear = { L: root.getObjectByName('gear_L'), R: root.getObjectByName('gear_R'), N: root.getObjectByName('gear_N') };
-    // gear: 1 down ... 0 up; the mains swing inwards about their hinge (fore-aft axis), the nose leg forwards
-    root.userData.setGear = (g) => {
-      const u = 1 - g;
-      if (gear.L) gear.L.rotation.set(0, 0, 1.5 * u);
-      if (gear.R) gear.R.rotation.set(0, 0, -1.5 * u);
-      if (gear.N) gear.N.rotation.set(1.6 * u, 0, 0);
+    // gear: each leg hangs from a hinge node whose local X axis is the real hinge line; it swings about that axis
+    const gear = ['gear_L', 'gear_R', 'gear_N'].map((n) => root.getObjectByName(n)).filter(Boolean).map((o) => ({ o, q0: o.quaternion.clone(), n: o.name }));
+    const links = root.getObjectByName('gear_links');
+    const SWING = { gear_N: Math.PI / 2, gear_L: (-81.11 * Math.PI) / 180, gear_R: (81.11 * Math.PI) / 180 };   // nose forward, mains inward (checked)
+    const X = new THREE.Vector3(1, 0, 0), q = new THREE.Quaternion();
+    root.userData.setGear = (g) => {   // 1 down ... 0 up
+      const u = 1 - Math.max(0, Math.min(1, g));
+      for (const G of gear) { q.setFromAxisAngle(X, SWING[G.n] * u); G.o.quaternion.copy(G.q0).multiply(q); }
+      if (links) links.visible = u < 0.35;   // side stays and actuators: tucked away with the legs
     };
+    root.userData.SWING = SWING;
     resolve(root);
   }, undefined, reject));
 }

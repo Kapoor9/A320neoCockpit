@@ -131,6 +131,7 @@ function setNight(on) {
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active; stick.cam = controls;
 { const b = document.createElement('button'); b.id = 'stick-btn'; b.textContent = 'Stick (V)'; b.title = 'Fly with the mouse: the pointer is the sidestick (V or Esc to release)'; b.onclick = () => stick.toggle(); bar.appendChild(b); }
+{ const b = document.createElement('button'); b.id = 'cabin-btn'; b.textContent = 'Cabin (B)'; b.title = 'Sit at a window: ahead of the wing, then behind it (B again); drag to look'; b.onclick = () => drone.cabinNext(); bar.appendChild(b); }
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
   h.textContent = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit'; document.body.appendChild(h); }
@@ -202,6 +203,7 @@ renderer.setAnimationLoop(() => {
     const col = !pwr || (gp < 0.01 && !lev) ? 0x000000 : gp > 0.99 && lev ? 0x16e35a : 0xff2a1a;
     for (const m of refs.gearInd) if (m.emissive.getHex() !== col) { m.emissive.setHex(col); m.color.setHex(col ? 0x101010 : 0x0b0d0e); dirty = Math.max(dirty, 1); }
   }
+  world.extState = lighting?.ext || {};
   try { world.step(dt, own?.nose()); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
   if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
@@ -260,7 +262,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '16-Dec-a';
+{ const BUILD = '17-Dec-a';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

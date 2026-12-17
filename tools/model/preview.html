@@ -8,6 +8,8 @@ const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(30, 50, 
 const g = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: 0x6b6b66, roughness: 0.9 })); g.rotation.x = -Math.PI / 2; sc.add(g);
 const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.1, 2000);
 window.view = (x, y, z, tx = 0, ty = 3, tz = 13) => { cam.position.set(x, y, z); cam.lookAt(tx, ty, tz); r.render(sc, cam); };
-window.gear = (v) => { const m = window.model; for (const [n, ax, a] of [['gear_L', 'z', -1.5], ['gear_R', 'z', 1.5], ['gear_N', 'x', 1.6]]) { const o = m.getObjectByName(n); if (o) { o.rotation.set(0, 0, 0); o.rotation[ax] = a * (1 - v); } } };
+window.q0 = {}; window.gear = (v, sw) => { const m = window.model; for (const n of ['gear_L', 'gear_R', 'gear_N']) { const o = m.getObjectByName(n); if (!o) continue; if (!q0[n]) q0[n] = o.quaternion.clone(); o.quaternion.copy(q0[n]).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), sw[n] * (1 - v))); } m.updateMatrixWorld(true); };
+window.wheel = (n) => { const p = new THREE.Vector3(); window.model.getObjectByName(n).getWorldPosition(p); return [p.x, p.y, p.z].map(v => +v.toFixed(2)); };
+window.bbox = (n) => { const b = new THREE.Box3().setFromObject(window.model.getObjectByName(n)); return [b.min.toArray().map(v=>+v.toFixed(2)), b.max.toArray().map(v=>+v.toFixed(2))]; };
 new GLTFLoader().load('../../assets/models/a320neo.glb', (gl) => { window.model = gl.scene; sc.add(gl.scene); window.ready = true; });
 </script></body></html>

@@ -11,6 +11,7 @@ export class Drone {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'c' && !e.repeat) { this.toggle(); e.preventDefault(); return; }
+      if (k === 'b' && !e.repeat) { this.cabinNext(); e.preventDefault(); return; }
       if (!this.active) return;
       if (k === 'escape') { this.toggle(false); return; }
       if (['w', 'a', 's', 'd', 'r', 'f', 'e', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) { this.keys.add(k); e.preventDefault(); e.stopImmediatePropagation(); }
@@ -20,7 +21,10 @@ export class Drone {
     addEventListener('pointerdown', (e) => { if (!this.active || !this.onCanvas(e)) return; this.drag = { x: e.clientX, y: e.clientY }; block(e); }, { capture: true });
     addEventListener('pointermove', (e) => {
       if (!this.active) return;
-      if (this.drag) { this.p.yaw += (e.clientX - this.drag.x) * 0.18; this.p.pitch = Math.max(-89, Math.min(89, this.p.pitch - (e.clientY - this.drag.y) * 0.18)); this.drag = { x: e.clientX, y: e.clientY }; }
+      if (this.drag) {
+        const P = this.cab || this.p, sg = this.cab ? -1 : 1;
+        P.yaw += sg * (e.clientX - this.drag.x) * 0.18; P.pitch = Math.max(-89, Math.min(89, P.pitch - (e.clientY - this.drag.y) * 0.18)); this.drag = { x: e.clientX, y: e.clientY };
+      }
       block(e);
     }, { capture: true });
     addEventListener('pointerup', (e) => { if (this.active) { this.drag = null; block(e); } }, { capture: true });
@@ -28,7 +32,17 @@ export class Drone {
     addEventListener('wheel', (e) => { if (!this.active || !this.onCanvas(e)) return; this.speed = Math.max(3, Math.min(400, this.speed * (e.deltaY > 0 ? 0.85 : 1.18))); e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true, passive: false });
   }
   onCanvas(e) { return e.target === this.canvas; }
+  // window-seat views in the cabin (B cycles: ahead of the wing -> behind the wing -> back to the cockpit); drag to look
+  cabinNext() {
+    const next = this.cab ? (this.cab.seat + 1 < 2 ? this.cab.seat + 1 : null) : 0;
+    if (next === null) { this.cab = null; this.world.cabinView = null; this.active = false; this.onToggle?.(false); return; }
+    if (this.active && !this.cab) { this.world.debugView = null; }
+    this.cab = { seat: next, yaw: 80, pitch: -8 }; this.world.cabinView = this.cab; this.world.debugView = null;
+    if (!this.active) { this.active = true; this.onToggle?.(true); }
+    this.keys.clear(); this.drag = null;
+  }
   toggle(on = !this.active) {
+    if (this.cab) { this.cab = null; this.world.cabinView = null; if (!on) { this.active = false; this.onToggle?.(false); return; } this.active = false; }
     if (on === this.active) return; this.active = on;
     if (on) {   // start just behind and above your aircraft, looking at it
       const P = this.world.pose, h = (P.hdg * Math.PI) / 180;
@@ -38,7 +52,7 @@ export class Drone {
     this.onToggle?.(on);
   }
   step(dt) {
-    if (!this.active) return;
+    if (!this.active || this.cab) return;
     const K = this.keys, v = this.speed * (K.has('shift') ? 4 : 1) * dt, y = (this.p.yaw * Math.PI) / 180;
     const f = (K.has('w') || K.has('arrowup') ? 1 : 0) - (K.has('s') || K.has('arrowdown') ? 1 : 0);
     const r = (K.has('d') || K.has('arrowright') ? 1 : 0) - (K.has('a') || K.has('arrowleft') ? 1 : 0);

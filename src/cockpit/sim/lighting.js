@@ -38,14 +38,15 @@ export function makeLighting(scene, { dome, flood, invalidate }) {
   const P = { taxi: pool(14, 34, 0, -26, 0xfff2dc), to: pool(18, 60, 0, -40, 0xfff6e8), landL: pool(16, 70, -4, -55, 0xfff6ea), landR: pool(16, 70, 4, -55, 0xfff6ea),
     turnL: pool(18, 18, -14, -18, 0xfff2dc), turnR: pool(18, 18, 14, -18, 0xfff2dc), beacon: pool(30, 30, 0, 6, 0xff2a10), strobeL: pool(26, 26, -17, 2, 0xffffff), strobeR: pool(26, 26, 17, 2, 0xffffff) };
   let ext = {}; const set = (m, on, k) => { m.visible = on && env.night; m.material.opacity = k; };
-  env.setExterior = (e) => { ext = e; };
+  env.setExterior = (e) => { ext = e; env.ext = e; };
   env.frame = (t) => {   // called every frame: returns true when an exterior flash changed (needs a redraw)
     if (!env.night) { for (const m of Object.values(P)) m.visible = false; return false; }
     const e = ext, before = JSON.stringify(Object.values(P).map((m) => m.visible));
     set(P.taxi, e.nose === 'taxi' || e.nose === 'to', 0.35); set(P.to, e.nose === 'to', 0.32); set(P.landL, !!e.land?.[0], 0.45); set(P.landR, !!e.land?.[1], 0.45);
     set(P.turnL, !!e.turnoff, 0.3); set(P.turnR, !!e.turnoff, 0.3);
-    set(P.beacon, e.beacon && (t % 1.2) < 0.12, 0.22);                       // red beacon flashes about once a second
-    const s = t % 1.1; set(P.strobeL, e.strobe && (s < 0.05 || (s > 0.12 && s < 0.17)), 0.5); set(P.strobeR, e.strobe && (s < 0.05 || (s > 0.12 && s < 0.17)), 0.5);   // double flash
+    // A320 cycle (1.2 s): the red beacon flashes once, then the white strobes double-flash; never together
+    const c = t % 1.2, sf = (c > 0.5 && c < 0.545) || (c > 0.62 && c < 0.665);
+    set(P.beacon, e.beacon && c < 0.09, 0.22); set(P.strobeL, e.strobe && sf, 0.5); set(P.strobeR, e.strobe && sf, 0.5);
     return JSON.stringify(Object.values(P).map((m) => m.visible)) !== before;
   };
   env.setNight = (on) => { env.night = on; applyIntegral(); domeApply(); invalidate(); };

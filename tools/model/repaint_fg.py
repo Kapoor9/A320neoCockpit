@@ -21,7 +21,7 @@ detail = np.clip(lum / np.maximum(base, 1), 0.04, 1.25)          # panel lines, 
 detail[base < 45] = 1.0   # big dark areas of the old paint (the black radome, stripes) are paint, not detail
 sat = rgb.max(-1) - rgb.min(-1)
 
-out = rgb.copy(); painted = np.zeros((H, W), bool)
+out = rgb.copy(); painted = np.zeros((H, W), bool); nose = np.zeros((H, W), bool)
 mats, objs = read_ac(os.path.join(RES, 'A320-216.ac'))
 def cat(n):
     if n.startswith(('Wings', 'Flap', 'Aileron', 'Spoiler', 'Slat', 'Hstabs', 'Elevator', 'Fairing')): return 'grey'
@@ -44,7 +44,7 @@ def body_col(p):   # p: (N,3) in sim coords (x right, y up, z aft)
     c[belly] = NAVY
     acc = (y >= yl) & (y < yl + 0.14) & ~fin & (z > -3.6); c[acc] = BLUE
     # radome: light grey ahead of the seam
-    c[(z < -3.62) & ~belly] = RADOME
+    c[(z < -3.62) & ~belly] = WHITE
     return c
 for o in objs:
     if o['tex'] != 'Fuse-Main.png' or not len(o['verts']): continue
@@ -67,6 +67,8 @@ for o in objs:
             col = {'grey': lambda p: np.tile(GREY.astype(np.float32), (len(p), 1)), 'navy': lambda p: np.tile(NAVY.astype(np.float32), (len(p), 1)), 'fin': body_col, 'body': body_col}[k](pts)
             yy, xx = gy[m].astype(int), gx[m].astype(int)
             out[yy, xx] = col; painted[yy, xx] = True
+            nz = pts[:, 2] < -3.3
+            if nz.any(): nose[yy[nz], xx[nz]] = True
 # grow the paint a few pixels past the UV islands' edges so seams don't show the old colour
 img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 grown = np.asarray(img.filter(ImageFilter.MaxFilter(5))).astype(np.float32)
@@ -79,6 +81,8 @@ reg = np.zeros((H, W), bool)
 for (x0, y0, x1, y1) in ((2620, 420, 2940, 530), (2620, 1240, 2900, 1340)):
     reg[y0:y1, x0:x1] = True
 res[reg & painted] = out[reg & painted]
+# the nose: clean even paint all the way to the tip (the old black radome and its seam ring are gone)
+res[nose & painted] = out[nose & painted]
 Image.fromarray(np.dstack([np.clip(res, 0, 255), A[..., 3:]]).astype(np.uint8), 'RGBA').save(os.path.join(OUT, 'Fuse-Main.png'))
 # engines: remove the maker badges (paint the cowl white there)
 e = Image.open(os.path.join(RES, 'engine-leap1a.png')).convert('RGB'); dr = ImageDraw.Draw(e); s = e.size[0] / 1400
