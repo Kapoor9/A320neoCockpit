@@ -42,7 +42,7 @@ function shadeFrom(m) {
         emis += alb * plCol[i] * (nl * 0.9 + 0.04) * att;                     // diffuse: the paint lit by the flash
         vec3 hh = normalize(ln + vv); float nh = max(dot(nrm, hh), 0.0);        // glossy highlight: the bulb mirrored in the clear coat
         float sp = pow(nh, mix(40.0, 600.0, coat)) * (2.0 + 10.0 * coat) * (0.25 + 0.75 * fres * 4.0);
-        emis += plCol[i] * sp * nl * att * 0.35;
+        emis += plCol[i] * sp * nl * att * 0.15;
       }`,
   });
 }
