@@ -67,6 +67,14 @@ export const LIGHT_PX = { value: 800 };
 
 export function buildAirfieldLights() {
   const L = new LightSet();
+  // approach lights run 900 m out from the threshold and can cross taxiways, service roads and other runways. Real
+  // ones there are flush inset lights you can roll over; elsewhere they stand on short masts. So: on any pavement an
+  // approach light is flush with the surface, and none is put where a taxiway passes (the aircraft would drive
+  // through it)
+  const segs = []; for (const e of NET.edges) if (e.kind !== 'runway') for (let i = 0; i < e.pts.length - 1; i++) segs.push([e.pts[i], e.pts[i + 1]]);
+  const nearTaxi = (p, d) => segs.some(([a, b]) => { const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy || 1; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / l2)); return Math.hypot(a[0] + vx * t - p[0], a[1] + vy * t - p[1]) < d; });
+  const onRunway = (p) => RUNWAYS.some((r) => { const [rs, rd] = r.S(p); return rs > -5 && rs < r.len + 5 && Math.abs(rd) < r.w / 2 + 1; });
+  const als = (p, y, ...rest) => { if (nearTaxi(p, 32)) return; L.add(p[0], p[1], onRunway(p) ? 0.04 : y, ...rest); };
   for (const r of RUNWAYS) {
     const h = r.w / 2 + 1.5;
     for (const end of [r.le, r.he]) {
@@ -86,9 +94,9 @@ export function buildAirfieldLights() {
       for (let t = 60; t <= 900; t += 30) for (const sd of [-1, 1]) for (let k = 0; k < 3; k++) { const p = r.P(E.sThr + t * E.dir, sd * (9 + k * 1.5)); L.add(p[0], p[1], 0.12, 'white', 0.35, back, 0.3); }
       // approach lights: centreline barrettes every 30 m for 900 m, crossbar at 300 m, sequenced flashers
       for (let t = 30; t <= 900; t += 30) {
-        for (let k = -2; k <= 2; k++) { const p = r.P(E.sThr - t * E.dir, k * 1.05); L.add(p[0], p[1], 0.35, 'white', 0.55, back, 0.2); }   // on the ground, not on tall masts (none are drawn)
-        if (t === 300) for (let k = -15; k <= 15; k += 1.5) { if (Math.abs(k) < 3) continue; const p = r.P(E.sThr - t * E.dir, k); L.add(p[0], p[1], 0.35, 'white', 0.55, back, 0.2); }
-        if (t >= 330) { const p = r.P(E.sThr - t * E.dir, 0); L.add(p[0], p[1], 0.45, [6, 6, 6.5], 0.9, back, 0.1, 2, t / 1800); }
+        for (let k = -2; k <= 2; k++) { const p = r.P(E.sThr - t * E.dir, k * 1.05); als(p, 0.35, 'white', 0.55, back, 0.2); }   // on the ground, not on tall masts (none are drawn)
+        if (t === 300) for (let k = -15; k <= 15; k += 1.5) { if (Math.abs(k) < 3) continue; const p = r.P(E.sThr - t * E.dir, k); als(p, 0.35, 'white', 0.55, back, 0.2); }
+        if (t >= 330) { const p = r.P(E.sThr - t * E.dir, 0); als(p, 0.45, [6, 6, 6.5], 0.9, back, 0.1, 2, t / 1800); }
       }
       // PAPI: four units on the left, 330 m past the threshold; nearest the runway set highest
       for (let i = 0; i < 4; i++) { const p = r.P(E.sThr + 330 * E.dir, E.dir * (h + 15 + i * 9)); L.add(p[0], p[1], 0.5, 'white', 0.8, back, 0.3, 0, 0, [3.5, 3.17, 2.83, 2.5][i]); }
