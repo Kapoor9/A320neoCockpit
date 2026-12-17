@@ -24,7 +24,7 @@ function shadeFrom(m) {
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
     uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
     decl: 'uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
-    defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5 },   // shadows on the curved skin: offset further so they never break into facets
+    defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5, NO_OWNLIGHT: 1 },   // shadows on the curved skin: offset further so they never break into facets
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vW, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard; }
       vec3 cc = baseCol;

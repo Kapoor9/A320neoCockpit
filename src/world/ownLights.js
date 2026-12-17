@@ -7,7 +7,7 @@
 //    (they stretch and fade with height); beacon and strobe flashes wash the ground under the aircraft when it's low
 //  - light on the aircraft itself: flashes and nav lights light up its skin (OWN_LIGHTS in ownModel.js)
 import * as THREE from 'three';
-import { U } from './shade.js';
+import { U } from './shade.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
 import { OWN_LIGHTS } from './ownModel.js';
 
 // positions on the aircraft (x right, y up, z aft; metres; the same frame as the model)
@@ -65,7 +65,7 @@ const GFS = /* glsl */`
       e += sCol[i] * prof * h / (d2 * d);
     }
     e *= vec3(0.42, 0.41, 0.39);                         // concrete reflects ~40%
-    e = (1.0 - exp(-e * 1.3)) * 0.95;                   // soft roll-off: the hot spot never clips to a flat white blob
+    e = (1.0 - exp(-e * 1.6)) * 0.62;                   // soft roll-off: even the hot spot stays lit concrete, never a white blob
     if (max(e.r, max(e.g, e.b)) < 0.002) discard;
     gl_FragColor = vec4(e, 1.0);
   }`;
@@ -133,28 +133,28 @@ export class OwnLights {
     for (const m of Object.values(this.pools)) m.visible = false;   // (the old flat pool quads: replaced by real beams below)
     // spot beams on the ground: landing lights (very bright, narrow, a little below the nose line), nose taxi light
     // (wide, close in), take-off light (narrower, further out), runway turn-off lights (angled out to each side)
-    const SP = this.gU.sPos.value, SD = this.gU.sDir.value, SC = this.gU.sCol.value, SK = this.gU.sCone.value;
+    const SP = U.spPos.value, SD = U.spDir.value, SC = U.spCol.value, SK = U.spCone.value;
     const spot = (i, lamp, dir, inner, outer, I, col = [1, 0.95, 0.86]) => {
       SP[i].set(...LAMPS[lamp]).applyMatrix4(M); SD[i].set(...dir).normalize().transformDirection(M);
       SC[i].set(col[0] * I, col[1] * I, col[2] * I); SK[i].set(Math.cos(inner * Math.PI / 180), Math.cos(outer * Math.PI / 180));
     };
     const lnd = (k) => (ext.land?.[k] ? 1 : 0), nose = ext.nose;
-    spot(0, 'landL', [-0.03, -0.07, -1], 4, 11, 60000 * lnd(0)); spot(1, 'landR', [0.03, -0.07, -1], 4, 11, 60000 * lnd(1));
-    spot(2, 'taxi', [0, -0.15, -1], 9, 24, nose === 'taxi' || nose === 'to' ? 9000 : 0);
-    spot(3, 'taxi', [0, -0.085, -1], 5, 13, nose === 'to' ? 26000 : 0, [1, 0.96, 0.9]);
-    spot(4, 'turnL', [-0.6, -0.18, -0.8], 10, 30, ext.turnoff ? 5000 : 0); spot(5, 'turnR', [0.6, -0.18, -0.8], 10, 30, ext.turnoff ? 5000 : 0);
+    spot(0, 'landL', [-0.03, -0.07, -1], 4, 11, 10000 * lnd(0)); spot(1, 'landR', [0.03, -0.07, -1], 4, 11, 10000 * lnd(1));
+    spot(2, 'taxi', [0, -0.15, -1], 9, 24, nose === 'taxi' || nose === 'to' ? 1500 : 0);
+    spot(3, 'taxi', [0, -0.085, -1], 5, 13, nose === 'to' ? 4500 : 0, [1, 0.96, 0.9]);
+    spot(4, 'turnL', [-0.6, -0.18, -0.8], 10, 30, ext.turnoff ? 1200 : 0); spot(5, 'turnR', [0.6, -0.18, -0.8], 10, 30, ext.turnoff ? 1200 : 0);
     // the lamps light the ground around the aircraft: strobe flashes under the wingtips and tail, the red beacon
     // under the belly, red / green nav and the wing lights - fading with height like real light
-    const GP = this.gU.gPos.value, GC = this.gU.gCol.value;
+    const GP = U.olPos.value, GC = U.olCol.value;
     const gput = (i, name, col, s) => { GP[i].set(...LAMPS[name]).applyMatrix4(M); GC[i].set(col[0] * s, col[1] * s, col[2] * s); };
-    gput(0, 'strobeL', [1, 1, 1], st.strobeL ? 90 : 0); gput(1, 'strobeR', [1, 1, 1], st.strobeR ? 90 : 0); gput(2, 'strobeT', [1, 1, 1], st.strobeT ? 70 : 0);
-    gput(3, 'beaconB', [1, 0.07, 0.02], st.beaconB ? 160 * f.beacon : 0); gput(4, 'beaconT', [1, 0.07, 0.02], st.beaconT ? 60 * f.beacon : 0);
-    gput(5, 'navL', [1, 0.08, 0.04], ext.nav ? 3 : 0); gput(6, 'navR', [0.08, 1, 0.3], ext.nav ? 3 : 0); gput(7, 'tail', [1, 1, 1], ext.nav ? 2 : 0);
-    gput(8, 'wingL', [1, 0.97, 0.9], ext.wing ? 40 : 0); gput(9, 'wingR', [1, 0.97, 0.9], ext.wing ? 40 : 0);
+    gput(0, 'strobeL', [1, 1, 1], st.strobeL ? 35 : 0); gput(1, 'strobeR', [1, 1, 1], st.strobeR ? 35 : 0); gput(2, 'strobeT', [1, 1, 1], st.strobeT ? 28 : 0);
+    gput(3, 'beaconB', [1, 0.07, 0.02], st.beaconB ? 65 * f.beacon : 0); gput(4, 'beaconT', [1, 0.07, 0.02], st.beaconT ? 25 * f.beacon : 0);
+    gput(5, 'navL', [1, 0.08, 0.04], ext.nav ? 1.3 : 0); gput(6, 'navR', [0.08, 1, 0.3], ext.nav ? 1.3 : 0); gput(7, 'tail', [1, 1, 1], ext.nav ? 0.9 : 0);
+    gput(8, 'wingL', [1, 0.97, 0.9], ext.wing ? 16 : 0); gput(9, 'wingR', [1, 0.97, 0.9], ext.wing ? 16 : 0);
     // the lit ground: 140 m round the aircraft, stretched ~1 km ahead when a forward beam is on
     const fwd = lnd(0) || lnd(1) || nose === 'to' ? 1 : nose === 'taxi' || ext.turnoff ? 0.25 : 0;
     const gl = this.ground, gv = night && agl < (fwd ? 450 : 120);
     if (gv) { const L = 140 + fwd * 900, o = this.v.set(0, 0, 70 - L / 2).applyMatrix4(M); gl.position.set(o.x, 0.07, o.z); gl.rotation.order = 'YXZ'; gl.rotation.set(-Math.PI / 2, hdg, 0); gl.scale.set(140 + fwd * 260, L, 1); }
-    gl.visible = gv; this.pools.flash.visible = false;
+    gl.visible = false; this.pools.flash.visible = false; U.olOn.value = gv ? 1 : 0;   // the lamps light the real surfaces now (the old additive ground sheet stays off)
   }
 }

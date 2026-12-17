@@ -14,6 +14,12 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   night: { value: 0 },
   time: { value: 0 },
   camPos: { value: new THREE.Vector3() },
+  // your aircraft's lamps, lighting the real surfaces round it at night (set by ownLights.js): point lamps (strobes,
+  // beacons, nav, wing) and spot beams (landing, taxi, take-off, turn-off)
+  olOn: { value: 0 },
+  olPos: { value: Array.from({ length: 10 }, () => new THREE.Vector3(0, -1e4, 0)) }, olCol: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) },
+  spPos: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e4, 0)) }, spDir: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1, 0)) },
+  spCol: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) }, spCone: { value: Array.from({ length: 6 }, () => new THREE.Vector2(0.99, 0.98)) },
   shMap0: { value: null }, shMap1: { value: null }, shMap2: { value: null },
   shMat0: { value: new THREE.Matrix4() }, shMat1: { value: new THREE.Matrix4() }, shMat2: { value: new THREE.Matrix4() },
   shOn: { value: 0 }, shTex0: { value: 1 / 2048 }, shTex1: { value: 1 / 2048 }, shTex2: { value: 1 / 2048 },
@@ -21,6 +27,7 @@ export const U = {   // shared uniforms (one object: every material sees the sam
 
 export const COMMON = /* glsl */`
 uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time;
+uniform float olOn; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
 uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -57,6 +64,24 @@ float sunShadow(vec3 wp, vec3 n){
   if (b.y < 1.0) { vec2 c = shadowIn(shMap2, shMat2, wp + n * (1.0 + 2.0 * g) * SH_OFF, shTex2, 0.0005 * SH_OFF, 1.5); sb = mix(mix(1.0, c.x, c.y), b.x, b.y); }
   return mix(sb, a.x, a.y);
 }
+// the light your aircraft's lamps put on a surface: irradiance (inverse square, the angle the light meets the surface
+// at, each beam's profile) times the surface's own colour, plus a soft glint on smooth surfaces - so the concrete
+// keeps its slabs, joints, paint and stains inside the beam, walls and other aircraft catch it too
+vec3 ownLight(vec3 alb, vec3 n, float rough, vec3 wp){
+  if (olOn < 0.5) return vec3(0.0);
+  vec3 v = normalize(camPos - wp), e = vec3(0.0), sp = vec3(0.0);
+  for (int i = 0; i < 10; i++) {
+    vec3 L = olPos[i] - wp; float d2 = dot(L, L) + 0.5; vec3 l = L * inversesqrt(d2); float nl = max(dot(n, l), 0.0);
+    e += olCol[i] * nl / d2;
+  }
+  for (int i = 0; i < 6; i++) {
+    vec3 L = spPos[i] - wp; float d2 = dot(L, L) + 1.0; vec3 l = L * inversesqrt(d2); float nl = max(dot(n, l), 0.0);
+    float c = dot(-l, spDir[i]), prof = smoothstep(spCone[i].y, spCone[i].x, c); prof *= prof;
+    vec3 E = spCol[i] * prof * nl / d2; e += E;
+    vec3 h = normalize(l + v); sp += E * pow(max(dot(n, h), 0.0), mix(8.0, 90.0, 1.0 - rough)) * (1.0 - rough) * 0.5;
+  }
+  return alb * e + sp;
+}
 // lit colour: sun (shadowed) with a GGX glint, sky light from above, ground bounce from below, sky reflection
 vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   vec3 v = normalize(camPos - wp);
@@ -69,7 +94,11 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   vec3 amb = mix(gndCol, skyCol, n.y * 0.5 + 0.5) * ao;
   float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
   vec3 env = (reflect(-v, n).y > 0.0 ? skyCol * 1.4 : gndCol) * fr * (1.0 - rough) * ao;
-  return alb * (sunCol * nl * sh * (1.0 - night) + amb) + spec * sh * (1.0 - night) + env;
+  vec3 col = alb * (sunCol * nl * sh * (1.0 - night) + amb) + spec * sh * (1.0 - night) + env;
+  #ifndef NO_OWNLIGHT
+    col += ownLight(alb, n, rough, wp);
+  #endif
+  return col;
 }
 // haze: exponential with distance (thicker low down), brighter towards the sun
 vec3 haze(vec3 c, vec3 wp){
