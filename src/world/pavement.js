@@ -60,12 +60,12 @@ vec3 concrete(vec2 p, float slab){
   c += vec3(0.035) * (n21(p * 6.5) - 0.5) * f2;
   // joints: dirt gathered along them, chipped edges here and there, a dark sealant line of uneven width
   float dj = min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)) * slab;
-  float jw = 0.011 + 0.012 * n21(p * 2.7);
+  float jw = 0.006 + 0.006 * n21(p * 2.7);
   float joint = 1.0 - smoothstep(jw, jw + max(fwidth(dj), 0.004), dj);
   c *= 0.85 + 0.15 * smoothstep(0.0, 0.45 + 0.5 * n21(p * 1.3), dj);
   float chip = step(0.74, n21(p * 3.6)) * (1.0 - smoothstep(0.0, 0.07, dj));
   c = mix(c, c * 0.62, chip * f2);
-  c = mix(c, vec3(0.085, 0.085, 0.09), joint * mix(0.2, 0.9, f3));
+  c = mix(c, vec3(0.12, 0.12, 0.125), joint * mix(0.15, 0.6, f3));
   // hairline cracks across some slabs
   float hasCr = step(0.72, h21(cl + 11.0));
   float cr = abs(n21(p * 0.8 + cl * 3.1) - 0.5) + abs(n21(p * 2.6 + cl) - 0.5) * 0.35;

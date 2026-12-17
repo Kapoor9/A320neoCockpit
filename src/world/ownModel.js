@@ -16,7 +16,7 @@ function shadeFrom(m) {
   const glow = (m.emissiveIntensity || 0) * Math.max(em.r, em.g, em.b) > 0.01;
   const glass = /^glass/.test(m.name), paint = !!map && !glass;
   if (glass) col.setRGB(0.03, 0.04, 0.055);
-  const rough = glass ? 0.06 : paint ? 0.24 : m.roughness ?? 0.5;
+  const rough = glass ? 0.06 : paint ? 0.4 : m.roughness ?? 0.5;   // the paint's base is satin; the gloss comes from the clear coat below
   return worldMaterial({
     name: 'own-' + m.name, varyings: 'varying vec2 vUv;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
     vert: `vUv = uv;
@@ -24,19 +24,26 @@ function shadeFrom(m) {
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
     uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
     decl: 'uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
-    defines: map ? { USE_OWNMAP: 1 } : {},
+    defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5 },   // shadows on the curved skin: offset further so they never break into facets
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vW, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard; }
       vec3 cc = baseCol;
       #ifdef USE_OWNMAP
         cc *= texture2D(map, vUv).rgb;
       #endif
-      alb = cc * (1.0 - 0.35 * mtl); rough = rgh; ao = 1.0;
+      alb = cc * (1.0 - 0.35 * mtl) * (coat > 0.5 && coat < 0.9 ? 0.84 : 1.0); rough = rgh; ao = 1.0;   // real white paint isn't a 100 % white
       ${glow ? 'emis = emCol * 2.5;' : ''}
-      // clear coat: the environment mirrored in the paint (bright horizon, sky above, ground below), Fresnel-weighted
-      vec3 vv = normalize(camPos - vW); vec3 rr = reflect(-vv, nrm); float fres = 0.05 + 0.95 * pow(1.0 - max(dot(nrm, vv), 0.0), 5.0);
-      vec3 envc = rr.y > 0.0 ? mix(fogCol * 1.15 + skyCol * 0.4, skyCol * 1.7, smoothstep(0.0, 0.5, rr.y)) : mix(fogCol * 0.9, gndCol * 1.3, smoothstep(0.0, 0.3, -rr.y));
-      emis += envc * fres * coat * (1.0 - 0.85 * night);
+      // clear coat, as on a real polished airliner: the world mirrored in the paint - sky above, a bright horizon, the
+      // dark ground below - Fresnel-weighted (strong at grazing angles, faint face-on), darker where the skin faces
+      // down or is in shadow, plus the sun as a small, sharp glint
+      vec3 vv = normalize(camPos - vW); vec3 rr = reflect(-vv, nrm); float nv = max(dot(nrm, vv), 0.0), fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+      vec3 envc = rr.y > 0.0 ? mix(fogCol * 0.95, skyCol * 1.25, smoothstep(0.0, 0.45, rr.y)) : mix(fogCol * 0.5, gndCol * 0.3, smoothstep(0.0, 0.25, -rr.y));
+      float occ = mix(0.3, 1.0, smoothstep(-0.6, 0.4, nrm.y));
+      float shc = (1.0 - night) > 0.0 ? sunShadow(vW, nrm) : 1.0;
+      emis += envc * fres * coat * occ * mix(0.55, 1.0, shc) * (1.0 - 0.85 * night);
+      { vec3 hs = normalize(sunDir + vv); float nhs = max(dot(nrm, hs), 0.0), nls = max(dot(nrm, sunDir), 0.0);
+        float a = 0.0045, d = nhs * nhs * (a - 1.0) + 1.0, D = a / (3.14159 * d * d);
+        emis += sunCol * min(D * (0.04 + 0.96 * pow(1.0 - max(dot(hs, vv), 0.0), 5.0)) * 0.25, 6.0) * nls * shc * coat * (1.0 - night); }
       // the aircraft's own lights on its skin
       for (int i = 0; i < 8; i++) {
         vec3 L = plPos[i] - vW; float d2 = dot(L, L); vec3 ln = L * inversesqrt(max(d2, 1e-4));
@@ -145,9 +152,16 @@ function surfaces(root) {
   const H = (n, span, edge) => { const m = mesh(n); return m ? hinge(m, span, edge) : null; };
   const ail = { L: H('AileronL', 'x', 'front'), R: H('AileronR', 'x', 'front') }, elev = { L: H('ElevatorL', 'x', 'front'), R: H('ElevatorR', 'x', 'front') }, rud = H('Rudder', 'y', 'front');
   const spl = { L: [1, 2, 3, 4, 5].map((i) => H('SpoilerL' + i, 'x', 'front')), R: [1, 2, 3, 4, 5].map((i) => H('SpoilerR' + i, 'x', 'front')) };
-  // flap track fairings (the "canoes" under the wing) and the flap mechanism: their aft part swings down with the flaps
-  const fair = ['FairingL1', 'FairingL2', 'FairingL3', 'FairingR1', 'FairingR2', 'FairingR3', 'FlapMechanismL', 'FlapMechanismR'].map((n) => H(n, 'x', 'front')).filter(Boolean);
-  const flp = ['FlapL1', 'FlapL2', 'FlapR1', 'FlapR2'].map((n) => H(n, 'x', 'front')), slt = ['SlatL1', 'SlatL2', 'SlatR1', 'SlatR2'].map((n) => H(n, 'x', 'back'));
+  const flp = ['FlapL1', 'FlapL2', 'FlapR1', 'FlapR2'].map((n) => H(n, 'x', 'front'));
+  // flap track fairings (the "canoes" under the wing) and the flap mechanism are fixed to the flap above them, so
+  // they move with it as one piece
+  for (const n of ['FairingL1', 'FairingL2', 'FairingL3', 'FairingR1', 'FairingR2', 'FairingR3', 'FlapMechanismL', 'FlapMechanismR']) {
+    const m = mesh(n); if (!m) continue; m.geometry.computeBoundingBox(); const bx = m.geometry.boundingBox, cx = (bx.min.x + bx.max.x) / 2;
+    const f = flp.filter(Boolean).map((h) => { h.m.geometry.computeBoundingBox(); const b = h.m.geometry.boundingBox; return { h, d: cx < b.min.x + h.p0.x ? b.min.x + h.p0.x - cx : cx > b.max.x + h.p0.x ? cx - b.max.x - h.p0.x : 0 }; }).sort((a, b) => a.d - b.d)[0];
+    if (!f || f.d > 1.5) continue;
+    m.geometry.translate(-f.h.p0.x, -f.h.p0.y, -f.h.p0.z); m.position.set(0, 0, 0); m.quaternion.identity(); f.h.m.add(m);
+  }
+  const slt = ['SlatL1', 'SlatL2', 'SlatR1', 'SlatR2'].map((n) => H(n, 'x', 'back'));
   // wheels: axle = the aircraft's sideways axis seen in the wheel's own frame (gear down)
   root.updateMatrixWorld(true); const rootInv = root.matrixWorld.clone().invert();
   const wheels = ['MLGWheelsL', 'MLGWheelsR', 'NLGWheels'].map((n) => {
@@ -169,7 +183,6 @@ function surfaces(root) {
       rot(h, -Math.min(50, S.spoil * 50 + (i ? rs * 35 : 0)) * D2R);
     });
     const fa = lerpT([0, 10, 15, 20, 32], S.flaps) * D2R, ft = lerpT([0, 0.08, 0.13, 0.17, 0.22], S.flaps);   // the leading edge stays tucked under the wing's trailing edge: no open gap
-    for (const h of fair) rot(h, fa * 0.42);
     for (const h of flp) if (h) { h.m.position.set(h.p0.x, h.p0.y - ft * 0.25, h.p0.z + ft); rot(h, fa); }
     const sa = lerpT([0, 18, 22, 22, 27], S.flaps) * D2R, st = Math.min(1, S.flaps) * 0.08;
     for (const h of slt) if (h) { h.m.position.set(h.p0.x, h.p0.y - st * 0.4, h.p0.z - st); rot(h, -sa); }

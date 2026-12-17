@@ -38,12 +38,15 @@ float shadowIn(sampler2D m, mat4 M, vec3 wp, float tx, float bias){
   float edge = smoothstep(0.0, 0.06, min(min(c.x, 1.0 - c.x), min(c.y, 1.0 - c.y)));
   return mix(1.0, s / 9.0, edge);
 }
+#ifndef SH_OFF
+#define SH_OFF 1.0
+#endif
 float sunShadow(vec3 wp, vec3 n){
   if (shOn < 0.5) return 1.0;
   float nl = max(dot(n, sunDir), 0.0);
-  float s = shadowIn(shMap0, shMat0, wp + n * (0.1 + 0.2 * (1.0 - nl)), shTex0, 0.00015);
+  float s = shadowIn(shMap0, shMat0, wp + n * (0.1 + 0.2 * (1.0 - nl)) * SH_OFF, shTex0, 0.00015 * SH_OFF);
   if (s >= 0.0) return s;
-  s = shadowIn(shMap1, shMat1, wp + n * (1.0 + 2.0 * (1.0 - nl)), shTex1, 0.0005);
+  s = shadowIn(shMap1, shMat1, wp + n * (1.0 + 2.0 * (1.0 - nl)) * SH_OFF, shTex1, 0.0005 * SH_OFF);
   return s >= 0.0 ? s : 1.0;
 }
 // lit colour: sun (shadowed) with a GGX glint, sky light from above, ground bounce from below, sky reflection
