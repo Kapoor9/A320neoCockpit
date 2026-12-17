@@ -107,3 +107,5 @@ Your own radio calls are recognised by
 [NVIDIA Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), int8 ONNX export from
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0); word frequencies for the language model from
 [wordfreq](https://github.com/rspeer/wordfreq) (data CC BY-SA 4.0). Calls are answered by rule-based ATC logic in the page.
+
+Night street lighting over the photo scenery is drawn from OpenStreetMap road data (© OpenStreetMap contributors, ODbL), fetched at run time from the Overpass API.
