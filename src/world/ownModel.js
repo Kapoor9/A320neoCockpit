@@ -101,7 +101,7 @@ export function loadOwnModel(url) {
       for (const o of [f.blades, f.disc]) {
         if (!o) continue; const m = o.isMesh ? o : o.getObjectByProperty('isMesh', true); if (!m) continue;
         m.geometry.computeBoundingBox(); const c = m.geometry.boundingBox.getCenter(new THREE.Vector3()); c.z = 0;
-        m.geometry.translate(-c.x, -c.y, 0); m.position.add(c);
+        m.geometry.translate(-c.x, -c.y, 0); m.position.add(c.clone().multiply(m.scale).applyQuaternion(m.quaternion));
         if (o === f.blades) f.bm = m; else f.dm = m;
       }
       if (f.dm) f.dm.visible = false;
@@ -137,7 +137,7 @@ function hinge(m, span, edge) {   // span: 'x' or 'y'; edge: 'front' (min z) or 
   let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { const v = P.array[i * 3 + si]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const pick = (at) => { let best = null; for (let i = 0; i < n; i++) { const v = P.array[i * 3 + si]; if (Math.abs(v - at) > (hi - lo) * 0.06) continue; const z = P.array[i * 3 + 2]; if (!best || (edge === 'front' ? z < best[2] : z > best[2])) best = [P.array[i * 3], P.array[i * 3 + 1], z]; } return new THREE.Vector3(...best); };
   let A = pick(lo), B = pick(hi); if (span === 'x' && A.x > B.x) [A, B] = [B, A];
-  m.geometry.translate(-A.x, -A.y, -A.z); m.position.add(A); m.geometry.computeBoundingSphere();
+  m.geometry.translate(-A.x, -A.y, -A.z); m.position.add(A.clone().multiply(m.scale).applyQuaternion(m.quaternion)); m.geometry.computeBoundingSphere();
   return { m, p0: m.position.clone(), axis: B.sub(A).normalize(), q: new THREE.Quaternion() };
 }
 function surfaces(root) {
@@ -150,7 +150,7 @@ function surfaces(root) {
   root.updateMatrixWorld(true); const rootInv = root.matrixWorld.clone().invert();
   const wheels = ['MLGWheelsL', 'MLGWheelsR', 'NLGWheels'].map((n) => {
     const m = mesh(n); if (!m) return null; m.geometry.computeBoundingBox(); const bb = m.geometry.boundingBox, c = bb.getCenter(new THREE.Vector3()), sz = bb.getSize(new THREE.Vector3());
-    m.geometry.translate(-c.x, -c.y, -c.z); m.position.add(c);
+    m.geometry.translate(-c.x, -c.y, -c.z); m.position.add(c.clone().multiply(m.scale).applyQuaternion(m.quaternion));   // the pivot in the parent's frame (the wheel meshes carry their own rotation / scale)
     const rel = new THREE.Matrix4().multiplyMatrices(rootInv, m.matrixWorld), q = new THREE.Quaternion(); rel.decompose(new THREE.Vector3(), q, new THREE.Vector3());
     const axle = new THREE.Vector3(1, 0, 0).applyQuaternion(q.invert()).normalize();
     return { m, q0: m.quaternion.clone(), axle, r: Math.max(0.3, Math.min(sz.x, sz.y, sz.z) > 0 ? Math.max(...[sz.x, sz.y, sz.z].sort((a, b) => a - b).slice(1, 2)) / 2 : 0.55), a: 0, w: 0 };
