@@ -145,6 +145,8 @@ function surfaces(root) {
   const H = (n, span, edge) => { const m = mesh(n); return m ? hinge(m, span, edge) : null; };
   const ail = { L: H('AileronL', 'x', 'front'), R: H('AileronR', 'x', 'front') }, elev = { L: H('ElevatorL', 'x', 'front'), R: H('ElevatorR', 'x', 'front') }, rud = H('Rudder', 'y', 'front');
   const spl = { L: [1, 2, 3, 4, 5].map((i) => H('SpoilerL' + i, 'x', 'front')), R: [1, 2, 3, 4, 5].map((i) => H('SpoilerR' + i, 'x', 'front')) };
+  // flap track fairings (the "canoes" under the wing) and the flap mechanism: their aft part swings down with the flaps
+  const fair = ['FairingL1', 'FairingL2', 'FairingL3', 'FairingR1', 'FairingR2', 'FairingR3', 'FlapMechanismL', 'FlapMechanismR'].map((n) => H(n, 'x', 'front')).filter(Boolean);
   const flp = ['FlapL1', 'FlapL2', 'FlapR1', 'FlapR2'].map((n) => H(n, 'x', 'front')), slt = ['SlatL1', 'SlatL2', 'SlatR1', 'SlatR2'].map((n) => H(n, 'x', 'back'));
   // wheels: axle = the aircraft's sideways axis seen in the wheel's own frame (gear down)
   root.updateMatrixWorld(true); const rootInv = root.matrixWorld.clone().invert();
@@ -167,6 +169,7 @@ function surfaces(root) {
       rot(h, -Math.min(50, S.spoil * 50 + (i ? rs * 35 : 0)) * D2R);
     });
     const fa = lerpT([0, 10, 15, 20, 32], S.flaps) * D2R, ft = lerpT([0, 0.08, 0.13, 0.17, 0.22], S.flaps);   // the leading edge stays tucked under the wing's trailing edge: no open gap
+    for (const h of fair) rot(h, fa * 0.42);
     for (const h of flp) if (h) { h.m.position.set(h.p0.x, h.p0.y - ft * 0.25, h.p0.z + ft); rot(h, fa); }
     const sa = lerpT([0, 18, 22, 22, 27], S.flaps) * D2R, st = Math.min(1, S.flaps) * 0.08;
     for (const h of slt) if (h) { h.m.position.set(h.p0.x, h.p0.y - st * 0.4, h.p0.z - st); rot(h, -sa); }
