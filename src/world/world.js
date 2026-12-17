@@ -16,20 +16,20 @@ import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND } from './airport.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
-// Sun shadows: two orthographic depth maps along the sun, one sharp (about 0.25 m per texel round you), one
+// Sun shadows: three orthographic depth maps along the sun: sharp near you (~5 cm per texel), medium (~0.4 m), and
 // coarse out to a few km for terminals, hangars, the city and aircraft further off. Only shadow casters (layer 1)
 // are drawn into them.
 class SunShadows {
   constructor() { this.maps = []; this.n = 0; this.depthMat = new THREE.MeshDepthMaterial(); this.depthMat.side = THREE.DoubleSide; }
   setup(size0, size1) {
     for (const m of this.maps) { m.rt.dispose(); }
-    this.maps = [[size0, 300], [size1, 3200]].map(([size, R]) => {
+    this.maps = [[size0, 48], [size1, 420], [size1, 3200]].map(([size, R]) => {
       const rt = new THREE.WebGLRenderTarget(size, size, { depthTexture: new THREE.DepthTexture(size, size), samples: 0 });
       const cam = new THREE.OrthographicCamera(-R, R, R, -R, 10, 12000); cam.layers.set(1);
       return { rt, cam, R, size, last: null };
     });
-    U.shMap0.value = this.maps[0].rt.depthTexture; U.shMap1.value = this.maps[1].rt.depthTexture;
-    U.shTex0.value = 1 / size0; U.shTex1.value = 1 / size1;
+    U.shMap0.value = this.maps[0].rt.depthTexture; U.shMap1.value = this.maps[1].rt.depthTexture; U.shMap2.value = this.maps[2].rt.depthTexture;
+    U.shTex0.value = 1 / size0; U.shTex1.value = 1 / size1; U.shTex2.value = 1 / size1;
   }
   place(m, c) {   // the camera along the sun, its centre snapped to whole texels so shadows do not crawl
     const sd = U.sunDir.value, texel = (2 * m.R) / m.size;
@@ -44,10 +44,11 @@ class SunShadows {
     const prevT = renderer.getRenderTarget(), ov = scene.overrideMaterial;
     this.maps.forEach((m, i) => {
       const c = new THREE.Vector3(camPos.x + fwd.x * m.R * 0.55, 0, camPos.z + fwd.z * m.R * 0.55);
-      if (i === 1 && m.last && m.last.distanceTo(c) < 250 && this.n % 90) return;   // the far map: now and then
+      if (i === 2 && m.last && m.last.distanceTo(c) < 250 && this.n % 90) return;   // the far map: now and then
+      if (i === 1 && m.last && m.last.distanceTo(c) < 30 && this.n % 4) return;     // the middle one: every few frames
       m.last = c.clone(); this.place(m, c);
       renderer.setRenderTarget(m.rt); renderer.clear(); scene.overrideMaterial = this.depthMat; renderer.render(scene, m.cam);
-      (i ? U.shMat1 : U.shMat0).value.multiplyMatrices(m.cam.projectionMatrix, m.cam.matrixWorldInverse);
+      [U.shMat0, U.shMat1, U.shMat2][i].value.multiplyMatrices(m.cam.projectionMatrix, m.cam.matrixWorldInverse);
     });
     scene.overrideMaterial = ov; renderer.setRenderTarget(prevT); U.shOn.value = 1;
   }

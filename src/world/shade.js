@@ -14,14 +14,14 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   night: { value: 0 },
   time: { value: 0 },
   camPos: { value: new THREE.Vector3() },
-  shMap0: { value: null }, shMap1: { value: null },
-  shMat0: { value: new THREE.Matrix4() }, shMat1: { value: new THREE.Matrix4() },
-  shOn: { value: 0 }, shTex0: { value: 1 / 2048 }, shTex1: { value: 1 / 2048 },
+  shMap0: { value: null }, shMap1: { value: null }, shMap2: { value: null },
+  shMat0: { value: new THREE.Matrix4() }, shMat1: { value: new THREE.Matrix4() }, shMat2: { value: new THREE.Matrix4() },
+  shOn: { value: 0 }, shTex0: { value: 1 / 2048 }, shTex1: { value: 1 / 2048 }, shTex2: { value: 1 / 2048 },
 };
 
 export const COMMON = /* glsl */`
 uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time;
-uniform sampler2D shMap0, shMap1; uniform mat4 shMat0, shMat1; uniform float shOn, shTex0, shTex1;
+uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -29,25 +29,33 @@ float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a 
 float band(float x, float a, float b){ float w = max(fwidth(x) * 0.75, 1e-4); return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x)); }
 // fine detail fades out where it would shimmer (its scale under about a pixel)
 float detailFade(vec2 p, float scale){ float w = length(fwidth(p)) / scale; return 1.0 - smoothstep(0.35, 1.2, w); }
-// sun shadow: percentage-closer filtering over 3x3 texels in the cascade that covers this point
-float shadowIn(sampler2D m, mat4 M, vec3 wp, float tx, float bias){
+// sun shadow: three cascades round you (sharp ~5 cm texels near the camera and your aircraft, then medium, then far
+// out to the terminals and the city). Each is filtered with 16 rotated taps and a smooth falloff, so edges are soft
+// like a real sun's penumbra instead of stair-stepped blocks, and cascades blend into each other (no seams)
+vec2 shadowIn(sampler2D m, mat4 M, vec3 wp, float tx, float bias, float soft){
   vec4 q = M * vec4(wp, 1.0); vec3 c = q.xyz / q.w * 0.5 + 0.5;
-  if (c.x < 0.002 || c.x > 0.998 || c.y < 0.002 || c.y > 0.998 || c.z > 1.0) return -1.0;
-  float s = 0.0;
-  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) s += step(c.z - bias, texture2D(m, c.xy + vec2(float(i), float(j)) * tx).r);
-  float edge = smoothstep(0.0, 0.06, min(min(c.x, 1.0 - c.x), min(c.y, 1.0 - c.y)));
-  return mix(1.0, s / 9.0, edge);
+  if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return vec2(1.0, 0.0);
+  float s = 0.0, ang = h21(floor(c.xy / tx)) * 6.2832; mat2 R = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
+  for (int i = 0; i < 16; i++) {
+    float r = sqrt((float(i) + 0.5) / 16.0), t = float(i) * 2.39996;   // golden-angle spiral
+    vec2 o = R * vec2(cos(t), sin(t)) * r * soft * tx;
+    s += smoothstep(c.z - bias - tx * 0.5, c.z - bias + tx * 0.5, texture2D(m, c.xy + o).r);
+  }
+  float w = smoothstep(0.0, 0.08, min(min(c.x, 1.0 - c.x), min(c.y, 1.0 - c.y)));
+  return vec2(s / 16.0, w);
 }
 #ifndef SH_OFF
 #define SH_OFF 1.0
 #endif
 float sunShadow(vec3 wp, vec3 n){
   if (shOn < 0.5) return 1.0;
-  float nl = max(dot(n, sunDir), 0.0);
-  float s = shadowIn(shMap0, shMat0, wp + n * (0.1 + 0.2 * (1.0 - nl)) * SH_OFF, shTex0, 0.00015 * SH_OFF);
-  if (s >= 0.0) return s;
-  s = shadowIn(shMap1, shMat1, wp + n * (1.0 + 2.0 * (1.0 - nl)) * SH_OFF, shTex1, 0.0005 * SH_OFF);
-  return s >= 0.0 ? s : 1.0;
+  float nl = max(dot(n, sunDir), 0.0), g = 1.0 - nl;
+  vec2 a = shadowIn(shMap0, shMat0, wp + n * (0.03 + 0.07 * g) * SH_OFF, shTex0, 0.00008 * SH_OFF, 2.2);
+  if (a.y >= 1.0) return a.x;
+  vec2 b = shadowIn(shMap1, shMat1, wp + n * (0.15 + 0.35 * g) * SH_OFF, shTex1, 0.00015 * SH_OFF, 1.8);
+  float sb = b.x;
+  if (b.y < 1.0) { vec2 c = shadowIn(shMap2, shMat2, wp + n * (1.0 + 2.0 * g) * SH_OFF, shTex2, 0.0005 * SH_OFF, 1.5); sb = mix(mix(1.0, c.x, c.y), b.x, b.y); }
+  return mix(sb, a.x, a.y);
 }
 // lit colour: sun (shadowed) with a GGX glint, sky light from above, ground bounce from below, sky reflection
 vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){

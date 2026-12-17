@@ -180,7 +180,9 @@ function surfaces(root) {
     const roll = Math.max(-1, Math.min(1, S.da / (25 * D2R)));
     for (const side of ['L', 'R']) spl[side].forEach((h, i) => {
       const rs = side === 'L' ? Math.max(0, -roll) : Math.max(0, roll);   // roll spoilers rise on the down-going wing (panels 2-5)
-      rot(h, -Math.min(50, S.spoil * 50 + (i ? rs * 35 : 0)) * D2R);
+      // hydraulic actuators: the panels travel at about 40 deg/s, never jump
+      if (!h) return; const tgt = Math.min(50, S.spoil * 50 + (i ? rs * 35 : 0)) * D2R; h.cur = h.cur ?? 0;
+      h.cur += Math.sign(tgt - h.cur) * Math.min(Math.abs(tgt - h.cur), 40 * D2R * dt); rot(h, -h.cur);
     });
     const fa = lerpT([0, 10, 15, 20, 32], S.flaps) * D2R, ft = lerpT([0, 0.08, 0.13, 0.17, 0.22], S.flaps);   // the leading edge stays tucked under the wing's trailing edge: no open gap
     for (const h of flp) if (h) { h.m.position.set(h.p0.x, h.p0.y - ft * 0.25, h.p0.z + ft); rot(h, fa); }
