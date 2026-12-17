@@ -40,7 +40,9 @@ export function makeLighting(scene, { dome, flood, invalidate }) {
   let ext = {}; const set = (m, on, k) => { m.visible = on && env.night; m.material.opacity = k; };
   env.setExterior = (e) => { ext = e; env.ext = e; };
   env.frame = (t) => {   // called every frame: returns true when an exterior flash changed (needs a redraw)
-    if (!env.night) { for (const m of Object.values(P)) m.visible = false; return false; }
+    // the world draws your aircraft's own lights now (ownLights.js: real pools on the ground that move, stretch and
+    // fade with height, seen the same from the cockpit and the windows), so these old fixed cockpit-scene pools stay off
+    if (!env.legacyPools || !env.night) { for (const m of Object.values(P)) m.visible = false; return false; }
     const e = ext, before = JSON.stringify(Object.values(P).map((m) => m.visible));
     set(P.taxi, e.nose === 'taxi' || e.nose === 'to', 0.35); set(P.to, e.nose === 'to', 0.32); set(P.landL, !!e.land?.[0], 0.45); set(P.landR, !!e.land?.[1], 0.45);
     set(P.turnL, !!e.turnoff, 0.3); set(P.turnR, !!e.turnoff, 0.3);
