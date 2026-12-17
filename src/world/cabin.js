@@ -4,40 +4,39 @@
 import * as THREE from 'three';
 
 export const SEATS = [
-  { name: 'Window seat, row 3 (ahead of the wing)', pos: [-1.38, 4.02, 3.35] },
-  { name: 'Window seat, behind the wing', pos: [-1.38, 4.02, 17.6] },
+  // the eye sits in the window opening itself, at the A320's window height (no cabin drawn, just the view out); look: yaw from straight ahead (90 = left)
+  { name: 'Window seat, row 3 (ahead of the wing)', pos: [-1.99, 4.24, 3.499], yaw: 68, pitch: -16 },
+  { name: 'Window seat, behind the wing', pos: [-1.99, 4.24, 17.89], yaw: 98, pitch: -14 },
 ];
 const CY = 3.86, R = 1.86, Z0 = -0.5, Z1 = 22.5, PITCH = 0.533, WIN_Y = 4.24;
 
-function wallTexture(L) {
-  const W = 2048, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
-  c.fillStyle = '#e8e4dc'; c.fillRect(0, 0, W, H);
-  // u: along the cabin (0..L), v: around (0 = top, 0.5 = bottom); windows on both sides
-  const vFor = (side) => { const th = Math.acos((WIN_Y - CY) / R); const t = side > 0 ? th / (2 * Math.PI) : 1 - th / (2 * Math.PI); return t * H; };
+// one window bay (0.533 m long, all the way round), repeated along the cabin: sharp window edges at little cost
+function wallTexture() {
+  const W = 256, H = 4096, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#efece6'); g.addColorStop(0.5, '#d9d4ca'); g.addColorStop(1, '#efece6');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  const th = Math.acos((WIN_Y - CY) / R), circ = 2 * Math.PI * R, w = (0.23 / PITCH) * W, hh = (0.33 / circ) * H;
   for (const side of [1, -1]) {
-    const v = vFor(side);
-    for (let z = 1.9; z < L + Z0 - 0.3; z += PITCH) {
-      const u = ((z - Z0) / L) * W, w = (0.23 / L) * W;
-      const hh = (0.33 / (2 * Math.PI * R)) * H;
-      c.fillStyle = '#cfcac0'; roundRect(c, u - w * 0.95, v - hh * 0.95, w * 1.9, hh * 1.9, 10); c.fill();   // window bezel
-      c.globalCompositeOperation = 'destination-out'; roundRect(c, u - w / 2, v - hh / 2, w, hh, 9); c.fill(); c.globalCompositeOperation = 'source-over';
-    }
+    const v = (side > 0 ? th / (2 * Math.PI) : 1 - th / (2 * Math.PI)) * H, u = W / 2;
+    c.fillStyle = '#c9c3b8'; roundRect(c, u - w * 0.82, v - hh * 0.78, w * 1.64, hh * 1.56, 38); c.fill();   // bezel
+    c.fillStyle = '#b8b1a5'; roundRect(c, u - w * 0.62, v - hh * 0.62, w * 1.24, hh * 1.24, 30); c.fill();
+    c.globalCompositeOperation = 'destination-out'; roundRect(c, u - w / 2, v - hh / 2, w, hh, 26); c.fill(); c.globalCompositeOperation = 'source-over';
   }
-  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = THREE.RepeatWrapping; return t;
 }
 function roundRect(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 
 export function buildCabin() {
   const g = new THREE.Group(); g.name = 'cabin'; const L = Z1 - Z0;
   // wall: an inward-facing tube with the windows cut out of its texture
-  const seg = 96, rows = 40, pos = [], uv = [], idx = [];
+  const seg = 160, rows = 240, pos = [], uv = [], idx = [];
   for (let i = 0; i <= rows; i++) for (let j = 0; j <= seg; j++) {
     const z = Z0 + (L * i) / rows, th = (2 * Math.PI * j) / seg;
-    pos.push(R * Math.sin(th), CY + R * Math.cos(th), z); uv.push(i / rows, 1 - j / seg);
+    pos.push(R * Math.sin(th), CY + R * Math.cos(th), z); uv.push((z - 1.9) / PITCH + 0.5, 1 - j / seg);
   }
   for (let i = 0; i < rows; i++) for (let j = 0; j < seg; j++) { const a = i * (seg + 1) + j, b = a + seg + 1; idx.push(a, a + 1, b, a + 1, b + 1, b); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
-  const tex = wallTexture(L); tex.wrapS = THREE.ClampToEdgeWrapping;
+  const tex = wallTexture();
   g.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.45, side: THREE.DoubleSide, alphaTest: 0.5, color: 0xffffff, roughness: 0.8 })));
   const mats = {}; const box = (w, h, d, x, y, z, col) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats[col] || (mats[col] = new THREE.MeshStandardMaterial({ color: col, roughness: col === 0xfff8e6 ? 0.3 : 0.85, emissive: col === 0xfff8e6 ? 0xfff2d8 : 0x000000, emissiveIntensity: 1.5 }))); m.position.set(x, y, z); g.add(m); return m; };
   // floor, ceiling panel, overhead bins with their lower lip, end bulkheads

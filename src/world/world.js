@@ -70,7 +70,7 @@ export class World {
     // your own aircraft, seen from outside (drone view); it always casts its shadow
     this.ownGear = { value: 1 }; this.own = new THREE.Group(); this.ownSimple = new THREE.Mesh(this.airliner.geo, airlinerMaterial(this.ownGear)); this.ownSimple.frustumCulled = false; this.ownSimple.layers.set(1); this.own.add(this.ownSimple); this.scene.add(this.own);
     this.ownShown = false;
-    this.ownLights = new OwnLights(this); this.cabin = buildCabin(); this.own.add(this.cabin); this.extState = {};
+    this.ownLights = new OwnLights(this); this.cabin = buildCabin(); this.cabinSeats = SEATS; this.own.add(this.cabin); this.extState = {};
     // what casts shadows: buildings, the terminal and tower, jet bridges, trees, aircraft (yours too, also from the cockpit)
     this.scene.traverse((o) => { if (o.isMesh && !/^(ground|sky)$/.test(o.name) && (o.isInstancedMesh || o.parent?.name === 'buildings' || o.parent?.parent?.name === 'buildings' || o === this.parked)) o.layers.enable(1); });
     for (const o of [this.parked, this.traffic.mesh]) o.layers.enable(1);
@@ -135,8 +135,8 @@ export class World {
   // before drawing a frame: carry the cockpit camera into the world
   frame(cockpitCam, t, viewportH) {
     const c = this.camera;
-    this.ownLights.update(this.extState, t); this.cabin.visible = !!this.cabinView;
-    CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert();
+    this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the view out, no cabin drawn
+    CABIN_CUT.on.value = 0; if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert();
     const near = this.cabinView ? 0.08 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();

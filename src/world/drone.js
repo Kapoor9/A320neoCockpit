@@ -37,7 +37,7 @@ export class Drone {
     const next = this.cab ? (this.cab.seat + 1 < 2 ? this.cab.seat + 1 : null) : 0;
     if (next === null) { this.cab = null; this.world.cabinView = null; this.active = false; this.onToggle?.(false); return; }
     if (this.active && !this.cab) { this.world.debugView = null; }
-    this.cab = { seat: next, yaw: 80, pitch: -8 }; this.world.cabinView = this.cab; this.world.debugView = null;
+    const S = this.world.cabinSeats?.[next] || {}; this.cab = { seat: next, yaw: S.yaw ?? 90, pitch: S.pitch ?? -10 }; this.world.cabinView = this.cab; this.world.debugView = null;
     if (!this.active) { this.active = true; this.onToggle?.(true); }
     this.keys.clear(); this.drag = null;
   }
