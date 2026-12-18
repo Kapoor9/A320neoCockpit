@@ -37,13 +37,16 @@ function shadeFrom(m) {
       // dark ground below - Fresnel-weighted (strong at grazing angles, faint face-on), darker where the skin faces
       // down or is in shadow, plus the sun as a small, sharp glint
       vec3 vv = normalize(camPos - vW); vec3 rr = reflect(-vv, nrm); float nv = max(dot(nrm, vv), 0.0), fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-      vec3 envc = rr.y > 0.0 ? mix(fogCol * 0.95, skyCol * 1.25, smoothstep(0.0, 0.45, rr.y)) : mix(fogCol * 0.5, gndCol * 0.3, smoothstep(0.0, 0.25, -rr.y));
+      vec3 envc = rr.y > 0.0 ? mix(fogCol * 0.8, skyCol * 0.9, smoothstep(0.0, 0.45, rr.y)) : mix(fogCol * 0.5, gndCol * 0.3, smoothstep(0.0, 0.25, -rr.y));
       float occ = mix(0.3, 1.0, smoothstep(-0.6, 0.4, nrm.y));
       float shc = (1.0 - night) > 0.0 ? sunShadow(vW, nrm) : 1.0;
       emis += envc * fres * coat * occ * mix(0.55, 1.0, shc) * (1.0 - 0.85 * night);
+      // energy kept: what the coat reflects, the paint underneath no longer shows - so glancing surfaces turn into a
+      // mirror of the sky or the dark ground instead of getting brighter (gloss, not glow)
+      alb *= 1.0 - fres * coat * 0.9;
       { vec3 hs = normalize(sunDir + vv); float nhs = max(dot(nrm, hs), 0.0), nls = max(dot(nrm, sunDir), 0.0);
-        float a = 0.0045, d = nhs * nhs * (a - 1.0) + 1.0, D = a / (3.14159 * d * d);
-        emis += sunCol * min(D * (0.04 + 0.96 * pow(1.0 - max(dot(hs, vv), 0.0), 5.0)) * 0.25, 6.0) * nls * shc * coat * (1.0 - night); }
+        float a = 0.0022, d = nhs * nhs * (a - 1.0) + 1.0, D = a / (3.14159 * d * d);
+        emis += sunCol * min(D * (0.04 + 0.96 * pow(1.0 - max(dot(hs, vv), 0.0), 5.0)) * 0.2, 2.5) * nls * shc * coat * (1.0 - night); }
       // the aircraft's own lights on its skin
       for (int i = 0; i < 8; i++) {
         vec3 L = plPos[i] - vW; float d2 = dot(L, L); vec3 ln = L * inversesqrt(max(d2, 1e-4));
