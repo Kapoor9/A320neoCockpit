@@ -113,7 +113,8 @@ export function buildGround() {
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 8; tex.colorSpace = THREE.SRGBColorSpace;
   const g = new THREE.PlaneGeometry(EXT * 6, EXT * 6, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, -0.15, 0);   // just under the pavement: no depth fight
   AF.afMask.value = airfieldMask();
-  const m = worldMaterial({ name: 'ground', uniforms: { land: { value: tex }, ext: { value: EXT }, ...AF }, decl: 'uniform sampler2D land; uniform float ext; uniform float photoOn;' + AF_GLSL,
+  const R0 = RUNWAYS.reduce((a, b) => (b.len > a.len ? b : a)), md = new THREE.Vector2(R0.u[0], -R0.u[1]);   // the longest runway's direction (x east, z south)
+  const m = worldMaterial({ name: 'ground', uniforms: { land: { value: tex }, ext: { value: EXT }, mowD: { value: md }, mowN: { value: new THREE.Vector2(-md.y, md.x) }, ...AF }, decl: 'uniform sampler2D land; uniform float ext; uniform float photoOn; uniform vec2 mowD, mowN;' + AF_GLSL,
     frag: `vec2 p = vW.xz; if (photoOn > 0.5 && airfield(p).g < 0.03) discard;   // photo scenery outside the fence, ours inside
       vec2 uv = vec2((p.x + ext) / (2.0 * ext), 1.0 - (ext + p.y) / (2.0 * ext));
       vec3 base = texture2D(land, uv).rgb;
@@ -122,11 +123,17 @@ export function buildGround() {
       float m1 = fbm(p * 0.006), m2 = fbm(p * 0.045), m3 = n21(p * 1.3) * f2, m4 = n21(p * 6.0) * f1, m5 = h21(floor(p * 18.0)) * f1;
       // airport grass: green and dry straw in patches, clumps, mowing stripes along the runways, bare soil here and there
       vec3 gGreen = vec3(0.2, 0.29, 0.1), gDry = vec3(0.46, 0.42, 0.24), soil = vec3(0.4, 0.34, 0.25);
-      vec3 gc = mix(gGreen, gDry, smoothstep(0.32, 0.78, m1 * 0.65 + m2 * 0.35));
+      vec3 gc = mix(gGreen, gDry, smoothstep(0.3, 0.72, m1 * 0.55 + m2 * 0.3 + fbm(p * 0.0021 + 2.0) * 0.25));
+      gc *= 0.82 + 0.3 * fbm(p * 0.013 + 9.0);   // big soft patches: wetter, lusher hollows and thin dry rises
       float m6 = fbm(p * 0.25) * detailFade(p, 3.0);
       gc *= 0.74 + 0.22 * m3 + 0.16 * m4 + 0.1 * m5 + 0.14 * m6;
       gc = mix(gc, gc * vec3(1.12, 1.05, 0.8), smoothstep(0.55, 0.75, fbm(p * 0.11 + 4.0)) * 0.6);   // sun-bleached tufts
-      gc *= 0.93 + 0.1 * step(0.5, fract(dot(p, vec2(-0.25, 0.97)) / 12.0)) * f3;
+      // mower stripes along the main runway, ~5 m wide: the blades lie one way then the other, so a stripe is light
+      // seen with the grain and dark against it - which one swaps as you look from the other side
+      { float sd = fract(dot(p, mowN) / 10.0); float sgn = sd < 0.5 ? 1.0 : -1.0; vec3 vd = normalize(camPos - vW);
+        float grain = dot(normalize(vec2(vd.x, vd.z) + 1e-4), mowD) * sgn;
+        float edgeS = smoothstep(0.0, 0.04, sd) * smoothstep(0.5, 0.46, abs(sd - 0.5) + 0.0);
+        gc *= 1.0 + 0.2 * grain * detailFade(p, 1.2) * (0.7 + 0.3 * m3); }
       gc = mix(gc, soil * (0.85 + 0.25 * m4), smoothstep(0.68, 0.82, fbm(p * 0.018 + 11.0)) * 0.75);
       // the city's ground: dusty earth, compacted, with litter-grey patches
       vec3 city = base * (0.78 + 0.3 * (m2 * 0.6 + fbm(p * 0.3) * 0.4)) * (0.9 + 0.14 * m4);
