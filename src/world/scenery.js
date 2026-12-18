@@ -42,9 +42,45 @@ export function buildSky() {
           vec2 q2 = camPos.xz + d.xz * ((9000.0 - camPos.y) / y); float ci = smoothstep(0.5, 0.85, fbm(q2 / vec2(9000.0, 2500.0))) * smoothstep(0.03, 0.3, y);
           c = mix(c, vec3(0.92, 0.94, 0.97), ci * 0.35);
         }
-        // night: deep blue-black, stars, the city's orange glow low on the horizon
-        vec3 nc = mix(vec3(0.07, 0.05, 0.035), vec3(0.006, 0.009, 0.022), smoothstep(-0.01, 0.12, y));
-        vec3 g = floor(d * 380.0); float st = step(0.9975, h(g)) * smoothstep(0.05, 0.3, y); nc += st * (0.6 + 0.8 * h(g + 3.0));
+        // night sky, built like the real one seen from a city airport or an airliner:
+        //  - a deep navy zenith fading to a brighter horizon; over a city the lower sky glows dull orange-pink with the
+        //    city's light scattered back by the air (skyglow), which also hides the faint stars low down
+        //  - airglow: a faint green band ~10 degrees above the horizon (the upper atmosphere's own light)
+        //  - stars at their real spread of brightness (a few bright ones, many faint), with their colours (blue-white
+        //    to orange), a gentle twinkle near the horizon, dimmed by the thicker air low down
+        //  - the Milky Way as a faint, dusty band across the sky, washed out by the city glow
+        //  - the Moon: a small sharp disc with its phase and a soft halo
+        float yy = max(y, 0.0);
+        vec3 nc = mix(vec3(0.016, 0.017, 0.026), vec3(0.0035, 0.0055, 0.014), smoothstep(0.0, 0.55, yy));
+        float glow = exp(-yy * 9.0);   // skyglow from the city below, strongest at the horizon
+        nc += vec3(0.11, 0.06, 0.035) * glow * 0.75 + vec3(0.03, 0.02, 0.018) * exp(-yy * 2.5);
+        nc += vec3(0.004, 0.011, 0.006) * exp(-pow((yy - 0.17) / 0.07, 2.0));   // airglow
+        float ext = smoothstep(0.0, 0.25, yy);   // atmospheric extinction low down
+        // stars: two grids of cells, each may hold one star at a random spot; brightness from a magnitude law
+        for (int L = 0; L < 2; L++) {
+          float N = L == 0 ? 260.0 : 640.0;
+          vec3 q = d * N, cell = floor(q), f = fract(q) - 0.5;
+          float r = h(cell + float(L) * 17.0);
+          if (r > (L == 0 ? 0.92 : 0.86)) {
+            vec3 off = (vec3(h(cell + 1.3), h(cell + 2.7), h(cell + 4.1)) - 0.5) * 0.7;
+            float dist = length(f - off);
+            float mag = pow(h(cell + 9.0), L == 0 ? 2.2 : 1.2) * 6.0 + (L == 0 ? -1.0 : 2.0);   // brighter few, many faint
+            float lum = pow(10.0, -0.4 * mag) * 2.2 * ext * (1.0 - 0.75 * glow);
+            float tw = 1.0 + 0.35 * (1.0 - smoothstep(0.05, 0.35, yy)) * sin(time * (9.0 + 9.0 * h(cell + 5.0)) + 40.0 * h(cell));
+            float k = h(cell + 6.0); vec3 sc = k < 0.15 ? vec3(0.7, 0.8, 1.0) : k < 0.7 ? vec3(1.0, 0.98, 0.95) : k < 0.9 ? vec3(1.0, 0.9, 0.72) : vec3(1.0, 0.72, 0.5);
+            float core = exp(-dist * dist * (L == 0 ? 60.0 : 140.0));
+            nc += sc * lum * tw * core;
+          }
+        }
+        // the Milky Way
+        vec3 mwN = normalize(vec3(0.35, 0.55, 0.76)); float b = dot(d, mwN);
+        float band = exp(-b * b / 0.018) * (0.55 + 0.45 * fbm(d.xz * 9.0 + d.y * 4.0)) * (1.0 - 0.8 * smoothstep(0.6, 0.85, fbm(d.xy * 14.0 + 3.0)));
+        nc += vec3(0.012, 0.012, 0.016) * band * ext * (1.0 - 0.8 * glow);
+        // the Moon (a waxing gibbous) and its halo
+        vec3 mDir = normalize(vec3(-0.42, 0.38, -0.82)); float md = acos(clamp(dot(d, mDir), -1.0, 1.0));
+        vec3 mU = normalize(cross(mDir, vec3(0.0, 1.0, 0.0))); float mx = dot(d - mDir, mU) / 0.0048;
+        float disc = 1.0 - smoothstep(0.0042, 0.0048, md), phase = smoothstep(-0.55, -0.35, mx);
+        nc += vec3(0.95, 0.93, 0.86) * disc * mix(0.035, 1.6, phase) + vec3(0.06, 0.065, 0.08) * exp(-md * 22.0) + vec3(0.02, 0.022, 0.03) * exp(-md * 4.0);
         c = mix(c, nc, night);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>

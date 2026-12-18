@@ -5,6 +5,7 @@
 // If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
 import * as THREE from 'three';
 import { CITY_MAP, CITY_SPAN, loadCityRoads } from './cityRoads.js';
+import { CITY_LIT } from './clouds.js';
 import { ORIGIN, toEN, RUNWAYS, NET, APRONS, STANDS } from './airport.js';
 import { U } from './shade.js';
 
@@ -78,7 +79,8 @@ vec3 cityLights(vec3 base, vec3 wp){
   float pxm = length(fwidth(wp)) + 1e-3;
   // street lights: on the ground they light the roads; roofs and walls next to a road catch some of it
   float ground = smoothstep(0.6, 0.9, n.y);
-  vec3 e = street * mix(0.35, 1.0, ground) * (1.0 - water) * 1.35;
+  // the street light falls on the real ground: the road surface, kerbs and pavements show in its colour
+  vec3 e = street * mix(0.35, 1.0, ground) * (1.0 - water) * (0.9 + base * 1.6);
   // traffic on the lit roads: red tail lights and white headlights, sparse, softly blended into the street glow
   if (cm.r > 0.3 && ground > 0.5) {
     vec2 g = wp.xz / 14.0, c = floor(g); float hh = h1(c + 31.0);
@@ -131,7 +133,7 @@ const CITY_ON = { value: 0 };   // the street map has arrived
 let cityAsked = false;
 export function startCityLights() {   // fetch the city's roads once (first time it gets dark with photo scenery on)
   if (cityAsked) return; cityAsked = true;
-  loadCityRoads(toEN, ORIGIN).then((n) => { CITY_ON.value = 1; console.info('city lights: ' + n + ' roads'); }).catch((e) => console.warn('city lights', e));
+  loadCityRoads(toEN, ORIGIN).then((n) => { CITY_ON.value = 1; CITY_LIT.value = 1; console.info('city lights: ' + n + ' roads'); }).catch((e) => console.warn('city lights', e));
 }   // photos already hold their light; this undoes the brightening of the tone mapping
 const matCache = new WeakMap();
 function photoMaterial(src) {

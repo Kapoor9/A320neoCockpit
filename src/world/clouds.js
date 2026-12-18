@@ -8,6 +8,8 @@
 //   Low quality: off (the sky's flat clouds stay). Medium: lighter march. High: full.
 import * as THREE from 'three';
 import { U } from './shade.js';
+import { CITY_MAP, CITY_SPAN } from './cityRoads.js';
+export const CITY_LIT = { value: 0 };   // set by photo.js once the street map is in
 
 const W_SPAN = 26000;          // weather map: one coverage tile every 26 km
 const W_RES = 256, N_RES = 64;
@@ -61,19 +63,24 @@ function weather() {
 }
 
 const VS = /* glsl */`varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
-const FS = /* glsl */`
+const FS = /* glsl */ `
   precision highp float; precision highp sampler3D;
   uniform sampler3D nTex; uniform sampler2D wTex;
   uniform vec3 camPos, sunDir, sunCol, skyCol, gndCol, fogCol; uniform float night, time, fogDen;
-  uniform float cBase, cTop, cCov, maxSteps, lightSteps, wSpan;
+  uniform float cBase, cTop, cCov, maxSteps, lightSteps, wSpan, cityOn; uniform sampler2D cityMap;
   varying vec3 vW;
   float hsh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   vec2 wind(){ return vec2(time * 6.0, time * 2.0); }   // drifting ~6 m/s
   float cov(vec2 xz){ float c = texture2D(wTex, (xz + wind()) / wSpan).r; return smoothstep(1.0 - cCov - 0.08, 1.0 - cCov + 0.22, c); }
+  // cloud type, varying over tens of km: fair-weather cumulus (puffy, tall, gaps between) and stratocumulus
+  // sheets (low, flat-topped, spread wide, joined into rolls with breaks)
+  float ctype(vec2 xz){ return smoothstep(0.42, 0.62, texture2D(wTex, (xz + wind()) / (wSpan * 3.7) + 0.31).r); }
   float dens(vec3 p, float lod){
     float h = (p.y - cBase) / (cTop - cBase); if (h <= 0.0 || h >= 1.0) return 0.0;
-    float c = cov(p.xz); if (c < 0.01) return 0.0;
-    float prof = smoothstep(0.0, 0.08, h) * (1.0 - smoothstep(0.35 + 0.5 * c, 1.0, h));   // flat base, cauliflower top: taller where denser
+    float sc = ctype(p.xz), c = mix(cov(p.xz), smoothstep(0.25, 0.55, texture2D(wTex, (p.xz + wind()) / (wSpan * 0.55)).r), sc);
+    if (c < 0.01) return 0.0;
+    float top = mix(0.35 + 0.65 * c, 0.42, sc);   // cumulus tops grow with coverage; stratocumulus stay low and level
+    float prof = smoothstep(0.0, mix(0.08, 0.05, sc), h) * (1.0 - smoothstep(top * 0.55, top, h));
     vec3 q = p + vec3(wind().x, 0.0, wind().y);
     float n = texture(nTex, q / 1700.0 + vec3(0.0, time * 0.002, 0.0)).r;
     float d = c * prof - (1.0 - n) * 0.62;
@@ -104,12 +111,20 @@ const FS = /* glsl */`
         if (tFirst < 0.0) tFirst = t;
         // light reaching this point from the sun, through the cloud towards it
         float od = 0.0; for (int j = 0; j < 6; j++) { if (float(j) >= lightSteps) break; float s = (float(j) + 0.5) * 110.0; od += dens(p + sunDir * s, 1.0) * 110.0; }
-        float sunT = exp(-od * 0.022) * (1.0 - exp(-od * 0.044) * 0.0) ;
+        // multiple scattering (octaves, as in production cloud renderers): each bounce is weaker, travels further
+        // through the cloud and spreads out more - so clouds glow softly through, instead of going black inside
+        vec3 Ls = vec3(0.0); float a = 1.0, b = 1.0, cc = 1.0;
+        for (int o = 0; o < 3; o++) { Ls += b * exp(-od * 0.022 * a) * mix(hg(mu, -0.15 * cc), hg(mu, 0.65 * cc), 0.7) * 6.0; a *= 0.45; b *= 0.55; cc *= 0.5; }
         float powder = 1.0 - exp(-d * 6.0);
         float hgt = clamp((p.y - cBase) / (cTop - cBase), 0.0, 1.0);
-        vec3 amb = mix(gndCol * 0.55 + fogCol * 0.2, skyCol * 0.9 + fogCol * 0.35, hgt) * (1.0 - 0.85 * night) + vec3(0.02, 0.025, 0.035) * night;
-        vec3 S = sun * sunT * ph * mix(0.6, 1.0, powder) + amb;
-        float ext = d * 0.045, tr = exp(-ext * dt);
+        vec3 amb = mix(gndCol * 0.55 + fogCol * 0.2, skyCol * 0.9 + fogCol * 0.35, hgt) * (1.0 - 0.85 * night)
+          // at night: soft moonlight on the tops, and from below the general glow of a city at night (warm, strongest
+          // on the bases) - real night clouds over a city are never black, they glow dull orange-grey
+          + (vec3(0.03, 0.034, 0.045) * (0.5 + 0.5 * hgt) + vec3(0.085, 0.05, 0.028) * (1.0 - hgt) * (1.0 - hgt)) * night;
+        // at night the city's light reaches the cloud bases from below: a dull orange glow over the lit areas
+        if (night > 0.5 && cityOn > 0.5) { vec2 uv = p.xz / ${CITY_SPAN}.0 + 0.5; float cg = (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) ? texture2D(cityMap, uv, 3.0).g : 0.0; amb += vec3(1.0, 0.55, 0.25) * cg * 0.16 * (1.0 - hgt); }
+        vec3 S = sun * Ls * mix(0.6, 1.0, powder) + amb;
+        float ext = d * 0.07, tr = exp(-ext * dt);   // a cumulus core: you see 20-40 m inside
         L += T * S * (1.0 - tr); T *= tr;
       }
       t += dt;
@@ -125,7 +140,7 @@ export class Clouds {
   constructor(scene) {
     const W = weather(); this.w = W;
     this.u = { nTex: { value: noise3D() }, wTex: { value: W.tex }, cBase: { value: CLOUD.base }, cTop: { value: CLOUD.top }, cCov: { value: CLOUD.coverage },
-      maxSteps: { value: 64 }, lightSteps: { value: 5 }, wSpan: { value: W_SPAN },
+      maxSteps: { value: 64 }, lightSteps: { value: 5 }, wSpan: { value: W_SPAN }, cityMap: CITY_MAP, cityOn: CITY_LIT,
       camPos: U.camPos, sunDir: U.sunDir, sunCol: U.sunCol, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, time: U.time, fogDen: U.fogDen };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, side: THREE.BackSide, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
@@ -152,5 +167,8 @@ export class Clouds {
       if (c.y > CLOUD.base && c.y < CLOUD.top) s *= 1 - 0.5 * this.coverAt(c.x, c.z);
     }
     this.shade += (s - this.shade) * Math.min(1, dt * 1.5); U.cloudSh.value = this.shade;
+    // how deep in a cloud the aircraft is (0..1): rougher air inside cumulus
+    const inside = this.mesh.visible && c.y > CLOUD.base && c.y < CLOUD.top ? this.coverAt(c.x, c.z) : 0;
+    this.inCloud = (this.inCloud || 0) + (inside - (this.inCloud || 0)) * Math.min(1, dt * 2);
   }
 }

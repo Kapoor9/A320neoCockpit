@@ -194,7 +194,7 @@ export class Ownship {
     // in the air: light chop - slow, uneven bumps (stronger low down and fast, calmer up high), felt as a heave of the
     // seat and small rolls; never at rest, never repetitive
     if (!I.onGround) {
-      const T = this.chop || (this.chop = { y: 0, vy: 0, r: 0, vr: 0 }), lvl = Math.min(1, I.ias / 220) * (I.alt < 8000 ? 1 : 0.4) * 0.9;
+      const T = this.chop || (this.chop = { y: 0, vy: 0, r: 0, vr: 0 }), lvl = Math.min(1, I.ias / 220) * (I.alt < 8000 ? 1 : 0.4) * 0.9 * (1 + 2.2 * (this.world.clouds?.inCloud || 0));   // rougher inside a cloud
       T.vy += ((Math.random() - 0.5) * 9 - T.y * 14 - T.vy * 3.2) * dt; T.y += T.vy * dt;
       T.vr += ((Math.random() - 0.5) * 6 - T.r * 9 - T.vr * 2.6) * dt; T.r += T.vr * dt;
       this.shake[1] += T.y * 0.035 * lvl; this.shake[3] += T.y * 0.35 * lvl; this.shake[4] += T.r * 0.9 * lvl;
