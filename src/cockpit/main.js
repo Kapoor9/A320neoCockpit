@@ -131,6 +131,12 @@ if (!LITE) {
         }
         vec3 c = texture2D(tDiffuse, uv).rgb;
         if (sunUV.z > 0.0) {
+          // light shafts: the bright sky streaming past whatever stands in front of it (cockpit posts, clouds, the
+          // tail), smeared towards the sun - the beams you see in haze at a low sun
+          { vec2 st = (sunUV.xy - vUv) / 24.0; vec2 sp2 = vUv; float acc = 0.0, wgt = 1.0;
+            for (int i = 0; i < 24; i++) { sp2 += st; float l = dot(texture2D(tDiffuse, sp2).rgb, vec3(0.2126, 0.7152, 0.0722)); acc += max(l - 1.1, 0.0) * wgt; wgt *= 0.95; }
+            float fall = exp(-length((vUv - sunUV.xy) * vec2(aspect, 1.0)) * 2.2);
+            c += vec3(1.0, 0.86, 0.66) * acc / 24.0 * 0.22 * fall * sunUV.z; }
           vec2 sp = sunUV.xy; float vis = 0.0;
           for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i % 3) - 1.0, float(i / 3) - 0.5) * 0.004; vis += smoothstep(6.0, 20.0, dot(texture2D(tDiffuse, sp + o).rgb, vec3(0.33))); }
           vis = vis / 5.0 * sunUV.z;
@@ -402,7 +408,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '19-Dec-u';
+{ const BUILD = '19-Dec-v';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
