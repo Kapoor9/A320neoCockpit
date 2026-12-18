@@ -212,6 +212,17 @@ export class Ownship {
       const tgt = [clamp(-H.ay * 0.012, -0.05, 0.05), clamp((fs[2] + 9.81) * 0.0042, -0.07, 0.07), clamp(H.ax * 0.045, -0.14, 0.14),
         clamp(H.ax * 0.5 - (w[1] * 57.3) * 0.06, -3, 3), clamp(-(w[0] * 57.3) * 0.07 - H.ay * 0.12, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
       const OM = [6, 7, 3.8, 3.8, 6], ZE = [0.7, 0.65, 0.5, 0.5, 0.7];   // fore-aft: a little under-damped, so when the push or the braking ends the body eases back past centre and settles
+      // touchdown: the mains hit and the whole airframe jolts - the seat drops out and pushes back up, the nose dips,
+      // a slight sideways rock, a short shudder through the structure; a firmer landing jolts harder. A second,
+      // smaller thump when the nose wheel comes down.
+      const TD = this.td || (this.td = { air: !I.onGround, vs: 0, sh: 0, a: 0, nose: false });
+      if (!I.onGround) { TD.vs = I.vs; TD.air = true; TD.nose = false; }
+      else if (TD.air) {
+        TD.air = false; const k = Math.max(0.2, Math.min(1.6, Math.abs(TD.vs) / 550));   // ~ -150 fpm gentle ... -900 fpm firm
+        H.v[1] -= 0.75 * k; H.v[3] += 7 * k; H.v[4] += (Math.random() < 0.5 ? -1 : 1) * 3.5 * k; H.v[2] += 0.12 * k;
+        TD.sh = 0.4; TD.a = k; TD.nose = I.pitch > 1.2;
+      } else if (TD.nose && I.pitch < 0.6) { TD.nose = false; H.v[1] -= 0.3 * TD.a; H.v[3] -= 4 * TD.a; TD.sh = 0.25; TD.a *= 0.5; }
+      if (TD.sh > 0) { TD.sh -= dt; const e = Math.max(0, TD.sh) * TD.a; H.v[1] += (Math.random() - 0.5) * 3.5 * e; H.v[4] += (Math.random() - 0.5) * 30 * e; }
       for (let i = 0; i < 5; i++) { const om = OM[i], ze = ZE[i]; H.v[i] += (om * om * (tgt[i] - H.p[i]) - 2 * ze * om * H.v[i]) * dt; H.p[i] += H.v[i] * dt; this.shake[i] += H.p[i]; } }
     this.rollSound(dt, sp, onRwy, I);
   }
