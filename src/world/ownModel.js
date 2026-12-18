@@ -21,9 +21,9 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
   if (glass) col.setRGB(0.03, 0.04, 0.055);
   const rough = glass ? 0.06 : paint ? 0.4 : m.roughness ?? 0.5;   // the paint's base is satin; the gloss comes from the clear coat below
   return worldMaterial({
-    name: 'own-' + m.name + (lens ? '-lens' : ''), varyings: 'varying vec2 vUv;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
+    name: 'own-' + m.name + (lens ? '-lens' : ''), varyings: 'varying vec2 vUv; varying vec3 vLp;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
     vert: `vUv = uv;
-      { vec3 lp = (flexInv * w).xyz; float sx = max(abs(lp.x) - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
+      { vec3 lp = (flexInv * w).xyz; vLp = lp; float sx = max(abs(lp.x) - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
     uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, navOn: NAVON, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win },
     decl: 'uniform float strobe, navOn; uniform float cabOn, cabWin; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
@@ -37,6 +37,22 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
         cc *= texture2D(map, vUv).rgb;
       #endif
       alb = cc * (1.0 - 0.35 * mtl) * (coat > 0.5 && coat < 0.9 ? 0.84 : 1.0); rough = rgh; ao = 1.0;   // real white paint isn't a 100 % white
+      ${paint ? `{ // a working airliner's wear (own frame: x right, y up, z aft, nose gear at 0): belly streaks from the
+        // drains and gear bays, running aft; soot round the APU exhaust in the tail cone; grime and bug strikes on the
+        // wing leading edges; exhaust staining under the wings behind the engines; the darker walkways on the wings;
+        // and the skin's slight waviness between frames ("oil-canning"), which breaks up the reflections
+        vec3 q = vLp; float ax = abs(q.x);
+        float belly = smoothstep(2.7, 1.7, q.y) * step(ax, 2.2) * smoothstep(-2.0, 14.0, q.z);
+        float streak = smoothstep(0.45, 0.9, fbm(vec2(q.x * 7.0, q.z * 0.12))) * (0.6 + 0.4 * fbm(vec2(q.x * 2.0, q.z * 0.6)));
+        float apu = smoothstep(30.2, 32.4, q.z) * (0.55 + 0.45 * fbm(vec2(atan(q.x, q.y - 5.0) * 3.0, q.z * 2.0)));
+        float le = 7.7 + (ax - 4.0) * 0.47, onWing = step(2.5, q.y) * step(q.y, 5.0) * step(4.0, ax) * step(ax, 17.5);
+        float edge = onWing * smoothstep(0.55, 0.05, q.z - le) * step(le - 0.4, q.z) * (0.4 + 0.6 * smoothstep(0.55, 0.85, n21(q.xz * vec2(9.0, 30.0))));
+        float exh = smoothstep(1.4, 0.4, abs(ax - 5.6)) * smoothstep(11.5, 13.0, q.z) * (1.0 - smoothstep(15.5, 18.0, q.z)) * smoothstep(3.6, 2.9, q.y);
+        float walk = step(3.2, q.y) * step(2.3, ax) * step(ax, 6.0) * step(11.2, q.z) * step(q.z, 13.6) * step(0.6, nrm.y);
+        alb *= 1.0 - 0.16 * belly * streak - 0.42 * apu - 0.2 * edge - 0.22 * exh * (0.6 + 0.4 * streak);
+        alb = mix(alb, vec3(0.16, 0.165, 0.17), walk * 0.85); rough = mix(rough, 0.85, walk);
+        rough = mix(rough, 0.7, max(belly * streak * 0.5, apu));
+        nrm = normalize(nrm + vec3(0.0, (n21(q.zy * vec2(1.9, 1.1)) - 0.5) * 0.02, (n21(q.zy * vec2(1.9, 1.1) + 7.0) - 0.5) * 0.02)); }` : ''}
       ${glow ? 'emis = emCol * 2.5;' : ''}
       ${lens ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 22.0; alb *= 1.0 - strobe * 0.9;' : ''}
       ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 60.0;   // the strobe bulb: brighter than anything else on the aircraft, the bloom spreads its glare' : ''}
@@ -46,7 +62,7 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
       // dark ground below - Fresnel-weighted (strong at grazing angles, faint face-on), darker where the skin faces
       // down or is in shadow, plus the sun as a small, sharp glint
       vec3 vv = normalize(camPos - vW); vec3 rr = reflect(-vv, nrm); float nv = max(dot(nrm, vv), 0.0), fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-      vec3 envc = rr.y > 0.0 ? mix(fogCol * 0.8, skyCol * 0.9, smoothstep(0.0, 0.45, rr.y)) : mix(fogCol * 0.5, gndCol * 0.3, smoothstep(0.0, 0.25, -rr.y));
+      vec3 envc = rr.y > 0.0 ? skyRad(rr) * (0.45 + 0.55 * cloudSh) * 0.85 : mix(fogCol * 0.5, gndCol * 0.3, smoothstep(0.0, 0.25, -rr.y));   // the real sky (sunset colours too) mirrored in the paint
       float occ = mix(0.3, 1.0, smoothstep(-0.6, 0.4, nrm.y));
       float shc = (1.0 - night) > 0.0 ? sunShadow(vW, nrm) : 1.0;
       emis += envc * fres * coat * occ * mix(0.55, 1.0, shc) * (1.0 - 0.85 * night);
