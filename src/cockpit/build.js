@@ -13,25 +13,70 @@ import * as MP from './parts/mainpanel.js';
 import { makeOverheadPanels, makeAftPanels } from './parts/overhead.js';
 import { buildPanel } from './parts/panel.js';
 
+// ---------------------------------------------------------------- windshield glass
+// Real flight-deck glass is never perfectly clean: faint wiper arcs, fine scratches, dust and dried smudges. They are
+// almost invisible looking into a dark sky and show up against the bright sky or when the sun is low ahead.
+const _wsTex = {};
+function windshieldGlass(base, side) {
+  if (!_wsTex.dirt) {
+    const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d');
+    const R = (a, b) => a + Math.random() * (b - a);
+    c.fillStyle = 'rgba(205,220,230,0.075)'; c.fillRect(0, 0, S, S);   // the glass itself, very faintly tinted
+    for (let i = 0; i < 70; i++) {   // dried smudges and water marks
+      const x = R(0, S), y = R(0, S), r = R(20, 140), g2 = c.createRadialGradient(x, y, 0, x, y, r);
+      g2.addColorStop(0, `rgba(235,238,235,${R(0.03, 0.08)})`); g2.addColorStop(1, 'rgba(235,238,235,0)'); c.fillStyle = g2; c.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    c.lineCap = 'round';
+    for (let i = 0; i < 26; i++) {   // wiper arcs, centred low on the pane
+      c.strokeStyle = `rgba(230,235,235,${R(0.025, 0.06)})`; c.lineWidth = R(1, 4); c.beginPath(); const r = R(380, 980); c.arc(S * 0.5, S * 1.15, r, Math.PI * 1.18, Math.PI * 1.82); c.stroke();
+    }
+    for (let i = 0; i < 260; i++) {   // fine scratches
+      c.strokeStyle = `rgba(240,240,240,${R(0.05, 0.14)})`; c.lineWidth = R(0.4, 1.1); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(6, 60);
+      c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a + 0.3) * l * 0.5, y + Math.sin(a + 0.3) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
+    }
+    for (let i = 0; i < 1800; i++) { c.fillStyle = `rgba(225,225,215,${R(0.06, 0.22)})`; const r = R(0.4, 1.6); c.fillRect(R(0, S), R(0, S), r, r); }   // dust
+    // dirt collects along the lower edge and the corners
+    const ge = c.createLinearGradient(0, S, 0, S * 0.8); ge.addColorStop(0, 'rgba(180,175,160,0.16)'); ge.addColorStop(1, 'rgba(180,175,160,0)'); c.fillStyle = ge; c.fillRect(0, S * 0.8, S, S * 0.2);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; _wsTex.dirt = t;
+  }
+  const m = base.clone(); m.map = _wsTex.dirt; m.opacity = 1; m.color.set(0xffffff); m.roughness = 0.08; return m;
+}
+function windshieldReflections(side) {
+  if (!_wsTex.refl) {
+    const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d');
+    c.fillStyle = '#000'; c.fillRect(0, 0, S, S); c.filter = 'blur(14px)';
+    // the displays, seen mirrored low in the glass: PFD (blue / brown attitude, green tapes), ND (dark, green / magenta
+    // lines), ECAM (green / amber text), and the warm glow of the panel lighting along the bottom
+    const blob = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x * S, y * S, w * S, h * S); };
+    blob(0.08, 0.80, 0.16, 0.12, 'rgba(40,110,200,0.55)'); blob(0.08, 0.86, 0.16, 0.05, 'rgba(150,90,40,0.45)');
+    blob(0.30, 0.80, 0.17, 0.13, 'rgba(20,80,40,0.45)'); blob(0.33, 0.83, 0.1, 0.02, 'rgba(200,60,200,0.35)');
+    blob(0.55, 0.79, 0.16, 0.14, 'rgba(30,140,60,0.4)'); blob(0.6, 0.83, 0.07, 0.03, 'rgba(230,150,30,0.45)');
+    blob(0.0, 0.93, 1.0, 0.07, 'rgba(255,190,110,0.22)');
+    blob(0.4, 0.72, 0.22, 0.03, 'rgba(255,170,60,0.3)');   // the FCU windows
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.flipY = true; _wsTex.refl = t;
+  }
+  return new THREE.MeshBasicMaterial({ map: _wsTex.refl, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+}
+
 // ---------------------------------------------------------------- materials
-// Colours: Airbus flight-deck blue-grey panels, near-black anti-glare glareshield,
+// Colours: Airbus flight-deck mid blue-grey panels in a satin (not glossy) finish - darker and calmer than a toy -, near-black anti-glare glareshield,
 // light warm-grey linings, dark blue carpet. Muted, as seen by day.
 export function makeMaterials() {
   const std = (color, roughness, metalness = 0, extra = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
   return {
-    panel: std(0x7a8e98, 0.6),          // instrument panel blue-grey
-    panelDark: std(0x2b3341, 0.6),     // dark navy console tops, pedestal body      // panel frames and seams
-    module: std(0x7a8e98, 0.58),         // individual 146 mm system panels
+    panel: std(0x55636b, 0.74),          // instrument panel blue-grey
+    panelDark: std(0x272e38, 0.72),     // dark navy console tops, pedestal body      // panel frames and seams
+    module: std(0x5a6870, 0.72),         // individual 146 mm system panels
     seam: std(0x2b3236, 0.8),
     glare: std(0x56585b, 0.95, 0, { envMapIntensity: 0.05 }),          // thin dark glareshield cap           // anti-glare finish
-    fcu: std(0x7a8e98, 0.6),
-    consoleTop: std(0x343d4c, 0.55),   // dark navy console tops (as photographed)
-    lining: std(0x7a8e98, 0.8),         // upper sidewall lining
-    lowerWall: std(0x667078, 0.8),       // lower sidewall, blue-grey
-    ceiling: std(0x939ca1, 0.88),
-    trim: std(0x7d8286, 0.7),
-    frame: std(0x8798a2, 0.6),     // window frames
+    fcu: std(0x55636b, 0.72),
+    consoleTop: std(0x2c333d, 0.7),   // dark navy console tops (as photographed)
+    lining: std(0x6a767d, 0.86),         // upper sidewall lining
+    lowerWall: std(0x4c565d, 0.86),       // lower sidewall, blue-grey
+    ceiling: std(0x7d868b, 0.9),
+    trim: std(0x666c70, 0.76),
+    frame: std(0x606e76, 0.72),     // window frames
     carpet: std(0x283142, 0.98),
     seatFabric: std(0x6f8aa0, 0.95),   // light blue headrest fabric
     seatBlue: std(0x1e2a48, 0.95),     // navy pinstripe cushions
@@ -307,7 +352,10 @@ function buildWindowFrames(M) {
     const A = V3(WS.innerBottom, s), B = V3(WS.innerTop, s), C = V3(WS.outerTop, s), Dp = V3(WS.outerBottom, s);
     // pane
     const g = new THREE.BufferGeometry().setFromPoints([A, Dp, C, A, C, B]); g.computeVertexNormals();
-    const pane = new THREE.Mesh(g, M.glass); pane.renderOrder = 10; grp.add(pane);
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([s < 0 ? 1 : 0, 0, s < 0 ? 0 : 1, 0, s < 0 ? 0 : 1, 1, s < 0 ? 1 : 0, 0, s < 0 ? 0 : 1, 1, s < 0 ? 1 : 0, 1], 2));
+    const pane = new THREE.Mesh(g, windshieldGlass(M.glass, s)); pane.renderOrder = 10; grp.add(pane);
+    // at night the lit displays reflect faintly in the lower windshield (PFD / ND greens and blues, ECAM amber)
+    const refl = new THREE.Mesh(g, windshieldReflections(s)); refl.renderOrder = 11; refl.userData.nightOnly = true; refl.visible = false; grp.add(refl);
     const nIn = Dp.clone().sub(A).cross(B.clone().sub(A)).normalize(); if (nIn.z < 0) nIn.negate();   // normal pointing into the cockpit
     const lift = (v, d) => v.clone().add(nIn.clone().multiplyScalar(d));
     // header bar along the top edge, and the corner post between the pane and the sliding window

@@ -74,7 +74,7 @@ vec3 concrete(vec2 p, float slab){
   float oil = smoothstep(0.64, 0.84, fbm(p * 0.33 + 9.0)) * (0.5 + 0.5 * n21(p * 1.7));
   c *= 1.0 - 0.42 * oil * f3;
   float rust = smoothstep(0.74, 0.9, fbm(p * 0.19 + 21.0)); c = mix(c, c * vec3(1.06, 0.9, 0.74), rust * 0.45);
-  pvRough = clamp(0.9 - 0.35 * oil - 0.06 * broom * f1 + 0.05 * joint, 0.4, 0.95);
+  pvRough = clamp(0.7 - 0.3 * oil - 0.06 * broom * f1 + 0.08 * joint, 0.32, 0.88);   // worn concrete has a dull sheen: a soft glare towards a low sun
   // surface: grain from the aggregate and broom marks, edges of each slab rounded off slightly
   vec2 g = vec2(n21(p * 8.0) - 0.5, n21(p * 8.0 + 3.7) - 0.5) * 0.14 * f2 + vec2(broom - 0.5) * 0.05 * f1 * vec2(1.0 - dir, dir);
   vec2 e = vec2(q.x < 0.5 ? 1.0 : -1.0, q.y < 0.5 ? 1.0 : -1.0) * (1.0 - smoothstep(0.0, 0.05, dj)) * 0.25 * f2;
@@ -137,7 +137,7 @@ const RUNWAY_FRAG = /* glsl */`
   paint = clamp(paint, 0.0, 1.0) * (0.78 + 0.22 * fbm(vec2(s, d) * 1.7)) * (1.0 - rub * 0.7);
   col = mix(col, vec3(0.82, 0.83, 0.82), paint);
   col = mix(col, vec3(0.78, 0.6, 0.12), clamp(yel, 0.0, 1.0) * 0.85);
-  alb = col; rough = mix(mix(0.82, 0.55, rub), 0.6, paint); nrm = bump(vec2(s, d), 0.12);
+  alb = col; rough = mix(mix(0.7, 0.48, rub), 0.55, paint);   // polished by tyres: the runway glares into the sun nrm = bump(vec2(s, d), 0.12);
 `;
 
 // a ribbon along a polyline (E/N points) at height y; per-vertex (along, across, junction distance)
@@ -224,7 +224,7 @@ export function buildPavement() {
     }
     yel = clamp(yel, 0.0, 1.0) * (0.75 + 0.25 * fbm(vW.xz * 1.3));
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
-    alb = col; rough = mix(mix(0.82, 0.62, tyre), 0.6, yel); nrm = bump(vW.xz, 0.12);`;
+    alb = col; rough = mix(mix(0.72, 0.55, tyre), 0.55, yel); nrm = bump(vW.xz, 0.12);`;
   const taxiMat = worldMaterial({ name: 'taxiway', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: TAXI_FRAG });
   group.add(new THREE.Mesh(merge(taxiParts), taxiMat));
 

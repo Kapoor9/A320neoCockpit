@@ -84,9 +84,9 @@ export class CockpitCamera {
       this.fov = this.tf = from.fov + (to.fov - from.fov) * e;
       if (k >= 1) this.anim = null;
     } else {
-      // the head turns towards where you're dragging with a short, smooth lag (~0.09 s), and zoom eases in
+      // the head turns towards where you're dragging with a smooth, weighty lag (~0.16 s), and zoom eases in
       this.tp = Math.max(-1.35, Math.min(1.35, this.tp));
-      const a = 1 - Math.exp(-dt / 0.09), z = 1 - Math.exp(-dt / 0.14);
+      const a = 1 - Math.exp(-dt / 0.16), z = 1 - Math.exp(-dt / 0.22);   // a heavier, smoother head: it eases into every turn and zoom
       this.yaw += (this.ty - this.yaw) * a; this.pitch += (this.tp - this.pitch) * a; this.fov += (this.tf - this.fov) * z;
     }
     // a living head: a very slow, tiny sway (breathing, sitting) so the view never looks bolted to a tripod

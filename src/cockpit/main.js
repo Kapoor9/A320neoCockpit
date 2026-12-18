@@ -59,7 +59,7 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBas
 ground.rotation.x = -Math.PI / 2; ground.position.y = -1.2; envScene.add(ground);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-scene.environmentIntensity = 0.8;
+scene.environmentIntensity = 0.5;   // satin panels: soft reflections, no plastic shine
 
 // Sunlight through the windshield, sky fill, and a faint warm dome light
 const sun = new THREE.DirectionalLight(0xfff1dd, 3.0);
@@ -110,6 +110,22 @@ if (!LITE) {
   bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.45, 1.05);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  // colour grade, after tone mapping (display colours), as a camera / MSFS image is graded: a touch more contrast in
+  // the mids, blacks lifted a hair and cooled, highlights warmed, saturation nudged up in the mids but held back in the
+  // brights, and a soft lens vignette towards the corners
+  composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null }, nightG: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float nightG; varying vec2 vUv;
+      void main() {
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(c, smoothstep(0.0, 1.0, c), 0.22);                                    // gentle S-curve
+        c = c * (1.0 - 0.018) + vec3(0.010, 0.012, 0.018) * (1.0 - l);                // lifted, cool blacks
+        c *= mix(vec3(1.0), vec3(1.025, 1.0, 0.965), smoothstep(0.45, 1.0, l));       // warm highlights
+        float sat = mix(1.08, 0.97, smoothstep(0.6, 1.0, l)); c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, sat);
+        vec2 d = vUv - 0.5; c *= 1.0 - dot(d, d) * mix(0.28, 0.4, nightG);            // vignette
+        gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+      }` }));
 }
 
 // view buttons
@@ -124,7 +140,7 @@ for (const [key, v] of Object.entries(VIEWS)) {
 const flood = [-0.45, 0.45].map((x) => { const l = new THREE.SpotLight(0xffe2b8, 0, 1.6, 0.9, 0.8, 2); l.position.set(x, 0.86, 0.36); l.target.position.set(x, 0.55, 0.05); scene.add(l, l.target); return l; });
 let night = false;
 function setNight(on) {
-  night = on; sun.intensity = on ? 0 : 3.0; hemi.intensity = on ? 0.04 : 1.0; scene.environmentIntensity = on ? 0.03 : 0.8;
+  night = on; sun.intensity = on ? 0 : 3.0; hemi.intensity = on ? 0.04 : 1.0; scene.environmentIntensity = on ? 0.03 : 0.5;
   bounce.intensity = on ? 0.05 : 0.8;
   // cockpit lighting itself (integral, dome, flood, annunciators) follows the switches: see sim/lighting.js
   lighting?.setNight(on); if (sim) { sim.night = on ? 0.16 : 0; sim.dirty = true; }
@@ -286,7 +302,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '19-Dec-h';
+{ const BUILD = '19-Dec-i';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

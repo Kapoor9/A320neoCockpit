@@ -11,7 +11,7 @@ import { airlinerGeometry, airlinerMaterial } from './models.js';
 import { loadOwnModel, CABIN_CUT } from './ownModel.js';
 import { Clouds } from './clouds.js';
 import { OwnLights } from './ownLights.js';
-import { buildCabin, SEATS } from './cabin.js';
+import { buildCabin, buildWindowFrame, SEATS } from './cabin.js';
 import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND } from './airport.js';
@@ -73,7 +73,7 @@ export class World {
     // your own aircraft, seen from outside (drone view); it always casts its shadow
     this.ownGear = { value: 1 }; this.own = new THREE.Group(); this.ownSimple = new THREE.Mesh(this.airliner.geo, airlinerMaterial(this.ownGear)); this.ownSimple.frustumCulled = false; this.ownSimple.layers.set(1); this.own.add(this.ownSimple); this.scene.add(this.own);
     this.ownShown = false;
-    this.ownLights = new OwnLights(this); this.cabin = buildCabin(); this.cabinSeats = SEATS; this.own.add(this.cabin); this.extState = {};
+    this.ownLights = new OwnLights(this); this.cabin = buildCabin(); this.cabinSeats = SEATS; this.own.add(this.cabin); this.winFrame = buildWindowFrame(); this.own.add(this.winFrame); this.extState = {};
     // what casts shadows: buildings, the terminal and tower, jet bridges, trees, aircraft (yours too, also from the cockpit)
     this.scene.traverse((o) => { if (o.isMesh && !/^(ground|sky)$/.test(o.name) && (o.isInstancedMesh || o.parent?.name === 'buildings' || o.parent?.parent?.name === 'buildings' || o === this.parked)) o.layers.enable(1); });
     for (const o of [this.parked, this.traffic.mesh]) o.layers.enable(1);
@@ -139,9 +139,10 @@ export class World {
   // before drawing a frame: carry the cockpit camera into the world
   frame(cockpitCam, t, viewportH) {
     const c = this.camera;
-    this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the view out, no cabin drawn
-    CABIN_CUT.on.value = 0; if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert();
-    const near = this.cabinView ? 0.08 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
+    this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the window you sit by and the view out
+    { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) this.winFrame.position.set(-1.83, 4.22, S.win); }
+    CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert(); CABIN_CUT.win.value = (SEATS[this.cabinView.seat] || SEATS[0]).win; }
+    const near = this.cabinView ? 0.05 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
     if (this.cabinView) {   // a window seat in the cabin: { seat, yaw, pitch } relative to the aircraft
@@ -149,7 +150,7 @@ export class World {
       // pilots feel (ownship.feel), a bit stronger back in the cabin, plus a slow sway
       const v = this.cabinView, S = SEATS[v.seat] || SEATS[0], dt = Math.min(0.1, Math.max(0, t - (this._ct ?? t))); this._ct = t;
       if (v._y === undefined || v._seat !== v.seat) { v._y = v.yaw; v._p = v.pitch; v._seat = v.seat; }
-      const a = 1 - Math.exp(-dt / 0.09); v._y += (v.yaw - v._y) * a; v._p += (v.pitch - v._p) * a;
+      const a = 1 - Math.exp(-dt / 0.16); v._y += (v.yaw - v._y) * a; v._p += (v.pitch - v._p) * a;
       const k = this.pose.shake || [0, 0, 0, 0, 0], g = 1.35, sw = [Math.sin(t * 0.29) * 0.06 + Math.sin(t * 0.71) * 0.03, Math.sin(t * 0.21 + 2) * 0.05];
       c.matrix.copy(this.own.matrixWorld).multiply(new THREE.Matrix4().compose(new THREE.Vector3(S.pos[0] + k[0] * g, S.pos[1] + k[1] * g, S.pos[2] + k[2] * g),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(((v._p + k[3] * g + sw[1]) * Math.PI) / 180, ((v._y + sw[0]) * Math.PI) / 180, (-k[4] * g * Math.PI) / 180, 'YXZ')), new THREE.Vector3(1, 1, 1)));
