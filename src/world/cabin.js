@@ -2,7 +2,8 @@
 // with window cut-outs, overhead bins, seats, floor and ceiling lights. Built once, hidden unless you sit in it.
 // Frame: the aircraft's (x right, y up, z aft); the left-side window seats look out over the left wing / engine.
 import * as THREE from 'three';
-import { worldMaterial } from './shade.js';
+import { GLASS_GLSL } from '../cockpit/glass.js';
+import { worldMaterial, U } from './shade.js';
 
 export const SEATS = [
   // the eye sits in the window opening itself, at the A320's window height (no cabin drawn, just the view out); look: yaw from straight ahead (90 = left)
@@ -74,8 +75,66 @@ function paneTexture() {
   c.lineCap = 'round';
   for (let i = 0; i < 40; i++) { c.strokeStyle = `rgba(245,245,245,${R(0.02, 0.06)})`; c.lineWidth = R(0.3, 1); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(4, 40); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); }
   for (let i = 0; i < 150; i++) { c.fillStyle = `rgba(235,232,220,${R(0.03, 0.08)})`; const r = R(0.4, 1.4); c.fillRect(R(0, S), R(0, S), r, r); }
-  c.fillStyle = 'rgba(40,40,40,0.55)'; c.beginPath(); c.arc(S / 2, S * 0.88, 3.2, 0, 7); c.fill();   // breather hole
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+// the panes' shading: kind 0 scratch, 1 middle (breather hole, frost at altitude), 2 outer
+export const FROST = { value: 0 };
+function paneMaterials(kind, thick, w, h, r) {
+  const face = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { sunDir: U.sunDir, sunCol: U.sunCol, skyCol: U.skyCol, fogCol: U.fogCol, night: U.night, winC: WIN_C, frost: FROST, scratches: { value: paneTexture() },
+      kind: { value: kind }, thick: { value: thick }, half: { value: new THREE.Vector2(w / 2, h / 2) }, rad: { value: r } },
+    vertexShader: /* glsl */`varying vec3 vL; varying vec3 vVL; varying vec3 vW; varying vec3 vNL;
+      void main(){ vL = position; vNL = normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+        vVL = transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */`uniform vec3 sunDir, sunCol, skyCol, fogCol, winC; uniform float night, frost, kind, thick, rad; uniform vec2 half; uniform sampler2D scratches;
+      varying vec3 vL; varying vec3 vVL; varying vec3 vW; varying vec3 vNL;
+      ${GLASS_GLSL}
+      float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      void main(){
+        if (abs(vNL.z) < 0.5) discard;   // (the side walls have their own material)
+        vec3 v = normalize(vVL); vec3 n = vec3(0.0, 0.0, sign(v.z)); float c = abs(v.z), F = fresnel(c);
+        // through the thickness: where the ray leaves the far face; past the pane's outline it runs into the edge
+        vec3 rr = refract(-v, n, 1.0 / 1.49); vec2 ex = vL.xy + rr.xy / max(abs(rr.z), 0.05) * thick;
+        float edge = smoothstep(-0.0008, 0.0012, sdRR(ex, half, rad));
+        vec3 daylight = (skyCol * 1.6 + fogCol * 0.8) * (1.0 - night * 0.9);
+        // reflections: the lit cabin wall and bevel round the window, faint, more at a slant; two surfaces
+        vec3 refl = (vec3(0.55, 0.56, 0.57) * daylight * 0.45 + vec3(0.05, 0.045, 0.04) * night) * F * 2.0;
+        vec3 col = refl, scat = vec3(0.0); float a = F * 1.6 + 0.012 + thick * 1.5;
+        // the edge: light travelling the long way through acrylic - a clear, faintly blue-green, glossy band
+        col += edge * daylight * vec3(0.12, 0.15, 0.15); a += edge * 0.12;
+        vec2 uv = vL.xy / (half * 2.0) + 0.5;
+        float toward = max(dot(normalize(winC - cameraPosition), sunDir), 0.0);
+        if (kind < 0.5) {   // scratch pane: scuffs and fine scratches that light up against the bright view
+          vec4 sc = texture2D(scratches, uv); float s = dot(sc.rgb, vec3(0.33)) * sc.a * 9.0;
+          scat += s * (daylight * 0.6 + sunCol * pow(toward, 4.0) * 1.2) * (1.0 - night * 0.8); a += s * 0.05;
+        } else if (kind < 1.5) {   // middle pane: the breather hole (~2 mm) near the bottom, frost creeping in from the edge
+          float d = length(vL.xy - vec2(0.0, -half.y * 0.8));
+          float ring = smoothstep(0.0022, 0.0016, d) * (1.0 - smoothstep(0.0009, 0.0013, d));
+          col += ring * daylight * 0.5 + smoothstep(0.0013, 0.0, d) * daylight * 0.15; a += ring * 0.6;
+          if (frost > 0.0) {
+            float e = -sdRR(vL.xy, half, rad);   // distance in from the edge
+            float fr = n21(vL.xy * 900.0) * 0.5 + n21(vL.xy * 260.0) * 0.35 + n21(vL.xy * 60.0) * 0.15;
+            float grow = smoothstep(0.03 * frost + 0.003, 0.0, e - fr * 0.02 * frost);
+            float cry = grow * (0.4 + 0.6 * abs(fract(fr * 6.0) - 0.5) * 2.0);
+            col += cry * (daylight * 0.55 + sunCol * pow(toward, 3.0) * 0.4); a += cry * 0.45;
+          }
+        } else {   // outer pane: weathered outside - fine crazing that only shows against the sun
+          float cz = smoothstep(0.82, 1.0, n21(vL.xy * vec2(300.0, 40.0)));
+          scat += cz * sunCol * pow(toward, 6.0) * 0.25;
+        }
+        col += scat;
+        gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
+      }`,
+  });
+  const side = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { skyCol: U.skyCol, fogCol: U.fogCol, night: U.night },
+    vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 skyCol, fogCol; uniform float night; void main(){ gl_FragColor = vec4((skyCol * 1.6 + fogCol * 0.8) * (1.0 - night * 0.9) * vec3(0.05, 0.065, 0.065), 0.1); }' });
+  return [face, side];
 }
 export function buildWindowFrame() {
   const g = new THREE.Group(); g.name = 'cabin window';
@@ -116,14 +175,16 @@ export function buildWindowFrame() {
   const sealMesh = new THREE.Mesh(new THREE.ShapeGeometry(seal, 24), sealM); sealMesh.position.z = -0.094; g.add(sealMesh);
   // the shade, pulled almost all the way up: its lip just shows at the top
   const shade = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW - 0.01, 0.07, 0.03), 16), cabinMat(0xcac7bf, 'window shade', 1)); shade.position.set(0, WH / 2 - 0.012, -0.091); g.add(shade);
-  // inner pane (scratched acrylic) and the outer pane further out in the skin
-  const paneM = new THREE.MeshPhysicalMaterial({ map: paneTexture(), transparent: true, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
-  const inner = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW, WH, WR), 24), paneM); inner.position.z = -0.095;
-  const uv = inner.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / WW + 0.5, uv.getY(i) / WH + 0.5);
-  g.add(inner);
-  const outer = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW * 0.94, WH * 0.94, WR * 0.94), 24), new THREE.MeshPhysicalMaterial({ color: 0xd8e4ea, transparent: true, opacity: 0.045, roughness: 0.02, depthWrite: false }));
-  outer.position.z = -0.17; g.add(outer);
-  inner.renderOrder = outer.renderOrder = 20;
+  // the window itself: three stretched-acrylic panes with air gaps, as airliner windows are built - the inner
+  // "scratch" pane you can touch (3 mm, scuffed), the middle pane (9 mm) with its tiny breather hole near the
+  // bottom, and the outer structural pane (12 mm) out in the skin. Each is a real slab with thickness and edges
+  // (see paneMaterial: refraction through the thickness shows the edges at an angle, two reflections per pane)
+  const panes = [['scratch', 0.003, -0.098, 1.0], ['middle', 0.009, -0.135, 1.04], ['outer', 0.012, -0.166, 1.08]];   // the deeper panes are larger: their edges sit in the seals
+  panes.forEach(([kind, t, z, k], i) => {
+    const geo = new THREE.ExtrudeGeometry(shapeRR(WW * k, WH * k, WR * k), { depth: t, bevelEnabled: true, bevelThickness: 0.0006, bevelSize: 0.0006, bevelSegments: 1, curveSegments: 28 });
+    const mats = paneMaterials(i, t, WW * k, WH * k, WR * k);
+    const m = new THREE.Mesh(geo, mats); m.position.z = z; m.renderOrder = 22 - i; g.add(m);
+  });
   g.rotation.y = Math.PI / 2; g.visible = false;   // built facing +z; turned to face into the cabin from the left wall
   return g;
 }

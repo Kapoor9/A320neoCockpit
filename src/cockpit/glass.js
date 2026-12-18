@@ -1,0 +1,94 @@
+// Glass built from how the real panes are made, not a tinted sheet:
+//  - thickness: light crossing a pane bends (refraction, index 1.5 for glass, 1.49 acrylic) and runs sideways
+//    through it, so near the frame at an angle you look into the pane's edge - a band that goes green (glass) or
+//    clear-blue (acrylic) and darker, exactly where a real thick pane shows its edge. Worked out per pixel from the
+//    view angle, the pane's thickness and where the ray leaves the far face.
+//  - two surfaces, two reflections: whatever reflects in the glass (at night the lit displays) shows twice, the
+//    second image a few millimetres off - the double image every real cockpit windshield gives
+//  - Fresnel: reflections grow strongly towards grazing angles (Schlick, F0 0.04)
+//  - the A320's windshield heating film (indium tin oxide, deliberately uneven in thickness) adds faint
+//    thin-film interference fringes - colour bands in the reflections at some angles, seen on the real aircraft
+//  - dirt, smudges, wiper arcs and scratches scatter light: almost invisible until the sun is ahead, then they
+//    glow (forward scattering), the glare that washes a real windshield when you fly into the sun
+import * as THREE from 'three';
+
+export const GLASS_GLSL = /* glsl */`
+float fresnel(float c){ return 0.04 + 0.96 * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
+// thin film (n 1.9, d in nm) seen at cos c: reflected colour bands, 1 = none
+vec3 thinFilm(float d, float c){
+  float ct = sqrt(max(0.0, 1.0 - (1.0 - c * c) / (1.9 * 1.9))), opd = 2.0 * 1.9 * d * ct;
+  return 0.5 + 0.5 * cos(6.2831853 * opd / vec3(650.0, 532.0, 450.0));
+}
+`;
+
+const _tex = {};
+function dirtTexture() {
+  if (_tex.dirt) return _tex.dirt;
+  const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d'), R = (a, b) => a + Math.random() * (b - a);
+  c.fillStyle = '#000'; c.fillRect(0, 0, S, S);
+  // R: haze and smudges (soft), G: scratches and wiper arcs (fine), B: dust specks
+  c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 40; i++) { const x = R(0, S), y = R(0, S), r = R(20, 160), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${R(30, 80) | 0},0,0,1)`); g.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  { const ge = c.createLinearGradient(0, S, 0, S * 0.78); ge.addColorStop(0, 'rgba(90,0,0,1)'); ge.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = ge; c.fillRect(0, S * 0.78, S, S * 0.22); }   // grime along the bottom
+  c.lineCap = 'round';
+  for (let i = 0; i < 34; i++) { c.strokeStyle = `rgba(0,${R(25, 70) | 0},0,1)`; c.lineWidth = R(1, 2.5); c.beginPath(); const r = R(380, 1000); c.arc(S * 0.5, S * 1.15, r, Math.PI * 1.2, Math.PI * 1.8); c.stroke(); }   // wiper arcs
+  for (let i = 0; i < 90; i++) { c.strokeStyle = `rgba(0,${R(60, 160) | 0},0,1)`; c.lineWidth = R(0.4, 1.0); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(6, 70); c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a + 0.3) * l * 0.5, y + Math.sin(a + 0.3) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); }
+  for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(0,0,${R(80, 255) | 0},1)`; const r = R(0.6, 2.0); c.fillRect(R(0, S), R(0, S), r, r); }
+  const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; _tex.dirt = t; return t;
+}
+
+// the cockpit's shared light on the glass (set each frame from the atmosphere): sun direction in the cockpit frame,
+// sun colour, sky and horizon colours, night
+export const GLASS_U = {
+  gSun: { value: new THREE.Vector3(0, 0.5, -1) }, gSunCol: { value: new THREE.Color(1.6, 1.4, 1.1) },
+  gSky: { value: new THREE.Color(0.3, 0.4, 0.6) }, gHz: { value: new THREE.Color(0.6, 0.6, 0.6) }, gNight: { value: 0 },
+};
+
+// windshield: laminated glass ~32 mm (faceply 3 mm + structural plies 8 mm + interlayers); refl = night display map
+export function windshieldMaterial(reflMap) {
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { ...GLASS_U, dirt: { value: dirtTexture() }, refl: { value: reflMap }, thick: { value: 0.032 }, paneSize: { value: new THREE.Vector2(0.85, 0.62) } },
+    vertexShader: /* glsl */`varying vec2 vUv; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */`uniform sampler2D dirt, refl; uniform vec3 gSun, gSunCol, gSky, gHz; uniform float gNight, thick; uniform vec2 paneSize;
+      varying vec2 vUv; varying vec3 vP; varying vec3 vN; varying vec3 vV;
+      ${GLASS_GLSL}
+      void main(){
+        vec3 v = normalize(vV), n = normalize(vN); if (dot(n, v) < 0.0) n = -n;
+        float c = dot(n, v), F = fresnel(c);
+        // the pane's frame (u, v directions in space) from the screen-space derivatives
+        vec3 dpx = dFdx(vP), dpy = dFdy(vP); vec2 dux = dFdx(vUv), duy = dFdy(vUv);
+        vec3 T = normalize(dpx * duy.y - dpy * dux.y), B = normalize(dpy * dux.x - dpx * duy.x);
+        // refraction through the thickness: where the view ray leaves the outer face, in pane coordinates
+        vec3 r = refract(-v, n, 1.0 / 1.52); float rn = max(abs(dot(r, n)), 0.05);
+        vec2 slide = vec2(dot(r, T), dot(r, B)) / rn * thick / paneSize;
+        vec2 ex = vUv + slide;
+        float inside = smoothstep(0.0, 0.004, ex.x) * smoothstep(0.0, 0.004, ex.y) * smoothstep(0.0, 0.004, 1.0 - ex.x) * smoothstep(0.0, 0.004, 1.0 - ex.y);
+        // looking into the edge: the glass's own green, darker (light runs the long way through it)
+        vec3 edgeCol = vec3(0.16, 0.26, 0.22) * (gHz * 0.6 + gSky * 0.4) * (1.0 - gNight * 0.9);
+        float edgeA = (1.0 - inside) * 0.75;
+        // tint of the laminate, stronger at an angle (longer path)
+        float path = thick / rn, absorb = 1.0 - exp(-path * 2.2);
+        // reflections: inside the cockpit there's little to reflect by day (dark glareshield, panel); at night the
+        // displays and panel lights - twice, the second image off by the thickness
+        vec3 rc = vec3(0.012, 0.013, 0.015) * (gSky + gHz) * (1.0 - gNight);
+        vec2 ghost = slide * 0.9;
+        vec3 dr = texture2D(refl, vUv).rgb * 0.75 + texture2D(refl, vUv + ghost).rgb * 0.45;
+        rc += dr * gNight;
+        // the heating film's colour bands in what reflects (film thickness varies across the pane on purpose)
+        float d = 180.0 + 140.0 * (vUv.x * 0.7 + vUv.y * 0.3) + 25.0 * sin(vUv.x * 9.0 + vUv.y * 5.0);
+        rc *= mix(vec3(1.0), thinFilm(d, c) * 1.6, 0.35);
+        // dirt and scratches: dull in shade, glowing when the sun is ahead through them (forward scattering)
+        vec3 dt = texture2D(dirt, vUv).rgb;
+        float sunAhead = pow(max(dot(-v, gSun), 0.0), 6.0), sunSide = max(dot(-v, gSun), 0.0);
+        float sc = dt.r * 0.35 + dt.g * 0.6 + dt.b * 0.5;
+        vec3 scat = sc * (gSunCol * (0.035 * sunSide + 0.8 * sunAhead) * (1.0 - gNight) + (gSky + gHz) * 0.018);
+        vec3 col = rc * F * 4.0 + scat + edgeCol * edgeA;
+        float a = clamp(absorb * 0.12 + F * 0.25 + sc * 0.04 + edgeA, 0.0, 1.0);
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+  return m;
+}

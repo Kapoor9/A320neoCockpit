@@ -29,6 +29,8 @@ import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
 import { FLEX } from '../world/ownModel.js';
 import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
+import { GLASS_U } from './glass.js';
+import { U as WU } from '../world/shade.js';
 const flexState = { x: 0, v: 0, g: 0 };
 import { FlightMap } from './map.js';
 import { APT, AIRPORTS } from '../world/airport.js';
@@ -167,6 +169,9 @@ function lightCockpit(dt) {
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
   expo += (target - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
+  // the glass sees the same light: the sun in the cockpit frame, its colour, sky and horizon
+  world.sunInCockpit(GLASS_U.gSun.value); GLASS_U.gSunCol.value.setRGB(...LIGHT.sun); GLASS_U.gSky.value.setRGB(...LIGHT.sky);
+  GLASS_U.gHz.value.copy(WU.fogCol.value); GLASS_U.gNight.value = n;
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
 // hold-to-look while flying turns your head in the cockpit, or at a window seat; the wheel zooms either way
@@ -330,7 +335,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '19-Dec-o';
+{ const BUILD = '19-Dec-p';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

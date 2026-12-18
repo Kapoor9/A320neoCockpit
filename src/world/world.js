@@ -11,7 +11,7 @@ import { airlinerGeometry, airlinerMaterial } from './models.js';
 import { loadOwnModel, CABIN_CUT } from './ownModel.js';
 import { Clouds } from './clouds.js';
 import { OwnLights } from './ownLights.js';
-import { buildCabin, buildWindowFrame, SEATS, WIN_C } from './cabin.js';
+import { buildCabin, buildWindowFrame, SEATS, WIN_C, FROST } from './cabin.js';
 import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
@@ -169,6 +169,7 @@ export class World {
     if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert().multiply(c.matrixWorld);   // eye space -> aircraft, in double precision
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night;
+    FROST.value = Math.max(0, Math.min(1, (U.camPos.value.y - 6500) / 3500));   // frost in the window above ~21,000 ft
     if (this.gse) { const p = this.pose, at = Math.hypot(p.e - this.gseHome.e, p.n - this.gseHome.n) < 2.5;
       this.gse.visible = at && !this.enginesRunning; this.gse.material.uniforms.beat.value = t * 1.15; }
     { const k = Math.max(0, U.sunDir.value.y), P = U.photoLight.value, R = 1 / (SUN_E * 0.62 + 0.55);   // the photos' baked light ~ a clear midday

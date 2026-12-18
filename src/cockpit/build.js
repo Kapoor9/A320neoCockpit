@@ -1,6 +1,7 @@
 // Builds the A320neo flight deck geometry. All shapes are original, made from the
 // dimensions in dims.js. Rounded edges everywhere: real cockpit parts have no sharp boxes.
 import * as THREE from 'three';
+import { windshieldMaterial } from './glass.js';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 import * as D from './dims.js';
 import { addGrain } from './surface.js';
@@ -353,9 +354,9 @@ function buildWindowFrames(M) {
     // pane
     const g = new THREE.BufferGeometry().setFromPoints([A, Dp, C, A, C, B]); g.computeVertexNormals();
     g.setAttribute('uv', new THREE.Float32BufferAttribute([s < 0 ? 1 : 0, 0, s < 0 ? 0 : 1, 0, s < 0 ? 0 : 1, 1, s < 0 ? 1 : 0, 0, s < 0 ? 0 : 1, 1, s < 0 ? 1 : 0, 1], 2));
-    const pane = new THREE.Mesh(g, windshieldGlass(M.glass, s)); pane.renderOrder = 10; grp.add(pane);
-    // at night the lit displays reflect faintly in the lower windshield (PFD / ND greens and blues, ECAM amber)
-    const refl = new THREE.Mesh(g, windshieldReflections(s)); refl.renderOrder = 11; refl.userData.nightOnly = true; refl.visible = false; grp.add(refl);
+    // laminated, ~32 mm thick: edges, double reflections, heating-film fringes, dirt that glows into the sun (glass.js);
+    // at night the lit displays reflect in it (PFD / ND greens and blues, ECAM amber), twice
+    const pane = new THREE.Mesh(g, windshieldMaterial(windshieldReflections(s).map)); pane.renderOrder = 10; grp.add(pane);
     const nIn = Dp.clone().sub(A).cross(B.clone().sub(A)).normalize(); if (nIn.z < 0) nIn.negate();   // normal pointing into the cockpit
     const lift = (v, d) => v.clone().add(nIn.clone().multiplyScalar(d));
     // header bar along the top edge, and the corner post between the pane and the sliding window
