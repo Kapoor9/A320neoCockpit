@@ -92,7 +92,10 @@ const FS = /* glsl */`
     float T = 1.0; vec3 L = vec3(0.0);
     float mu = dot(rd, sunDir), ph = mix(hg(mu, -0.15), hg(mu, 0.65), 0.7) * 6.0;
     vec3 sun = sunCol * (1.0 - night) + vec3(0.06, 0.07, 0.1) * night;   // moonlight at night
-    float t = t0 + hsh(gl_FragCoord.xy + fract(time) * 37.0) * min(40.0, (t1 - t0) / maxSteps), tFirst = -1.0;
+    // every pixel starts its march a different fraction of a step in (interleaved-gradient noise, shifted each frame):
+    // the steps no longer line up from pixel to pixel, so no contour bands - just a fine grain that averages out
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(47.0, 17.0) * fract(time * 7.13), vec2(0.06711056, 0.00583715))));
+    float t = t0 + ign * clamp(t0 * 0.022, 18.0, 420.0), tFirst = -1.0;
     for (int i = 0; i < 96; i++) {
       if (float(i) >= maxSteps || t > t1 || T < 0.02) break;
       float dt = clamp(t * 0.022, 18.0, 420.0);
