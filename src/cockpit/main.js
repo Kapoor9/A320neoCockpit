@@ -30,6 +30,7 @@ import { makeFlyPanel } from './flyPanel.js';
 import { FLEX } from '../world/ownModel.js';
 import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
 import { GLASS_U } from './glass.js';
+import { RAIN_U, WX } from '../world/weather.js';
 import { U as WU } from '../world/shade.js';
 const flexState = { x: 0, v: 0, g: 0 };
 import { FlightMap } from './map.js';
@@ -162,7 +163,7 @@ let expo = 1.0;
 function lightCockpit(dt) {
   const ls = lum(LIGHT.sun), lk = lum(LIGHT.sky), n = LIGHT.night;
   if (n > 0.55 && !night) cockpitNight(true); else if (n < 0.45 && night) cockpitNight(false);
-  const ks = ls / 1.55, kk = lk / 0.42;
+  const cs = WU.cloudSh.value, ks = (ls / 1.55) * cs, kk = lk / 0.42;   // under cloud the sun's direct light goes
   sun.intensity = 3.0 * ks * (1 - n); if (ls > 1e-4) sun.color.setRGB(LIGHT.sun[0] / ls, LIGHT.sun[1] / ls, LIGHT.sun[2] / ls).multiplyScalar(1).lerp(new THREE.Color(1, 0.945, 0.865), 0.15);
   hemi.intensity = Math.max(0.04, 1.0 * Math.min(1.3, kk)); if (lk > 1e-4) hemi.color.setRGB(LIGHT.sky[0] / lk, LIGHT.sky[1] / lk, LIGHT.sky[2] / lk).lerp(new THREE.Color(0xdde3e8), 0.5);
   scene.environmentIntensity = Math.max(0.03, 0.5 * Math.min(1.3, kk)); bounce.intensity = Math.max(0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
@@ -170,8 +171,9 @@ function lightCockpit(dt) {
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
   expo += (target - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
   // the glass sees the same light: the sun in the cockpit frame, its colour, sky and horizon
-  world.sunInCockpit(GLASS_U.gSun.value); GLASS_U.gSunCol.value.setRGB(...LIGHT.sun); GLASS_U.gSky.value.setRGB(...LIGHT.sky);
+  world.sunInCockpit(GLASS_U.gSun.value); GLASS_U.gSunCol.value.setRGB(...LIGHT.sun).multiplyScalar(WU.cloudSh.value); GLASS_U.gSky.value.setRGB(...LIGHT.sky);
   GLASS_U.gHz.value.copy(WU.fogCol.value); GLASS_U.gNight.value = n;
+  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.weather.update(dt, ias); GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000; }
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
 // hold-to-look while flying turns your head in the cockpit, or at a window seat; the wheel zooms either way
@@ -192,6 +194,11 @@ var updTod = () => {};
   updTod = () => { const h = Number(r.value), hh = Math.floor(h) % 24, mm = Math.floor((h - Math.floor(h)) * 60); t.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
   r.oninput = () => { world.setTime(Number(r.value)); updTod(); dirty = 3; };
   updTod(); w.append(t, r); bar.appendChild(w); }
+// weather: clear, overcast, rain
+{ const sel = document.createElement('select'); sel.id = 'wx'; sel.title = 'Weather';
+  sel.style.cssText = 'font:12px system-ui;background:#1b2128;color:#dfe6ee;border:1px solid #3a434d;border-radius:6px;padding:4px 6px;margin:0 6px';
+  for (const [k, v] of Object.entries(WX)) { const o = document.createElement('option'); o.value = k; o.textContent = v.label; sel.appendChild(o); }
+  sel.onchange = () => { world.weather.set(sel.value); dirty = 3; }; bar.appendChild(sel); }
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
@@ -335,7 +342,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '19-Dec-p';
+{ const BUILD = '19-Dec-q';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

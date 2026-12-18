@@ -25,12 +25,13 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   shMap0: { value: null }, shMap1: { value: null }, shMap2: { value: null },
   shMat0: { value: new THREE.Matrix4() }, shMat1: { value: new THREE.Matrix4() }, shMat2: { value: new THREE.Matrix4() },
   shOn: { value: 0 }, shTex0: { value: 1 / 2048 }, shTex1: { value: 1 / 2048 }, shTex2: { value: 1 / 2048 },
-  photoLight: { value: new THREE.Vector3(1, 1, 1) },   // the light now vs the light the photo scenery was taken in
+  photoLight: { value: new THREE.Vector3(1, 1, 1) },
+  wet: { value: 0 }, rain: { value: 0 },   // weather: how wet the ground is (dries slowly), how hard it is raining   // the light now vs the light the photo scenery was taken in
   ...ATMO,
 };
 
 export const COMMON = /* glsl */`
-uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time;
+uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time, wet, rain;
 uniform float olOn, cloudSh; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
 uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
 ${ATMO_GLSL}
@@ -88,7 +89,24 @@ vec3 ownLight(vec3 alb, vec3 n, float rough, vec3 wp){
   return alb * e + sp;
 }
 // lit colour: sun (shadowed) with a GGX glint, sky light from above, ground bounce from below, sky reflection
+// rain on the ground: porous surfaces (concrete, asphalt, grass) darken as they soak, everything gets glossier,
+// water gathers in the low spots (puddles: a thin mirror over the darkened surface) and the raindrops ring them
+float wetMask(vec3 wp, vec3 n){ return wet * smoothstep(0.55, 0.85, n.y) * step(wp.y, 30.0); }
+vec3 wetten(inout vec3 alb, inout vec3 n, inout float rough, vec3 wp){
+  float w = wetMask(wp, n); if (w <= 0.0) return n;
+  float porous = smoothstep(0.35, 0.8, rough);
+  alb *= mix(1.0, 0.52, w * porous); rough = mix(rough, rough * 0.32 + 0.04, w);
+  float pm = smoothstep(0.58, 0.72, fbm(wp.xz * 0.045) * 0.75 + fbm(wp.xz * 0.6) * 0.25 + (w - 1.0) * 0.4) * w;
+  alb *= mix(1.0, 0.4, pm); rough = mix(rough, 0.02, pm);
+  if (rain > 0.0 && pm > 0.0) {   // ripples: one drop per 0.3 m cell, rings spreading and fading
+    vec2 cp = wp.xz / 0.3, ci = floor(cp), cf = fract(cp) - 0.5; float h = h21(ci), ph = fract(time * 1.3 + h);
+    vec2 o = (vec2(h21(ci + 3.1), h21(ci + 7.7)) - 0.5) * 0.5; float d = length(cf - o), ring = sin((d - ph * 0.45) * 60.0) * smoothstep(0.08, 0.0, abs(d - ph * 0.45)) * (1.0 - ph);
+    n = normalize(n + vec3((cf - o).x, 0.0, (cf - o).y) / max(d, 1e-3) * ring * 0.35 * rain * pm * detailFade(wp.xz, 0.05));
+  }
+  return n;
+}
 vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
+  if (wet > 0.0) n = wetten(alb, n, rough, wp);
   vec3 v = normalize(camPos - wp);
   float nl = max(dot(n, sunDir), 0.0), sh = nl > 0.0 ? sunShadow(wp, n) : 1.0;
   vec3 h = normalize(sunDir + v); float nh = max(dot(n, h), 0.0), nv = max(dot(n, v), 1e-3);
@@ -98,7 +116,9 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   vec3 spec = sunCol * min(D * F * G / max(4.0 * nl * nv, 1e-3), 30.0) * nl;
   vec3 amb = mix(gndCol, skyCol, n.y * 0.5 + 0.5) * ao;
   float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
-  vec3 env = (reflect(-v, n).y > 0.0 ? skyCol * 1.4 : gndCol) * fr * (1.0 - rough) * ao;
+  // reflections of the real sky (the physical sky table) - a wet runway mirrors the sunset; below the horizon the ground
+  vec3 rv = reflect(-v, n);
+  vec3 env = (rv.y > 0.0 ? mix(skyCol * 1.4, skyRad(rv) * (0.4 + 0.6 * cloudSh), (1.0 - rough) * (1.0 - night)) : gndCol) * fr * (1.0 - rough) * ao;
   float cs = cloudSh;   // under a cloud the sun's direct light goes, the sky's soft light mostly stays
   vec3 col = alb * (sunCol * nl * sh * cs * (1.0 - night) + amb * mix(0.8, 1.0, cs)) + spec * sh * cs * (1.0 - night) + env * mix(0.75, 1.0, cs);
   #ifndef NO_OWNLIGHT

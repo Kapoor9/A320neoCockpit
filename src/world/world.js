@@ -17,6 +17,7 @@ import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
 import { AF } from './airfieldMask.js';
 import { buildGse } from './gse.js';
+import { Weather } from './weather.js';
 import { updateAtmosphere, sunFromTime, TZ, LIGHT, SUN_E } from './atmosphere.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
@@ -71,6 +72,7 @@ export class World {
     this.gseHome = { e: this.pose.e, n: this.pose.n };
     this.sky = buildSky(); this.scene.add(this.sky);
     this.clouds = new Clouds(this.scene);   // volumetric cumulus you can fly through
+    this.weather = new Weather(this);   // clear / overcast / rain (weather.js)
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
     const bld = buildBuildings(); this.buildings = bld; this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
