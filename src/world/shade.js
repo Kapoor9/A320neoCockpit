@@ -121,21 +121,25 @@ export function worldMaterial({ name, uniforms = {}, vert = '', varyings = '', a
     vertexShader: /* glsl */`
       ${attributes}
       uniform float time; uniform vec3 camPos;
-      varying vec3 vW; varying vec3 vN; ${varyings}
+      varying vec3 vW; varying vec3 vN; varying vec3 vV; ${varyings}
       void main(){
         vec4 p = vec4(position, 1.0); vec3 nn = normal;
         #ifdef USE_INSTANCING
           p = instanceMatrix * p; nn = mat3(instanceMatrix) * nn;
         #endif
-        vec4 w = modelMatrix * p; vN = normalize(mat3(modelMatrix) * nn);
+        vec4 w = modelMatrix * p; vN = normalize(mat3(modelMatrix) * nn); vec3 w0 = w.xyz;
         ${vert}
         vW = w.xyz;
-        gl_Position = projectionMatrix * viewMatrix * w;
+        // project from the camera's own frame (modelViewMatrix is built in double precision on the CPU): world
+        // coordinates kilometres from the origin only keep ~half a millimetre in float32, which made anything a
+        // few cm from the eye (the cabin window) shake and its edges crawl
+        vec4 mv = modelViewMatrix * p; mv.xyz += mat3(viewMatrix) * (w.xyz - w0); vV = mv.xyz;
+        gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */`
       ${COMMON}
       ${decl}
-      varying vec3 vW; varying vec3 vN; ${varyings}
+      varying vec3 vW; varying vec3 vN; varying vec3 vV; ${varyings}
       void main(){
         vec3 alb = vec3(0.5); vec3 nrm = normalize(vN); float ao = 1.0; float rough = 0.85; vec3 emis = vec3(0.0); float alpha = 1.0;
         if (!gl_FrontFacing) nrm = -nrm;

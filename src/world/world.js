@@ -141,7 +141,7 @@ export class World {
     const c = this.camera;
     this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the window you sit by and the view out
     { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) { this.winFrame.position.set(-1.83, 4.22, S.win); this.winFrame.updateMatrixWorld(); WIN_C.value.set(0, 0, -0.095).applyMatrix4(this.winFrame.matrixWorld); } }
-    CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert(); CABIN_CUT.win.value = (SEATS[this.cabinView.seat] || SEATS[0]).win; }
+    CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { CABIN_CUT.win.value = (SEATS[this.cabinView.seat] || SEATS[0]).win; }
     const near = this.cabinView ? 0.015 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
@@ -159,6 +159,7 @@ export class World {
     } else c.matrix.copy(this.cockpitToWorld()).multiply(cockpitCam.matrixWorld);
     c.updateMatrixWorld(true);
     c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert().multiply(c.matrixWorld);   // eye space -> aircraft, in double precision
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     this.sky.position.copy(U.camPos.value); this.sky.updateMatrixWorld();
     { const dt = Math.min(0.1, Math.max(0, t - (this._clt ?? t))); this._clt = t; this.clouds.update(dt); }
