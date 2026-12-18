@@ -14,7 +14,7 @@ import { OWN_LIGHTS } from './ownModel.js';
 // positions on the aircraft (x right, y up, z aft; metres; the same frame as the model)
 const LAMPS = {
   navL: [-16.35, 4.72, 15.3], navR: [16.35, 4.72, 15.3], tail: [0, 5.24, 32.6],
-  strobeL: [-17.09, 5.055, 15.99], strobeR: [17.09, 5.055, 15.99], strobeT: [0, 5.3, 32.62],
+  strobeL: [-16.9, 4.96, 15.72], strobeR: [16.9, 4.96, 15.72], strobeT: [0, 5.3, 32.62],
   beaconT: [0, 6.42, 12.4], beaconB: [0, 1.76, 13.4],
   landL: [-4.7, 2.72, 10.3], landR: [4.7, 2.72, 10.3], taxi: [0, 1.5, -0.25], turnL: [-0.25, 1.62, -0.2], turnR: [0.25, 1.62, -0.2],
   wingL: [-1.95, 4.75, 7.6], wingR: [1.95, 4.75, 7.6],

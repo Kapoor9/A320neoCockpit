@@ -14,14 +14,14 @@ export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() }
 export const STROBE = { value: 0 }, NAVON = { value: 0 };
 export const OWN_LIGHTS = { pos: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -1e4, 0)) }, col: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) } };
 
-function shadeFrom(m) {
+function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the sharklet (the triangle) - it IS the strobe light
   const map = m.map || null, col = (m.color || new THREE.Color(1, 1, 1)).clone(), em = m.emissive || new THREE.Color(0, 0, 0);
   const glow = (m.emissiveIntensity || 0) * Math.max(em.r, em.g, em.b) > 0.01;
   const glass = /^glass/.test(m.name), paint = !!map && !glass;
   if (glass) col.setRGB(0.03, 0.04, 0.055);
   const rough = glass ? 0.06 : paint ? 0.4 : m.roughness ?? 0.5;   // the paint's base is satin; the gloss comes from the clear coat below
   return worldMaterial({
-    name: 'own-' + m.name, varyings: 'varying vec2 vUv;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
+    name: 'own-' + m.name + (lens ? '-lens' : ''), varyings: 'varying vec2 vUv;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
     vert: `vUv = uv;
       { vec3 lp = (flexInv * w).xyz; float sx = max(abs(lp.x) - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
@@ -36,6 +36,7 @@ function shadeFrom(m) {
       #endif
       alb = cc * (1.0 - 0.35 * mtl) * (coat > 0.5 && coat < 0.9 ? 0.84 : 1.0); rough = rgh; ao = 1.0;   // real white paint isn't a 100 % white
       ${glow ? 'emis = emCol * 2.5;' : ''}
+      ${lens ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 22.0; alb *= 1.0 - strobe * 0.9;' : ''}
       ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 60.0;   // the strobe bulb: brighter than anything else on the aircraft, the bloom spreads its glare' : ''}
       ${/^glass\.red/.test(m.name) ? 'emis += vec3(1.0, 0.05, 0.03) * navOn * 9.0;' : ''}
       ${/^glass\.green/.test(m.name) ? 'emis += vec3(0.05, 1.0, 0.3) * navOn * 9.0;' : ''}
@@ -92,8 +93,9 @@ export function loadOwnModel(url) {
     const root = gl.scene, mats = new Map();
     root.traverse((o) => {
       if (!o.isMesh) return;
-      const m = o.material; if (!mats.has(m)) mats.set(m, shadeFrom(m));
-      o.material = mats.get(m); o.frustumCulled = false; o.layers.set(1);
+      const m = o.material, lens = /^navglass[._]?sharklet/i.test(o.name) || /^navglass[._]?sharklet/i.test(o.parent?.name || ''), key = lens ? m.name + '#lens' : m;
+      if (!mats.has(key)) mats.set(key, shadeFrom(m, lens));
+      o.material = mats.get(key); o.frustumCulled = false; o.layers.set(1);
     });
     // gear: each leg hangs from a hinge node whose local X axis is the real hinge line; it swings about that axis
     const gear = ['gear_L', 'gear_R', 'gear_N'].map((n) => root.getObjectByName(n)).filter(Boolean).map((o) => ({ o, q0: o.quaternion.clone(), n: o.name }));
