@@ -151,7 +151,7 @@ export class Clouds {
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 50; this.mesh.name = 'clouds'; scene.add(this.mesh);
     this.shade = 1;
   }
-  setQuality(q) { this.mesh.visible = CLOUD.on && q !== 'low'; this.u.maxSteps.value = q === 'high' ? 64 : 40; this.u.lightSteps.value = q === 'high' ? 5 : 3; U.volClouds.value = this.mesh.visible ? 1 : 0; }
+  setQuality(q) { this.mesh.visible = CLOUD.on && q !== 'low'; U.cMap.value = this.u.wTex.value; U.cOn.value = this.mesh.visible ? 1 : 0; this.u.maxSteps.value = q === 'high' ? 64 : 40; this.u.lightSteps.value = q === 'high' ? 5 : 3; U.volClouds.value = this.mesh.visible ? 1 : 0; }
   // coverage right above a point (same weather map and wind as the shader), 0..1
   coverAt(x, z) {
     const t = U.time.value, S = W_RES, u = (((x + t * 6) / W_SPAN) % 1 + 1) % 1, v = (((z + t * 2) / W_SPAN) % 1 + 1) % 1;
@@ -159,7 +159,7 @@ export class Clouds {
     const k = Math.min(1, Math.max(0, (c - lo) / (hi - lo))); return k * k * (3 - 2 * k);
   }
   update(dt) {
-    const c = U.camPos.value; this.mesh.visible = this.mesh.visible && CLOUD.on;
+    const c = U.camPos.value; this.mesh.visible = this.mesh.visible && CLOUD.on; U.cParams.value.set(CLOUD.base, CLOUD.top, CLOUD.coverage, W_SPAN);
     this.mesh.position.set(c.x, (CLOUD.base + CLOUD.top) / 2, c.z);
     // sunlight under and inside the clouds: the cloud between you and the sun dims it (sampled towards the sun),
     // and inside a cloud everything goes soft and grey
