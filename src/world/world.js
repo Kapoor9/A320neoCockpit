@@ -14,7 +14,8 @@ import { OwnLights } from './ownLights.js';
 import { buildCabin, buildWindowFrame, SEATS, WIN_C } from './cabin.js';
 import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
-import { BUILDINGS, STANDS, OWN_STAND } from './airport.js';
+import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
+import { updateAtmosphere, sunFromTime, TZ, LIGHT, SUN_E } from './atmosphere.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
 // Sun shadows: three orthographic depth maps along the sun: sharp near you (~5 cm per texel), medium (~0.4 m), and
@@ -62,6 +63,7 @@ export class World {
     this.scene = new THREE.Scene(); this.scene.name = 'world';
     this.camera = new THREE.PerspectiveCamera(68, 1, 1.5, 40000); this.camera.matrixAutoUpdate = false;
     const st = STANDS.find((x) => x.id === OWN_STAND); this.pose = { e: st.stop[0], n: st.stop[1], hdg: st.hdg, pitch: 0 };
+    this.setTime(13);
     this.sky = buildSky(); this.scene.add(this.sky);
     this.clouds = new Clouds(this.scene);   // volumetric cumulus you can fly through
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
@@ -131,11 +133,10 @@ export class World {
     const p = this.pose; this.ownGear.value = p.gear ?? 1; this.ownModel?.userData.setGear(this.ownGear.value); this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
     this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ'); this.own.updateMatrixWorld();
   }
-  setNight(on) {   // night: no sun, dark haze and sky light, every light on
-    U.night.value = on ? 1 : 0;
-    U.fogCol.value.setRGB(...(on ? [0.035, 0.04, 0.055] : [0.66, 0.69, 0.72])); U.skyCol.value.setRGB(...(on ? [0.03, 0.035, 0.05] : [0.40, 0.45, 0.52]));
-    U.gndCol.value.setRGB(...(on ? [0.03, 0.025, 0.02] : [0.24, 0.22, 0.19]));
-  }
+  // the time of day at the airport (local clock hours): the sun goes where it really is today, and the physical
+  // atmosphere (atmosphere.js) gives the light, sky and haze for it - day, golden hour, dusk, blue hour, night
+  setTime(h) { this.hours = ((h % 24) + 24) % 24; U.sunDir.value.copy(sunFromTime(ORIGIN.lat, ORIGIN.lon, this.hours, TZ[APT] ?? 0)); }
+  setNight(on) { this.setTime(on ? 22 : 13); }
   // before drawing a frame: carry the cockpit camera into the world
   frame(cockpitCam, t, viewportH) {
     const c = this.camera;
@@ -161,6 +162,9 @@ export class World {
     c.matrixWorldInverse.copy(c.matrixWorld).invert();
     if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert().multiply(c.matrixWorld);   // eye space -> aircraft, in double precision
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
+    updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night;
+    { const k = Math.max(0, U.sunDir.value.y), P = U.photoLight.value, R = 1 / (SUN_E * 0.62 + 0.55);   // the photos' baked light ~ a clear midday
+      P.set((LIGHT.sun[0] * k + LIGHT.sky[0]) * R, (LIGHT.sun[1] * k + LIGHT.sky[1]) * R, (LIGHT.sun[2] * k + LIGHT.sky[2]) * R); }
     this.sky.position.copy(U.camPos.value); this.sky.updateMatrixWorld();
     { const dt = Math.min(0.1, Math.max(0, t - (this._clt ?? t))); this._clt = t; this.clouds.update(dt); }
     LIGHT_PX.value = viewportH / (2 * Math.tan((c.fov * Math.PI) / 360));

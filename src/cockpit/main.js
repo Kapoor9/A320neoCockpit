@@ -28,6 +28,7 @@ import { Drone } from '../world/drone.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
 import { FLEX } from '../world/ownModel.js';
+import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
 const flexState = { x: 0, v: 0, g: 0 };
 import { FlightMap } from './map.js';
 import { APT, AIRPORTS } from '../world/airport.js';
@@ -49,6 +50,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;   // neutral, sim-like colour response
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
+checkFloatLinear(renderer);
 renderer.shadowMap.type = LITE ? THREE.PCFSoftShadowMap : THREE.VSMShadowMap;   // VSM: wide soft sun penumbras on laptops
 
 const scene = new THREE.Scene();
@@ -139,15 +141,32 @@ for (const [key, v] of Object.entries(VIEWS)) {
 // the flood lights under the glareshield light the panels softly
 const flood = [-0.45, 0.45].map((x) => { const l = new THREE.SpotLight(0xffe2b8, 0, 1.6, 0.9, 0.8, 2); l.position.set(x, 0.86, 0.36); l.target.position.set(x, 0.55, 0.05); scene.add(l, l.target); return l; });
 let night = false;
-function setNight(on) {
-  night = on; sun.intensity = on ? 0 : 3.0; hemi.intensity = on ? 0.04 : 1.0; scene.environmentIntensity = on ? 0.03 : 0.5;
-  bounce.intensity = on ? 0.05 : 0.8;
-  // cockpit lighting itself (integral, dome, flood, annunciators) follows the switches: see sim/lighting.js
+// the cockpit's own night switch-over (panel lighting, sky behind the windows) when it gets dark outside
+function cockpitNight(on) {
+  night = on;
   lighting?.setNight(on); if (sim) { sim.night = on ? 0.16 : 0; sim.dirty = true; }
   scene.traverse((o) => { if (o.userData.isSky) o.visible = !on; if (o.userData.nightOnly) o.visible = on; });
   if (scene.fog) scene.fog.color.set(on ? 0x06080c : 0xdbe3e8);
-  world.setNight(on);
-  renderer.toneMappingExposure = on ? 1.25 : 1.0; renderer.shadowMap.needsUpdate = true; dirty = 3;
+  renderer.shadowMap.needsUpdate = true; dirty = 3;
+  document.getElementById('night-btn')?.classList.toggle('sel', on);
+}
+// the time of day: the world's sun and atmosphere; the cockpit follows the light each frame (see lightCockpit)
+function setTime(h) { world.setTime(h); const r = document.getElementById('tod'); if (r) { r.value = String(world.hours); updTod(); } dirty = 3; }
+function setNight(on) { setTime(on ? 22 : 13); }
+// sunlight and sky light in the cockpit, and the eye's exposure, from the physical atmosphere: noon is the
+// reference; at dusk the light drops and reddens and the eye opens up (slowly, ~1.5 s, as eyes and cameras do)
+const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+let expo = 1.0;
+function lightCockpit(dt) {
+  const ls = lum(LIGHT.sun), lk = lum(LIGHT.sky), n = LIGHT.night;
+  if (n > 0.55 && !night) cockpitNight(true); else if (n < 0.45 && night) cockpitNight(false);
+  const ks = ls / 1.55, kk = lk / 0.42;
+  sun.intensity = 3.0 * ks * (1 - n); if (ls > 1e-4) sun.color.setRGB(LIGHT.sun[0] / ls, LIGHT.sun[1] / ls, LIGHT.sun[2] / ls).multiplyScalar(1).lerp(new THREE.Color(1, 0.945, 0.865), 0.15);
+  hemi.intensity = Math.max(0.04, 1.0 * Math.min(1.3, kk)); if (lk > 1e-4) hemi.color.setRGB(LIGHT.sky[0] / lk, LIGHT.sky[1] / lk, LIGHT.sky[2] / lk).lerp(new THREE.Color(0xdde3e8), 0.5);
+  scene.environmentIntensity = Math.max(0.03, 0.5 * Math.min(1.3, kk)); bounce.intensity = Math.max(0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
+  // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
+  const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
+  expo += (target - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
 // hold-to-look while flying turns your head in the cockpit, or at a window seat; the wheel zooms either way
@@ -158,7 +177,16 @@ drone.passPointer = () => stick.on;
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
   h.textContent = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit'; document.body.appendChild(h); }
-{ const b = document.createElement('button'); b.textContent = 'Night'; b.onclick = () => { setNight(!night); b.classList.toggle('sel', night); }; bar.appendChild(b); }
+{ const b = document.createElement('button'); b.id = 'night-btn'; b.textContent = 'Night'; b.title = 'Jump to 22:00 (again: back to 13:00)'; b.onclick = () => setNight(!night); bar.appendChild(b); }
+// time of day: a slider in local time at the airport
+var updTod = () => {};
+{ const w = document.createElement('label'); w.className = 'tod'; w.title = 'Time of day at the airport (local)';
+  w.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font:12px system-ui;color:#dfe6ee;padding:0 8px';
+  const r = document.createElement('input'); r.type = 'range'; r.id = 'tod'; r.min = '0'; r.max = '24'; r.step = '0.05'; r.value = '13'; r.style.width = '120px';
+  const t = document.createElement('span'); t.style.minWidth = '38px';
+  updTod = () => { const h = Number(r.value), hh = Math.floor(h) % 24, mm = Math.floor((h - Math.floor(h)) * 60); t.textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
+  r.oninput = () => { world.setTime(Number(r.value)); updTod(); dirty = 3; };
+  updTod(); w.append(t, r); bar.appendChild(w); }
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
@@ -250,7 +278,7 @@ renderer.setAnimationLoop(() => {
   const key = camera.position.toArray().concat(camera.quaternion.toArray(), [camera.fov]).map((v) => v.toFixed(5)).join();
   if (key !== lastKey) { lastKey = key; dirty = Math.max(dirty, 1); }
   // the world moves (traffic, your own aircraft): draw every frame
-  world.frame(camera, now / 1000, renderer.domElement.height);
+  world.frame(camera, now / 1000, renderer.domElement.height); lightCockpit(dt);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
   world.renderShadows(renderer);
   if (composer) composer.render();
@@ -259,7 +287,7 @@ renderer.setAnimationLoop(() => {
 });
 document.getElementById('loading')?.remove();
 
-window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, composer, world, invalidate: () => (dirty = 3) };
+window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, setTime, composer, world, invalidate: () => (dirty = 3) };
 let screens = null; try { screens = paintDisplays(scene, refs); dirty = 3; } catch (e) { console.error('displays', e); }
 applySkyOcclusion(scene);
 // cockpit state, systems and interaction: every control is operable, the aircraft logic drives every light and screen
@@ -302,7 +330,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '19-Dec-l';
+{ const BUILD = '19-Dec-m';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

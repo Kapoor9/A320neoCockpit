@@ -3,6 +3,7 @@
 // and Delhi's haze (aerial perspective, thicker low down). Materials are small ShaderMaterials, cheap on any GPU;
 // the quality preset decides the shadow resolution (or no shadows on Low).
 import * as THREE from 'three';
+import { ATMO, ATMO_GLSL } from './atmosphere.js';
 
 export const U = {   // shared uniforms (one object: every material sees the same values)
   sunDir: { value: new THREE.Vector3(0.32, 0.62, 0.72).normalize() },
@@ -24,12 +25,15 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   shMap0: { value: null }, shMap1: { value: null }, shMap2: { value: null },
   shMat0: { value: new THREE.Matrix4() }, shMat1: { value: new THREE.Matrix4() }, shMat2: { value: new THREE.Matrix4() },
   shOn: { value: 0 }, shTex0: { value: 1 / 2048 }, shTex1: { value: 1 / 2048 }, shTex2: { value: 1 / 2048 },
+  photoLight: { value: new THREE.Vector3(1, 1, 1) },   // the light now vs the light the photo scenery was taken in
+  ...ATMO,
 };
 
 export const COMMON = /* glsl */`
 uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time;
 uniform float olOn, cloudSh; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
 uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
+${ATMO_GLSL}
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -102,13 +106,17 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   #endif
   return col;
 }
-// haze: exponential with distance (thicker low down), brighter towards the sun
+// haze: the physical aerial perspective (atmosphere.js) - blue and white veiling of distance, warm towards a low
+// sun, and the light it takes away; at night the old dark haze over the lit city takes over
 vec3 haze(vec3 c, vec3 wp){
-  vec3 v = wp - camPos; float d = length(v);
-  float hf = exp(-max(0.0, min(wp.y, camPos.y)) / 1800.0);
-  float f = 1.0 - exp(-pow(d * fogDen, 1.45) * (0.45 + 0.55 * hf));
-  float sunAmt = pow(max(dot(v / max(d, 1e-3), sunDir), 0.0), 8.0) * (1.0 - night);
-  return mix(c, fogCol + vec3(0.18, 0.13, 0.05) * sunAmt, clamp(f, 0.0, 1.0));
+  c = aerial(c, wp, camPos);
+  if (night > 0.0) {
+    vec3 v = wp - camPos; float d = length(v);
+    float hf = exp(-max(0.0, min(wp.y, camPos.y)) / 1800.0);
+    float f = 1.0 - exp(-pow(d * fogDen, 1.45) * (0.45 + 0.55 * hf));
+    c = mix(c, fogCol, clamp(f, 0.0, 1.0) * night);
+  }
+  return c;
 }
 `;
 

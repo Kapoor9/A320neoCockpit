@@ -8,6 +8,7 @@ import { CITY_MAP, CITY_SPAN, loadCityRoads } from './cityRoads.js';
 import { CITY_LIT } from './clouds.js';
 import { ORIGIN, toEN, RUNWAYS, NET, APRONS, STANDS } from './airport.js';
 import { U } from './shade.js';
+import { ATMO_GLSL } from './atmosphere.js';
 
 // Cesium ion token for kapoor9.github.io only, read-only. A token pasted in the settings box replaces it.
 const DEFAULT_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6ImhqSm1qWTIxTS1VWVlKS28iLCJqdGkiOiJlNzY3MmQxOC00N2UzLTRiYWUtOTIyNC1jNmM4Zjc5NzRhYzEiLCJpZCI6NTY3ODMzLCJzdWIiOiJhYWthcnNoX2thcG9vcjkiLCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoiQTMyMENvY2twaXQiLCJpYXQiOjE3OTcxNzAxNTJ9.vPjIP31kU9jdhTausSrJ_hZOXD05fNWHRQztBE0I6c4';
@@ -54,8 +55,9 @@ vec4 mvPosition = viewMatrix * wp;
 gl_Position = projectionMatrix * mvPosition;`;
 const FRAG_HEAD = /* glsl */`
 varying vec3 vTW;
-uniform vec3 camPos, fogCol;
+uniform vec3 camPos, fogCol, photoLight;
 uniform float fogDen, night, photoGain, cloudSh, time;
+${ATMO_GLSL}
 // ---- the city at night, as it looks from an aircraft: the street lighting draws the city - long glowing orange and
 // white lines along every real road (OpenStreetMap, cityRoads.js), brightest on the main roads and motorways - with a
 // warm glow over the built-up blocks between them (homes, shops, car parks, signs), lit windows on the walls of taller
@@ -124,12 +126,15 @@ const FRAG_BODY = /* glsl */`
 { vec3 base = gl_FragColor.rgb;
   // the photos' baked sunlight: dimmed under clouds; at night only moonlight and skyglow remain (cool, faint) - enough to
   // make out roofs, streets and blocks, as from a real aircraft on a moonlit night
-  vec3 col = base * photoGain * mix(vec3(1.0), vec3(0.06, 0.068, 0.09), night) * mix(0.62, 1.0, cloudSh);
+  vec3 col = base * photoGain * mix(min(photoLight, vec3(1.6)), vec3(0.06, 0.068, 0.09), night) * mix(0.62, 1.0, cloudSh);
   col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
   if (night > 0.01) col += cityLights(base, vTW) * night;
+  // the photos already carry some of their own haze: the physical aerial perspective at 60%, plus the old dark haze
+  // with the city's orange glow in it at night
+  col = mix(col, aerial(col, vTW, camPos), 0.6);
   float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
-  float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk)));   // light haze only: far scenery stays clearly visible (the photos carry their own)
-  vec3 fc = fogCol + vec3(0.09, 0.05, 0.02) * night;   // the city's light in the haze: an orange glow over it at night
+  float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk))) * night;
+  vec3 fc = fogCol + vec3(0.09, 0.05, 0.02) * night;
   gl_FragColor.rgb = mix(col, fc, clamp(f, 0.0, 0.9)); }`;
 
 const GAIN = { value: 0.92 };
@@ -145,7 +150,7 @@ function photoMaterial(src) {
   if (!MASK.value) MASK.value = flatMask();
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time });
+    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
   };

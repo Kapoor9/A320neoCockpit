@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { BOUNDARY, ROADS, BUILDINGS, STANDS, T3, NET, RUNWAYS, OWN_STAND } from './airport.js';
 import { worldMaterial, U } from './shade.js';
+import { ATMO_GLSL } from './atmosphere.js';
 import { SHORT } from './pavement.js';
 import { airlinerGeometry, airlinerMaterial, LIVERIES } from './models.js';
 
@@ -21,26 +22,31 @@ export function buildSky() {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: { ...U },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }',
-    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos; uniform float night, time, volClouds; varying vec3 vD;
+    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos, sunCol, skyCol, gndCol, sunDisc; uniform float night, time, volClouds; varying vec3 vD;
+      ${ATMO_GLSL}
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
       float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main(){ vec3 d = normalize(vD); float y = d.y;
-        vec3 top = vec3(0.2, 0.38, 0.68), hz = fogCol * 1.03;
-        vec3 c = mix(hz, top, pow(clamp(y, 0.0, 1.0), 0.42));
-        c = y < 0.0 ? fogCol * 0.9 : c;
-        float sd = max(dot(d, sunDir), 0.0); vec3 sunC = vec3(1.0, 0.92, 0.78);
-        c += sunC * (pow(sd, 2000.0) * 60.0 + pow(sd, 120.0) * 0.5 + pow(sd, 10.0) * 0.16 + pow(sd, 3.0) * 0.06);
+        // the physical sky (atmosphere.js): the sky table in this direction; below the horizon, the haze in front of
+        // the ground plus the ground itself seen through it
+        vec3 c = skyRad(d), hz = fogCol;
+        if (y < 0.0) c += texture2D(trTex, skyUV(d)).rgb * gndCol;
+        // the sun: its disc (limb-darkened, reddened by the air it shines through) and a tight bright aureole
+        float sd = max(dot(d, sunDir), 0.0), ang = acos(min(sd, 1.0)); vec3 sunC = sunDisc;
+        float sdisc = 1.0 - smoothstep(0.0040, 0.0050, ang), mu = sqrt(max(0.0, 1.0 - pow(ang / 0.0047, 2.0)));
+        c += sunC * sdisc * 70.0 * (1.0 - 0.6 * (1.0 - mu)) * step(-0.01, y);
+        c += sunC * (pow(sd, 900.0) * 1.6 + pow(sd, 90.0) * 0.12) * step(-0.01, y);
         // clouds: scattered fair-weather cumulus at 1.8 km and a thin high veil, lit from the sun's side
         if (y > 0.015) {
           vec2 q = camPos.xz + d.xz * ((1800.0 - camPos.y) / y); vec2 w = q / 2200.0 + vec2(time * 0.0015, 0.0);
           float cov = fbm(w) * 0.7 + fbm(w * 3.1 + 7.0) * 0.3; float cl = smoothstep(0.55, 0.78, cov) * smoothstep(0.015, 0.12, y) * (1.0 - volClouds);   // (the 3D clouds replace these)
           float lit = 0.75 + 0.35 * fbm(w * 3.1 + sunDir.xz * 0.4);
-          vec3 cc = mix(vec3(0.62, 0.65, 0.7), vec3(1.0, 0.98, 0.95), lit) * (1.0 + 0.6 * pow(sd, 6.0));
+          vec3 cc = (sunCol * max(sunDir.y, 0.0) * mix(0.55, 1.0, lit) * 0.8 + skyCol * 1.1) * (1.0 + 0.6 * pow(sd, 6.0));
           c = mix(c, mix(cc, hz, smoothstep(0.25, 0.015, y) * 0.75), cl * 0.92);
           vec2 q2 = camPos.xz + d.xz * ((9000.0 - camPos.y) / y); float ci = smoothstep(0.5, 0.85, fbm(q2 / vec2(9000.0, 2500.0))) * smoothstep(0.03, 0.3, y);
-          c = mix(c, vec3(0.92, 0.94, 0.97), ci * 0.35);
+          c = mix(c, sunCol * max(sunDir.y, 0.05) * 0.7 + skyCol, ci * 0.35);
         }
         // night sky, built like the real one seen from a city airport or an airliner:
         //  - a deep navy zenith fading to a brighter horizon; over a city the lower sky glows dull orange-pink with the
@@ -81,7 +87,7 @@ export function buildSky() {
         vec3 mU = normalize(cross(mDir, vec3(0.0, 1.0, 0.0))); float mx = dot(d - mDir, mU) / 0.0048;
         float disc = 1.0 - smoothstep(0.0042, 0.0048, md), phase = smoothstep(-0.55, -0.35, mx);
         nc += vec3(0.95, 0.93, 0.86) * disc * mix(0.035, 1.6, phase) + vec3(0.06, 0.065, 0.08) * exp(-md * 22.0) + vec3(0.02, 0.022, 0.03) * exp(-md * 4.0);
-        c = mix(c, nc, night);
+        c += nc * night;
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

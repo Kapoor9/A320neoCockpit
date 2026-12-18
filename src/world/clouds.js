@@ -8,6 +8,7 @@
 //   Low quality: off (the sky's flat clouds stay). Medium: lighter march. High: full.
 import * as THREE from 'three';
 import { U } from './shade.js';
+import { ATMO } from './atmosphere.js';
 import { CITY_MAP, CITY_SPAN } from './cityRoads.js';
 export const CITY_LIT = { value: 0 };   // set by photo.js once the street map is in
 
@@ -141,7 +142,7 @@ export class Clouds {
     const W = weather(); this.w = W;
     this.u = { nTex: { value: noise3D() }, wTex: { value: W.tex }, cBase: { value: CLOUD.base }, cTop: { value: CLOUD.top }, cCov: { value: CLOUD.coverage },
       maxSteps: { value: 64 }, lightSteps: { value: 5 }, wSpan: { value: W_SPAN }, cityMap: CITY_MAP, cityOn: CITY_LIT,
-      camPos: U.camPos, sunDir: U.sunDir, sunCol: U.sunCol, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, time: U.time, fogDen: U.fogDen };
+      camPos: U.camPos, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, time: U.time, fogDen: U.fogDen };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, side: THREE.BackSide, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(60000, CLOUD.top - CLOUD.base + 40, 60000), this.mat);
