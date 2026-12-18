@@ -27,6 +27,7 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   shOn: { value: 0 }, shTex0: { value: 1 / 2048 }, shTex1: { value: 1 / 2048 }, shTex2: { value: 1 / 2048 },
   photoLight: { value: new THREE.Vector3(1, 1, 1) },
   wet: { value: 0 }, rain: { value: 0 },
+  fMap: { value: null },   // apron floodlight masts (floods.js)
   cMap: { value: null }, cParams: { value: new THREE.Vector4(1600, 3300, 0.42, 26000) }, cOn: { value: 0 },   // cloud cover map (clouds.js) for their shadows   // weather: how wet the ground is (dries slowly), how hard it is raining   // the light now vs the light the photo scenery was taken in
   ...ATMO,
 };
@@ -101,6 +102,21 @@ vec3 ownLight(vec3 alb, vec3 n, float rough, vec3 wp){
   }
   return alb * e + sp;
 }
+// apron floodlights (floods.js): the few masts round this point, each a bright lamp cluster 28 m up - real light
+// pooling on the concrete and lighting aircraft and vehicles from above, glinting on wet or shiny surfaces
+uniform sampler2D fMap;
+vec3 floodLight(vec3 alb, vec3 n, float rough, vec3 wp){
+  if (night < 0.03) return vec3(0.0);
+  vec2 g = (wp.xz + 6050.0) / 110.0, ci = floor(g); vec3 e = vec3(0.0), sp = vec3(0.0), v = normalize(camPos - wp);
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+    vec2 c = ci + vec2(float(i), float(j)); if (c.x < 0.0 || c.y < 0.0 || c.x > 109.0 || c.y > 109.0) continue;
+    vec4 t = texture2D(fMap, (c + 0.5) / 110.0); if (t.a < 0.5) continue;
+    vec3 L = vec3(-6050.0 + (c.x + t.r) * 110.0, 27.6, -6050.0 + (c.y + t.g) * 110.0) - wp; float d2 = dot(L, L); vec3 l = L * inversesqrt(d2);
+    vec3 E = (t.b > 0.75 ? vec3(0.85, 0.92, 1.0) : vec3(1.0, 0.6, 0.26)) * 520.0 * max(dot(n, l), 0.0) / (d2 + 60.0) * smoothstep(0.15, 0.55, l.y);
+    e += E; vec3 h = normalize(l + v); sp += E * pow(max(dot(n, h), 0.0), mix(8.0, 220.0, 1.0 - rough)) * (1.0 - rough) * 0.8;
+  }
+  return (alb * e + sp) * night;
+}
 // lit colour: sun (shadowed) with a GGX glint, sky light from above, ground bounce from below, sky reflection
 // rain on the ground: porous surfaces (concrete, asphalt, grass) darken as they soak, everything gets glossier,
 // water gathers in the low spots (puddles: a thin mirror over the darkened surface) and the raindrops ring them
@@ -137,6 +153,7 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   #ifndef NO_OWNLIGHT
     col += ownLight(alb, n, rough, wp);
   #endif
+  col += floodLight(alb, n, rough, wp);
   return col;
 }
 // haze: the physical aerial perspective (atmosphere.js) - blue and white veiling of distance, warm towards a low
