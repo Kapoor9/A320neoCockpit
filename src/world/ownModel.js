@@ -11,7 +11,7 @@ import { worldMaterial } from './shade.js';
 export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() } };   // hide the model's parts that poke into the cabin while you sit there
 // the strobe flash (0/1), set by ownLights: the white light glass on each sharklet - the little triangle - IS the
 // strobe bulb and lights up with every flash
-export const STROBE = { value: 0 };
+export const STROBE = { value: 0 }, NAVON = { value: 0 };
 export const OWN_LIGHTS = { pos: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -1e4, 0)) }, col: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) } };
 
 function shadeFrom(m) {
@@ -25,8 +25,8 @@ function shadeFrom(m) {
     vert: `vUv = uv;
       { vec3 lp = (flexInv * w).xyz; float sx = max(abs(lp.x) - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
-    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
-    decl: 'uniform float strobe; uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
+    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, navOn: NAVON, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
+    decl: 'uniform float strobe, navOn; uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
     defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5, NO_OWNLIGHT: 1 },   // shadows on the curved skin: offset further so they never break into facets
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vW, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard; }
@@ -36,7 +36,9 @@ function shadeFrom(m) {
       #endif
       alb = cc * (1.0 - 0.35 * mtl) * (coat > 0.5 && coat < 0.9 ? 0.84 : 1.0); rough = rgh; ao = 1.0;   // real white paint isn't a 100 % white
       ${glow ? 'emis = emCol * 2.5;' : ''}
-      ${m.name === 'glass.white' ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 14.0;' : ''}
+      ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 60.0;   // the strobe bulb: brighter than anything else on the aircraft, the bloom spreads its glare' : ''}
+      ${/^glass\.red/.test(m.name) ? 'emis += vec3(1.0, 0.05, 0.03) * navOn * 9.0;' : ''}
+      ${/^glass\.green/.test(m.name) ? 'emis += vec3(0.05, 1.0, 0.3) * navOn * 9.0;' : ''}
       // clear coat, as on a real polished airliner: the world mirrored in the paint - sky above, a bright horizon, the
       // dark ground below - Fresnel-weighted (strong at grazing angles, faint face-on), darker where the skin faces
       // down or is in shadow, plus the sun as a small, sharp glint

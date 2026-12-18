@@ -8,7 +8,7 @@
 //  - light on the aircraft itself: flashes and nav lights light up its skin (OWN_LIGHTS in ownModel.js)
 import * as THREE from 'three';
 import { U } from './shade.js';
-import { STROBE } from './ownModel.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
+import { STROBE, NAVON } from './ownModel.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
 import { OWN_LIGHTS } from './ownModel.js';
 
 // positions on the aircraft (x right, y up, z aft; metres; the same frame as the model)
@@ -111,8 +111,11 @@ export class OwnLights {
     const W = this.world, M = W.own.matrixWorld, night = U.night.value > 0.5, f = flashes(t), A = this.on.array;
     const st = { navL: ext.nav, navR: ext.nav, tail: ext.nav, strobeL: ext.strobe && f.strobe, strobeR: ext.strobe && f.strobe, strobeT: ext.strobe && f.strobe, beaconT: ext.beacon && f.beacon, beaconB: ext.beacon && f.beacon,
       landL: ext.land?.[0], landR: ext.land?.[1], taxi: ext.nose === 'taxi' || ext.nose === 'to', turnL: ext.turnoff, turnR: ext.turnoff, wingL: ext.wing, wingR: ext.wing };
-    STROBE.value = st.strobeL ? 1 : 0;   // the bulb glass on the sharklets lights with the flash
-    this.names.forEach((k, i) => { A[i] = st[k] ? (k.startsWith('beacon') ? f.beacon : 1) : 0; });
+    STROBE.value = st.strobeL ? 1 : 0; NAVON.value = ext.nav ? 1 : 0;   // the bulb glass on the sharklets lights with the flash
+    // with the detailed aircraft loaded, the wing strobes and nav lights have real bulbs (the white, red and green glass
+    // on each wingtip glows, ownModel.js) - no separate glow blob is drawn for them
+    const bulbs = !!W.ownModel;
+    this.names.forEach((k, i) => { A[i] = st[k] && !(bulbs && (k === 'strobeL' || k === 'strobeR' || k === 'navL' || k === 'navR')) ? (k.startsWith('beacon') ? f.beacon : 1) : 0; });
     this.on.needsUpdate = true;
     // skin lighting (8 slots): strobes, beacons, nav
     const P = OWN_LIGHTS.pos.value, C = OWN_LIGHTS.col.value, k = night ? 1 : 0.15;
