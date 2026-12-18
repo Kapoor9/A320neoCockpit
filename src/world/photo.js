@@ -99,14 +99,15 @@ vec3 cityLights(vec3 base, vec3 wp){
   float blocks = 0.6 + 0.8 * h1(floor(wp.xz / 45.0));
   e += warm * cm.g * built * 0.16 * blocks;
   // taller buildings: lit windows on their walls (resolved near, an even glow far away)
-  if (abs(n.y) < 0.25 && wp.y > 6.0) {
+  if (abs(n.y) < 0.3 && wp.y > 0.8) {   // walls - houses and towers alike
     vec2 t = normalize(vec2(-n.z, n.x)); float u = dot(wp.xz, t), v = wp.y;
     vec2 cell = vec2(floor(u / 3.0), floor(v / 3.3)), q = vec2(fract(u / 3.0), fract(v / 3.3));
     float on = step(0.62, h1(cell + floor(wp.xz * 0.004) * 13.7));
     float win = smoothstep(0.16, 0.22, q.x) * (1.0 - smoothstep(0.78, 0.84, q.x)) * smoothstep(0.28, 0.34, q.y) * (1.0 - smoothstep(0.8, 0.86, q.y));
     float k = h1(cell * 1.7 + 3.0); vec3 tint = k < 0.5 ? vec3(1.0, 0.7, 0.42) : k < 0.85 ? vec3(1.0, 0.9, 0.74) : vec3(0.78, 0.88, 1.0);
     float fine = 1.0 - smoothstep(0.4, 1.1, pxm / 1.2);
-    e += tint * mix(0.09, win * on * 0.85, fine) * built * smoothstep(6.0, 20.0, wp.y);
+    float tall = smoothstep(8.0, 20.0, wp.y);   // towers: offices and flats, many lit; low houses: a few windows and porch lights
+    e += tint * mix(mix(0.035, 0.09, tall), win * on * mix(0.6, 0.85, tall), fine) * built;
     // shop fronts and signs in busy areas: the colours of a city at night - red, magenta, cyan, green, blue, amber
     if (cm.g > 0.45 && wp.y < 14.0) {
       vec2 sc = floor(vec2(u / 9.0, 0.0)); float sh = h1(sc + floor(wp.xz / 400.0) * 3.1);
@@ -121,7 +122,10 @@ vec3 cityLights(vec3 base, vec3 wp){
 }`;
 const FRAG_BODY = /* glsl */`
 { vec3 base = gl_FragColor.rgb;
-  vec3 col = base * photoGain * mix(1.0, 0.045, night) * mix(0.62, 1.0, cloudSh);   // the photos' baked sunlight, dimmed under clouds col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
+  // the photos' baked sunlight: dimmed under clouds; at night only moonlight and skyglow remain (cool, faint) - enough to
+  // make out roofs, streets and blocks, as from a real aircraft on a moonlit night
+  vec3 col = base * photoGain * mix(vec3(1.0), vec3(0.06, 0.068, 0.09), night) * mix(0.62, 1.0, cloudSh);
+  col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
   if (night > 0.01) col += cityLights(base, vTW) * night;
   float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
   float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk)));   // light haze only: far scenery stays clearly visible (the photos carry their own)
