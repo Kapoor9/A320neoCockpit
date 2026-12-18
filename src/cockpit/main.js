@@ -97,7 +97,7 @@ const controls = new CockpitCamera(camera, canvas, scene);
 if (window.__world) window.__cam = controls;   // test hook
 
 // Post-processing: multisampled render + ambient occlusion + tone mapping
-let composer = null, gtao = null, bloom = null, slowGpu = false;
+let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, slowGpu = false;
 if (!LITE) {
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, rt);
@@ -112,15 +112,52 @@ if (!LITE) {
   gtao.blendIntensity = 1.0;
   composer.addPass(gtao);
   // glow around lit lights and displays only (threshold above anything the daylight scene reaches, the sun disc aside)
+  // the air and the lens, in HDR before the bloom: heat shimmer in the engines' exhaust (seen from the cabin window
+  // or the drone), and the sun's lens flare - ghosts along the line through the centre and a soft starburst - only
+  // when the sun disc itself is actually visible (read from the image, so the cockpit frame or a cloud hides it)
+  airPass = new ShaderPass({ uniforms: { tDiffuse: { value: null }, sunUV: { value: new THREE.Vector3(0, 0, 0) }, aspect: { value: 1 }, time: { value: 0 },
+      hz0: { value: new THREE.Vector4() }, hz1: { value: new THREE.Vector4() }, hzW: { value: new THREE.Vector2() }, hzK: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 sunUV; uniform float aspect, time, hzK; uniform vec4 hz0, hz1; uniform vec2 hzW; varying vec2 vUv;
+      float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      float plume(vec4 seg, float w, out float along){ vec2 a = seg.xy, b = seg.zw, pa = vUv - a, ba = b - a; float t = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0); along = t;
+        vec2 d = (pa - ba * t) * vec2(aspect, 1.0); return 1.0 - smoothstep(0.0, w * (0.6 + 1.4 * t), length(d)); }
+      void main(){
+        vec2 uv = vUv;
+        if (hzK > 0.0) {   // shimmer: the hot gas bends the light behind it, strongest just aft of the nozzle
+          float t0, t1; float m = plume(hz0, hzW.x, t0) * (1.0 - t0) + plume(hz1, hzW.y, t1) * (1.0 - t1);
+          if (m > 0.0) { vec2 q = uv * vec2(aspect, 1.0) * 180.0; uv += (vec2(n21(q + vec2(0.0, time * 9.0)), n21(q + vec2(5.2, time * 11.0))) - 0.5) * 0.0045 * m * hzK; }
+        }
+        vec3 c = texture2D(tDiffuse, uv).rgb;
+        if (sunUV.z > 0.0) {
+          vec2 sp = sunUV.xy; float vis = 0.0;
+          for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i % 3) - 1.0, float(i / 3) - 0.5) * 0.004; vis += smoothstep(6.0, 20.0, dot(texture2D(tDiffuse, sp + o).rgb, vec3(0.33))); }
+          vis = vis / 5.0 * sunUV.z;
+          if (vis > 0.0) {
+            vec2 d = (vUv - sp) * vec2(aspect, 1.0); float r = length(d), an = atan(d.y, d.x);
+            float star = pow(abs(cos(an * 3.0)), 60.0) * exp(-r * 9.0) * 0.6 + exp(-r * 22.0) * 0.5;   // six soft rays (a six-blade aperture)
+            vec3 fl = vec3(1.0, 0.92, 0.8) * star;
+            // ghosts: reflections between the lens elements, on the line from the sun through the centre
+            for (int k = 0; k < 5; k++) { float f = k == 0 ? -0.35 : k == 1 ? -0.7 : k == 2 ? 0.45 : k == 3 ? -1.25 : 0.9;
+              vec2 g = 0.5 + (sp - 0.5) * f; float gr = length((vUv - g) * vec2(aspect, 1.0)), sz = 0.02 + 0.035 * float(k % 3);
+              vec3 tint = k == 0 ? vec3(0.4, 0.8, 0.5) : k == 1 ? vec3(0.8, 0.5, 0.9) : k == 2 ? vec3(0.9, 0.7, 0.4) : k == 3 ? vec3(0.4, 0.6, 1.0) : vec3(1.0, 0.6, 0.4);
+              fl += tint * (smoothstep(sz, sz * 0.7, gr) * 0.09 + smoothstep(sz * 1.05, sz, gr) * 0.05); }
+            c += fl * vis * 1.6;
+          }
+        }
+        gl_FragColor = vec4(c, 1.0);
+      }` });
+  composer.addPass(airPass);
   bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.32, 0.45, 1.05);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   // colour grade, after tone mapping (display colours), as a camera / MSFS image is graded: a touch more contrast in
   // the mids, blacks lifted a hair and cooled, highlights warmed, saturation nudged up in the mids but held back in the
   // brights, and a soft lens vignette towards the corners
-  composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null }, nightG: { value: 0 } },
+  composer.addPass(gradePass = new ShaderPass({ uniforms: { tDiffuse: { value: null }, nightG: { value: 0 }, warmG: { value: 0 }, blueG: { value: 0 }, seed: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float nightG; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float nightG, warmG, blueG, seed; varying vec2 vUv;
       void main() {
         vec3 c = texture2D(tDiffuse, vUv).rgb;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -128,7 +165,12 @@ if (!LITE) {
         c = c * (1.0 - 0.018) + vec3(0.010, 0.012, 0.018) * (1.0 - l);                // lifted, cool blacks
         c *= mix(vec3(1.0), vec3(1.025, 1.0, 0.965), smoothstep(0.45, 1.0, l));       // warm highlights
         float sat = mix(1.08, 0.97, smoothstep(0.6, 1.0, l)); c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, sat);
+        // time of day: golden hour warms the mids and highlights, the blue hour cools the shadows
+        c *= mix(vec3(1.0), vec3(1.06, 1.0, 0.9), warmG * smoothstep(0.1, 0.7, l));
+        c = mix(c, c * vec3(0.9, 0.97, 1.1), blueG * (1.0 - smoothstep(0.2, 0.8, l)));
         vec2 d = vUv - 0.5; c *= 1.0 - dot(d, d) * mix(0.28, 0.4, nightG);            // vignette
+        // fine film grain, only noticeable in the dark
+        float gn = fract(sin(dot(vUv * 1000.0 + seed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5; c += gn * 0.018 * nightG * (1.0 - l);
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }` }));
 }
@@ -159,7 +201,7 @@ function setNight(on) { setTime(on ? 22 : 13); }
 // sunlight and sky light in the cockpit, and the eye's exposure, from the physical atmosphere: noon is the
 // reference; at dusk the light drops and reddens and the eye opens up (slowly, ~1.5 s, as eyes and cameras do)
 const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-let expo = 1.0;
+let expo = 1.0; const _fl = new THREE.Vector3();
 function lightCockpit(dt) {
   const ls = lum(LIGHT.sun), lk = lum(LIGHT.sky), n = LIGHT.night;
   if (n > 0.55 && !night) cockpitNight(true); else if (n < 0.45 && night) cockpitNight(false);
@@ -173,6 +215,24 @@ function lightCockpit(dt) {
   // the glass sees the same light: the sun in the cockpit frame, its colour, sky and horizon
   world.sunInCockpit(GLASS_U.gSun.value); GLASS_U.gSunCol.value.setRGB(...LIGHT.sun).multiplyScalar(WU.cloudSh.value); GLASS_U.gSky.value.setRGB(...LIGHT.sky);
   GLASS_U.gHz.value.copy(WU.fogCol.value); GLASS_U.gNight.value = n;
+  if (airPass) {   // sun on screen (for the flare) and the engines' hot exhaust (for the shimmer)
+    const wc = world.camera, el = LIGHT.elev * 57.3, W2 = renderer.domElement.width, H2 = renderer.domElement.height; airPass.uniforms.aspect.value = W2 / H2; airPass.uniforms.time.value = performance.now() / 1000;
+    const sp = _fl.copy(WU.sunDir.value).multiplyScalar(20000).add(WU.camPos.value).project(wc), su = airPass.uniforms.sunUV.value;
+    const onScr = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3 && el > -1;
+    su.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5, onScr ? WU.cloudSh.value * (1 - LIGHT.night) * Math.min(1, (el + 1) / 3) : 0);
+    const E = systems?.s?.eng, M = world.own.matrixWorld; let k = 0;
+    if (E && (drone.active || drone.cab)) {
+      const pr = (x, y, z) => _fl.set(x, y, z).applyMatrix4(M).project(wc).clone();
+      const seg = (x, v, w) => { const a = pr(x, 2.0, 11.9), b = pr(x, 2.6, 26), c = pr(x + 0.9, 2.0, 11.9); if (a.z > 1 || b.z > 1) return false;
+        v.set(a.x * 0.5 + 0.5, a.y * 0.5 + 0.5, b.x * 0.5 + 0.5, b.y * 0.5 + 0.5); w.v = Math.hypot((c.x - a.x) * 0.5 * (W2 / H2), (c.y - a.y) * 0.5); return true; };
+      const wl = {}, wr = {}; const okL = seg(-5.6, airPass.uniforms.hz0.value, wl), okR = seg(5.6, airPass.uniforms.hz1.value, wr);
+      airPass.uniforms.hzW.value.set(okL && (E[0].n1 || 0) > 15 ? wl.v : 0, okR && (E[1].n1 || 0) > 15 ? wr.v : 0);
+      k = Math.max(E[0].n1 || 0, E[1].n1 || 0) > 15 ? 0.5 + 0.5 * Math.max(E[0].n1 || 0, E[1].n1 || 0) / 100 : 0;
+    }
+    airPass.uniforms.hzK.value = k;
+  }
+  if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
   { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.weather.update(dt, ias); GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000; }
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
@@ -342,7 +402,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '19-Dec-q';
+{ const BUILD = '19-Dec-r';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
