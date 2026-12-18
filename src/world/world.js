@@ -16,6 +16,7 @@ import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
 import { AF } from './airfieldMask.js';
+import { buildGse } from './gse.js';
 import { updateAtmosphere, sunFromTime, TZ, LIGHT, SUN_E } from './atmosphere.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
@@ -65,6 +66,9 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(68, 1, 1.5, 40000); this.camera.matrixAutoUpdate = false;
     const st = STANDS.find((x) => x.id === OWN_STAND); this.pose = { e: st.stop[0], n: st.stop[1], hdg: st.hdg, pitch: 0 };
     this.setTime(13);
+    // the turnaround round your aircraft at its stand (gse.js), placed in the aircraft's frame at the stand
+    this.gse = buildGse(); this.gse.position.set(this.pose.e, 0, -this.pose.n); this.gse.rotation.y = (-this.pose.hdg * Math.PI) / 180; this.scene.add(this.gse);
+    this.gseHome = { e: this.pose.e, n: this.pose.n };
     this.sky = buildSky(); this.scene.add(this.sky);
     this.clouds = new Clouds(this.scene);   // volumetric cumulus you can fly through
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
@@ -165,6 +169,8 @@ export class World {
     if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert().multiply(c.matrixWorld);   // eye space -> aircraft, in double precision
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night;
+    if (this.gse) { const p = this.pose, at = Math.hypot(p.e - this.gseHome.e, p.n - this.gseHome.n) < 2.5;
+      this.gse.visible = at && !this.enginesRunning; this.gse.material.uniforms.beat.value = t * 1.15; }
     { const k = Math.max(0, U.sunDir.value.y), P = U.photoLight.value, R = 1 / (SUN_E * 0.62 + 0.55);   // the photos' baked light ~ a clear midday
       P.set((LIGHT.sun[0] * k + LIGHT.sky[0]) * R, (LIGHT.sun[1] * k + LIGHT.sky[1]) * R, (LIGHT.sun[2] * k + LIGHT.sky[2]) * R); }
     this.sky.position.copy(U.camPos.value); this.sky.updateMatrixWorld();
