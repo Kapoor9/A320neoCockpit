@@ -6,10 +6,10 @@ import { worldMaterial } from './shade.js';
 
 export const SEATS = [
   // the eye sits in the window opening itself, at the A320's window height (no cabin drawn, just the view out); look: yaw from straight ahead (90 = left)
-  // your eye a hand's width from the window, as when you lean to look out; ahead of the engine you look back at its
-  // intake, behind the wing you look along it
-  { name: 'Window seat, ahead of the engine', pos: [-1.74, 4.22, 3.98], yaw: 120, pitch: -16, win: 4.05 },
-  { name: 'Window seat, behind the wing', pos: [-1.74, 4.22, 17.86], yaw: 100, pitch: -12, win: 17.89 },
+  // your face right at the window, as when you press close to look out: the window fills the view and its frame only
+  // curves in round the edges; ahead of the engine you look back at its intake, behind the wing along the wing
+  { name: 'Window seat, ahead of the engine', pos: [-1.79, 4.215, 4.05], yaw: 110, pitch: -13, win: 4.05 },
+  { name: 'Window seat, behind the wing', pos: [-1.79, 4.215, 17.89], yaw: 100, pitch: -11, win: 17.89 },
 ];
 const CY = 3.86, R = 1.86, Z0 = -0.5, Z1 = 22.5, PITCH = 0.533, WIN_Y = 4.24;
 
@@ -83,24 +83,27 @@ export function buildWindowFrame() {
   // ~40 cm), a little warm cabin light, ambient occlusion deep in the bevel; fine moulded grain
   const cabinMat = (hex, name, inner = 0) => { const c = new THREE.Color(hex); return worldMaterial({ name, side: THREE.DoubleSide,
     uniforms: { pc: { value: new THREE.Vector3(c.r, c.g, c.b) }, winC: WIN_C, inner: { value: inner } }, decl: 'uniform vec3 pc, winC; uniform float inner;',
-    frag: `float d = distance(vW, winC);
-      float day = (1.0 - night) * (0.25 + 0.75 * cloudSh);
-      vec3 sky = mix(vec3(0.95, 0.97, 1.0), fogCol * 1.15, 0.4);
-      float fall = 0.16 + 1.05 * exp(-d * d / 0.035) + 0.25 * exp(-d * d / 0.25);
-      float ao = mix(1.0, 0.55 + 0.45 * smoothstep(0.13, 0.2, d), inner);
-      vec3 grain = vec3(0.97 + 0.06 * h21(floor(vW.yz * 1400.0)));
-      alb = pc * grain * 0.18; rough = 0.7;
-      emis = pc * grain * ao * (sky * fall * day * 0.9 + vec3(0.2, 0.17, 0.13) * (0.35 + 0.65 * night) * 0.45);` }); };
-  const wallM = cabinMat(0xe3e2dd, 'cabin wall'), bevelM = cabinMat(0xdddcd6, 'window bevel', 1), sealM = cabinMat(0x2a2a2a, 'window seal', 1);
+    frag: `vec3 toW = winC - vW; float d = length(toW); toW /= max(d, 1e-4);
+      // light from the window: how much of the bright opening this bit of plastic faces, and how close it is - so the
+      // curved bevel shades smoothly from bright at the glass to dim where it turns away into the cabin
+      float face = clamp(dot(nrm, toW), 0.0, 1.0);
+      float day = (1.0 - night) * (0.3 + 0.7 * cloudSh);
+      vec3 sky = mix(vec3(0.92, 0.95, 1.0), fogCol * 1.1, 0.35);
+      float wl = (0.18 + 0.82 * face) * (0.35 + 1.1 / (1.0 + d * d * 28.0));
+      float occ = mix(1.0, 0.8 + 0.2 * smoothstep(0.125, 0.16, d), inner);
+      vec3 grain = vec3(0.985 + 0.03 * h21(floor(vW.yz * 1400.0)));
+      alb = pc * grain * 0.12; rough = 0.62;
+      emis = pc * grain * occ * (sky * wl * day * 0.95 + vec3(0.2, 0.17, 0.13) * (0.3 + 0.7 * night) * 0.35);` }); };
+  const wallM = cabinMat(0xd6d8d8, 'cabin wall'), bevelM = cabinMat(0xd6d8d8, 'window bevel', 1), sealM = cabinMat(0x2a2a2a, 'window seal', 1);   // one moulding, one colour: a cool light grey
   // the sidewall panel round the window (big enough that nothing else ever shows)
-  const outerW = WW + 0.16, outerH = WH + 0.18, outerR = WR + 0.07;
+  const outerW = WW + 0.46, outerH = WH + 0.5, outerR = WR + 0.24;   // the moulding is a wide shallow dish round the window, as on the real sidewall
   const wall = shapeRR(2.6, 2.2, 0.02); const hole = new THREE.Path(); rr(hole, outerW, outerH, outerR); wall.holes.push(hole);
   g.add(new THREE.Mesh(new THREE.ShapeGeometry(wall, 40), wallM));
   // the cushioned bevel: rings from the panel opening curving smoothly in and down to the pane (quarter-round profile)
-  const N = 96, K = 9, ring = (w, h, r) => shapeRR(w, h, r).getSpacedPoints(N).slice(0, N);
+  const N = 128, K = 16, ring = (w, h, r) => shapeRR(w, h, r).getSpacedPoints(N).slice(0, N);
   const rings = [];
   for (let k = 0; k <= K; k++) {
-    const t = k / K, ang = t * Math.PI / 2, f = 1 - Math.sin(ang), dz = -(1 - Math.cos(ang)) * 0.085;   // inward then down
+    const t = k / K, f = Math.pow(1 - t, 1.6), dz = -Math.pow(t, 2.2) * 0.085;   // a long gentle slope that steepens into the window
     rings.push({ p: ring(WW + (outerW - WW) * f, WH + (outerH - WH) * f, WR + (outerR - WR) * f), z: dz - (t > 0.999 ? 0.01 : 0) });
   }
   const pos = [], idx = [];

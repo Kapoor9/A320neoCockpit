@@ -142,7 +142,7 @@ export class World {
     this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the window you sit by and the view out
     { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) { this.winFrame.position.set(-1.83, 4.22, S.win); this.winFrame.updateMatrixWorld(); WIN_C.value.set(0, 0, -0.095).applyMatrix4(this.winFrame.matrixWorld); } }
     CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert(); CABIN_CUT.win.value = (SEATS[this.cabinView.seat] || SEATS[0]).win; }
-    const near = this.cabinView ? 0.05 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
+    const near = this.cabinView ? 0.015 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
     if (this.cabinView) {   // a window seat in the cabin: { seat, yaw, pitch } relative to the aircraft
