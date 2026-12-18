@@ -21,22 +21,22 @@ function windshieldGlass(base, side) {
   if (!_wsTex.dirt) {
     const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d');
     const R = (a, b) => a + Math.random() * (b - a);
-    c.fillStyle = 'rgba(205,220,230,0.075)'; c.fillRect(0, 0, S, S);   // the glass itself, very faintly tinted
-    for (let i = 0; i < 70; i++) {   // dried smudges and water marks
+    c.fillStyle = 'rgba(205,220,230,0.035)'; c.fillRect(0, 0, S, S);   // the glass itself, very faintly tinted
+    for (let i = 0; i < 30; i++) {   // dried smudges and water marks
       const x = R(0, S), y = R(0, S), r = R(20, 140), g2 = c.createRadialGradient(x, y, 0, x, y, r);
-      g2.addColorStop(0, `rgba(235,238,235,${R(0.03, 0.08)})`); g2.addColorStop(1, 'rgba(235,238,235,0)'); c.fillStyle = g2; c.fillRect(x - r, y - r, 2 * r, 2 * r);
+      g2.addColorStop(0, `rgba(235,238,235,${R(0.006, 0.018)})`); g2.addColorStop(1, 'rgba(235,238,235,0)'); c.fillStyle = g2; c.fillRect(x - r, y - r, 2 * r, 2 * r);
     }
     c.lineCap = 'round';
     for (let i = 0; i < 26; i++) {   // wiper arcs, centred low on the pane
-      c.strokeStyle = `rgba(230,235,235,${R(0.025, 0.06)})`; c.lineWidth = R(1, 4); c.beginPath(); const r = R(380, 980); c.arc(S * 0.5, S * 1.15, r, Math.PI * 1.18, Math.PI * 1.82); c.stroke();
+      c.strokeStyle = `rgba(230,235,235,${R(0.006, 0.016)})`; c.lineWidth = R(1, 3); c.beginPath(); const r = R(380, 980); c.arc(S * 0.5, S * 1.15, r, Math.PI * 1.18, Math.PI * 1.82); c.stroke();
     }
-    for (let i = 0; i < 260; i++) {   // fine scratches
-      c.strokeStyle = `rgba(240,240,240,${R(0.05, 0.14)})`; c.lineWidth = R(0.4, 1.1); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(6, 60);
+    for (let i = 0; i < 60; i++) {   // fine scratches
+      c.strokeStyle = `rgba(240,240,240,${R(0.02, 0.06)})`; c.lineWidth = R(0.3, 0.7); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(6, 60);
       c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a + 0.3) * l * 0.5, y + Math.sin(a + 0.3) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
     }
-    for (let i = 0; i < 1800; i++) { c.fillStyle = `rgba(225,225,215,${R(0.06, 0.22)})`; const r = R(0.4, 1.6); c.fillRect(R(0, S), R(0, S), r, r); }   // dust
+    for (let i = 0; i < 400; i++) { c.fillStyle = `rgba(225,225,215,${R(0.03, 0.09)})`; const r = R(0.4, 1.6); c.fillRect(R(0, S), R(0, S), r, r); }   // dust
     // dirt collects along the lower edge and the corners
-    const ge = c.createLinearGradient(0, S, 0, S * 0.8); ge.addColorStop(0, 'rgba(180,175,160,0.16)'); ge.addColorStop(1, 'rgba(180,175,160,0)'); c.fillStyle = ge; c.fillRect(0, S * 0.8, S, S * 0.2);
+    const ge = c.createLinearGradient(0, S, 0, S * 0.8); ge.addColorStop(0, 'rgba(180,175,160,0.05)'); ge.addColorStop(1, 'rgba(180,175,160,0)'); c.fillStyle = ge; c.fillRect(0, S * 0.8, S, S * 0.2);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; _wsTex.dirt = t;
   }
   const m = base.clone(); m.map = _wsTex.dirt; m.opacity = 1; m.color.set(0xffffff); m.roughness = 0.08; return m;

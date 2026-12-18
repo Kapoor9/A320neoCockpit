@@ -60,51 +60,67 @@ export function buildCabin() {
 }
 
 // ------------------------------------------------------------------ the window you look out of
-// An A320 cabin window as you see it from your seat: the moulded sidewall panel round it, the deep bevelled reveal of
-// the window shade housing, the scratched inner plastic pane, and the outer pane set back in the fuselage skin. Only
-// this window and the wall round it are drawn (you never look anywhere else from the seat).
-const WW = 0.235, WH = 0.335, WR = 0.085;   // window opening (m), corner radius
+// An A320 cabin window as you see it with your face close to it: the moulded sidewall panel, the soft cushioned bevel
+// that curves from the panel down to the window (lit by the daylight coming in - bright at the glass, falling off
+// into the cabin's shade), a thin dark seal, the scratched inner plastic pane, the outer pane set back in the skin.
+const WW = 0.245, WH = 0.355, WR = 0.11;   // the clear opening (m) and its corner radius: an A320 window is nearly oval at the corners
+export const WIN_C = { value: new THREE.Vector3() };   // the window's centre in the world (set each frame)
 function rr(ctx, w, h, r) { ctx.moveTo(-w / 2 + r, -h / 2); ctx.lineTo(w / 2 - r, -h / 2); ctx.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r); ctx.lineTo(w / 2, h / 2 - r); ctx.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); ctx.lineTo(-w / 2 + r, h / 2); ctx.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); ctx.lineTo(-w / 2, -h / 2 + r); ctx.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2); }
 function shapeRR(w, h, r) { const sh = new THREE.Shape(); rr(sh, w, h, r); return sh; }
 function paneTexture() {
   const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d'), R = (a, b) => a + Math.random() * (b - a);
-  c.fillStyle = 'rgba(210,222,230,0.06)'; c.fillRect(0, 0, S, S);
-  for (let i = 0; i < 40; i++) { const x = R(0, S), y = R(0, S), r = R(15, 90), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(240,240,235,${R(0.03, 0.07)})`); g.addColorStop(1, 'rgba(240,240,235,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  c.fillStyle = 'rgba(210,222,230,0.025)'; c.fillRect(0, 0, S, S);
+  for (let i = 0; i < 12; i++) { const x = R(0, S), y = R(0, S), r = R(15, 90), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(240,240,235,${R(0.005, 0.015)})`); g.addColorStop(1, 'rgba(240,240,235,0)'); c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
   c.lineCap = 'round';
-  for (let i = 0; i < 160; i++) { c.strokeStyle = `rgba(245,245,245,${R(0.06, 0.18)})`; c.lineWidth = R(0.3, 1); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(4, 40); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); }
-  for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(235,232,220,${R(0.08, 0.25)})`; const r = R(0.4, 1.4); c.fillRect(R(0, S), R(0, S), r, r); }
-  // the tiny breather hole near the bottom of the inner pane
-  c.fillStyle = 'rgba(40,40,40,0.5)'; c.beginPath(); c.arc(S / 2, S * 0.86, 3, 0, 7); c.fill();
+  for (let i = 0; i < 40; i++) { c.strokeStyle = `rgba(245,245,245,${R(0.02, 0.06)})`; c.lineWidth = R(0.3, 1); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(4, 40); c.moveTo(x, y); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); }
+  for (let i = 0; i < 150; i++) { c.fillStyle = `rgba(235,232,220,${R(0.03, 0.08)})`; const r = R(0.4, 1.4); c.fillRect(R(0, S), R(0, S), r, r); }
+  c.fillStyle = 'rgba(40,40,40,0.55)'; c.beginPath(); c.arc(S / 2, S * 0.88, 3.2, 0, 7); c.fill();   // breather hole
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 export function buildWindowFrame() {
   const g = new THREE.Group(); g.name = 'cabin window';
-  // cabin plastics, lit by the daylight through the window and the cabin's own warm ceiling light
-  const cabinMat = (hex, rough, name) => { const c = new THREE.Color(hex); return worldMaterial({ name, side: THREE.DoubleSide, uniforms: { pc: { value: new THREE.Vector3(c.r, c.g, c.b) } }, decl: 'uniform vec3 pc;',
-    frag: `alb = pc; rough = ${rough.toFixed(2)}; nrm = normalize(nrm); emis = pc * mix(vec3(0.26, 0.25, 0.23), vec3(0.09, 0.075, 0.06), night) * (0.85 + 0.15 * h21(floor(vW.yz * 900.0)));` }); };
-  const plastic = cabinMat(0xdcd8cf, 0.62, 'cabin wall'), plasticDark = cabinMat(0xbdb7ac, 0.7, 'window shade');
-  // sidewall panel with the window opening (a big sheet so nothing else shows round the edges)
-  const wall = shapeRR(2.4, 2.0, 0.02); const hole = new THREE.Path(); rr(hole, WW + 0.09, WH + 0.11, WR + 0.04); wall.holes.push(hole);
-  const wallG = new THREE.ShapeGeometry(wall, 24);
-  const wallM = new THREE.Mesh(wallG, plastic); g.add(wallM);
-  // the bevelled reveal: from the wide opening in the wall down to the inner pane, ~9 cm deep
-  const N = 48, ring = (w, h, r) => { const pts = []; const sh = shapeRR(w, h, r); const p = sh.getSpacedPoints(N); for (let i = 0; i < N; i++) pts.push(p[i]); return pts; };
-  const a = ring(WW + 0.09, WH + 0.11, WR + 0.04), b = ring(WW, WH, WR), pos = [], idx = [];
-  for (let i = 0; i < N; i++) { pos.push(a[i].x, a[i].y, 0, b[i].x, b[i].y, -0.09); }
-  for (let i = 0; i < N; i++) { const j = (i + 1) % N, A = i * 2, B = i * 2 + 1, C = j * 2, D = j * 2 + 1; idx.push(A, C, B, B, C, D); }
-  const rev = new THREE.BufferGeometry(); rev.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rev.setIndex(idx); rev.computeVertexNormals();
-  g.add(new THREE.Mesh(rev, cabinMat(0xc8c3b8, 0.66, 'window reveal')));
-  // the window shade, pulled up, its lower edge just showing at the top
-  const shade = new THREE.Mesh(new THREE.PlaneGeometry(WW + 0.02, 0.05), plasticDark); shade.position.set(0, WH / 2 - 0.005, -0.085); g.add(shade);
-  // inner pane (scratched plastic) and outer pane, a few cm further out
+  // cabin plastics: lit softly by the daylight through this window (bright close to the glass, fading out over
+  // ~40 cm), a little warm cabin light, ambient occlusion deep in the bevel; fine moulded grain
+  const cabinMat = (hex, name, inner = 0) => { const c = new THREE.Color(hex); return worldMaterial({ name, side: THREE.DoubleSide,
+    uniforms: { pc: { value: new THREE.Vector3(c.r, c.g, c.b) }, winC: WIN_C, inner: { value: inner } }, decl: 'uniform vec3 pc, winC; uniform float inner;',
+    frag: `float d = distance(vW, winC);
+      float day = (1.0 - night) * (0.25 + 0.75 * cloudSh);
+      vec3 sky = mix(vec3(0.95, 0.97, 1.0), fogCol * 1.15, 0.4);
+      float fall = 0.16 + 1.05 * exp(-d * d / 0.035) + 0.25 * exp(-d * d / 0.25);
+      float ao = mix(1.0, 0.55 + 0.45 * smoothstep(0.13, 0.2, d), inner);
+      vec3 grain = vec3(0.97 + 0.06 * h21(floor(vW.yz * 1400.0)));
+      alb = pc * grain * 0.18; rough = 0.7;
+      emis = pc * grain * ao * (sky * fall * day * 0.9 + vec3(0.2, 0.17, 0.13) * (0.35 + 0.65 * night) * 0.45);` }); };
+  const wallM = cabinMat(0xe3e2dd, 'cabin wall'), bevelM = cabinMat(0xdddcd6, 'window bevel', 1), sealM = cabinMat(0x2a2a2a, 'window seal', 1);
+  // the sidewall panel round the window (big enough that nothing else ever shows)
+  const outerW = WW + 0.16, outerH = WH + 0.18, outerR = WR + 0.07;
+  const wall = shapeRR(2.6, 2.2, 0.02); const hole = new THREE.Path(); rr(hole, outerW, outerH, outerR); wall.holes.push(hole);
+  g.add(new THREE.Mesh(new THREE.ShapeGeometry(wall, 40), wallM));
+  // the cushioned bevel: rings from the panel opening curving smoothly in and down to the pane (quarter-round profile)
+  const N = 96, K = 9, ring = (w, h, r) => shapeRR(w, h, r).getSpacedPoints(N).slice(0, N);
+  const rings = [];
+  for (let k = 0; k <= K; k++) {
+    const t = k / K, ang = t * Math.PI / 2, f = 1 - Math.sin(ang), dz = -(1 - Math.cos(ang)) * 0.085;   // inward then down
+    rings.push({ p: ring(WW + (outerW - WW) * f, WH + (outerH - WH) * f, WR + (outerR - WR) * f), z: dz - (t > 0.999 ? 0.01 : 0) });
+  }
+  const pos = [], idx = [];
+  rings.forEach((R) => R.p.forEach((q) => pos.push(q.x, q.y, R.z)));
+  for (let k = 0; k < K; k++) for (let i = 0; i < N; i++) { const j = (i + 1) % N, A = k * N + i, B = k * N + j, C = (k + 1) * N + i, D = (k + 1) * N + j; idx.push(A, B, C, B, D, C); }
+  const bev = new THREE.BufferGeometry(); bev.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bev.setIndex(idx); bev.computeVertexNormals();
+  g.add(new THREE.Mesh(bev, bevelM));
+  // thin dark rubber seal round the pane
+  const seal = shapeRR(WW + 0.012, WH + 0.012, WR + 0.006); const sh = new THREE.Path(); rr(sh, WW - 0.004, WH - 0.004, WR - 0.002); seal.holes.push(sh);
+  const sealMesh = new THREE.Mesh(new THREE.ShapeGeometry(seal, 24), sealM); sealMesh.position.z = -0.094; g.add(sealMesh);
+  // the shade, pulled almost all the way up: its lip just shows at the top
+  const shade = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW - 0.01, 0.07, 0.03), 16), cabinMat(0xcac7bf, 'window shade', 1)); shade.position.set(0, WH / 2 - 0.012, -0.091); g.add(shade);
+  // inner pane (scratched acrylic) and the outer pane further out in the skin
   const paneM = new THREE.MeshPhysicalMaterial({ map: paneTexture(), transparent: true, roughness: 0.05, depthWrite: false, side: THREE.DoubleSide });
-  const inner = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW, WH, WR), 16), paneM); inner.position.z = -0.092;
+  const inner = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW, WH, WR), 24), paneM); inner.position.z = -0.095;
   const uv = inner.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / WW + 0.5, uv.getY(i) / WH + 0.5);
   g.add(inner);
-  const outer = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW * 0.92, WH * 0.92, WR * 0.9), 16), new THREE.MeshPhysicalMaterial({ color: 0xd8e4ea, transparent: true, opacity: 0.05, roughness: 0.02, depthWrite: false }));
-  outer.position.z = -0.16; g.add(outer);
+  const outer = new THREE.Mesh(new THREE.ShapeGeometry(shapeRR(WW * 0.94, WH * 0.94, WR * 0.94), 24), new THREE.MeshPhysicalMaterial({ color: 0xd8e4ea, transparent: true, opacity: 0.045, roughness: 0.02, depthWrite: false }));
+  outer.position.z = -0.17; g.add(outer);
   inner.renderOrder = outer.renderOrder = 20;
-  // the frame is built facing +z (towards you); turn it to face into the cabin from the left wall
-  g.rotation.y = Math.PI / 2; g.visible = false;
+  g.rotation.y = Math.PI / 2; g.visible = false;   // built facing +z; turned to face into the cabin from the left wall
   return g;
 }

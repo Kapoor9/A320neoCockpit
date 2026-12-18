@@ -31,7 +31,7 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vW, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard;
         // the window opening through the fuselage skin (a rounded rectangle, a touch smaller than the inner pane)
-        if (lp.x < -1.7) { vec2 q = abs(vec2(lp.z - cabWin, lp.y - 4.22)) - vec2(0.1, 0.15) + 0.07; if (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) < 0.07) discard; } }
+        if (lp.x < -1.7) { vec2 q = abs(vec2(lp.z - cabWin, lp.y - 4.22)) - vec2(0.115, 0.17) + 0.1; if (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) < 0.1) discard; } }
       vec3 cc = baseCol;
       #ifdef USE_OWNMAP
         cc *= texture2D(map, vUv).rgb;
