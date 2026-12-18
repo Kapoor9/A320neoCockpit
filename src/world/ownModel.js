@@ -9,6 +9,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { worldMaterial } from './shade.js';
 
 export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() } };   // hide the model's parts that poke into the cabin while you sit there
+// the strobe flash (0/1), set by ownLights: the white light glass on each sharklet - the little triangle - IS the
+// strobe bulb and lights up with every flash
+export const STROBE = { value: 0 };
 export const OWN_LIGHTS = { pos: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -1e4, 0)) }, col: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) } };
 
 function shadeFrom(m) {
@@ -22,8 +25,8 @@ function shadeFrom(m) {
     vert: `vUv = uv;
       { vec3 lp = (flexInv * w).xyz; float sx = max(abs(lp.x) - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
-    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
-    decl: 'uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
+    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv },
+    decl: 'uniform float strobe; uniform float cabOn; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
     defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5, NO_OWNLIGHT: 1 },   // shadows on the curved skin: offset further so they never break into facets
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vW, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard; }
@@ -33,6 +36,7 @@ function shadeFrom(m) {
       #endif
       alb = cc * (1.0 - 0.35 * mtl) * (coat > 0.5 && coat < 0.9 ? 0.84 : 1.0); rough = rgh; ao = 1.0;   // real white paint isn't a 100 % white
       ${glow ? 'emis = emCol * 2.5;' : ''}
+      ${m.name === 'glass.white' ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 14.0;' : ''}
       // clear coat, as on a real polished airliner: the world mirrored in the paint - sky above, a bright horizon, the
       // dark ground below - Fresnel-weighted (strong at grazing angles, faint face-on), darker where the skin faces
       // down or is in shadow, plus the sun as a small, sharp glint
@@ -142,14 +146,28 @@ export function loadOwnModel(url) {
 // spoilers hinge on their front edge; the slats swing down and forward about their back edge; the flaps run aft and
 // down on their tracks (Fowler) while turning down; the wheels roll with the ground speed about their axles.
 const D2R = Math.PI / 180;
-function hinge(m, span, edge) {   // span: 'x' or 'y'; edge: 'front' (min z) or 'back' (max z)
-  const P = m.geometry.attributes.position, n = P.count, si = span === 'x' ? 0 : 1;
-  let lo = Infinity, hi = -Infinity; for (let i = 0; i < n; i++) { const v = P.array[i * 3 + si]; lo = Math.min(lo, v); hi = Math.max(hi, v); }
-  const pick = (at) => { let best = null; for (let i = 0; i < n; i++) { const v = P.array[i * 3 + si]; if (Math.abs(v - at) > (hi - lo) * 0.06) continue; const z = P.array[i * 3 + 2]; if (!best || (edge === 'front' ? z < best[2] : z > best[2])) best = [P.array[i * 3], P.array[i * 3 + 1], z]; } return new THREE.Vector3(...best); };
-  let A = pick(lo), B = pick(hi); if (span === 'x' && A.x > B.x) [A, B] = [B, A];
+function hinge(m, span, edge) {   // span: 'x' (wing / tail surfaces) or 'y' (rudder); edge: 'front' or 'back'
+  // The surface's own span direction is found from its shape (principal axis in the x-z or y-z plane), so the hinge
+  // follows the swept hinge line exactly; the hinge sits on the front (or back) edge along that line.
+  const P = m.geometry.attributes.position.array, n = P.length / 3, a = span === 'x' ? 0 : 1;   // span coordinate index
+  let ma = 0, mz = 0, my = 0; for (let i = 0; i < n; i++) { ma += P[i * 3 + a]; mz += P[i * 3 + 2]; my += P[i * 3 + (a === 0 ? 1 : 0)]; } ma /= n; mz /= n; my /= n;
+  let saa = 0, szz = 0, saz = 0; for (let i = 0; i < n; i++) { const da = P[i * 3 + a] - ma, dz = P[i * 3 + 2] - mz; saa += da * da; szz += dz * dz; saz += da * dz; }
+  const th = 0.5 * Math.atan2(2 * saz, saa - szz); let ua = Math.cos(th), uz = Math.sin(th);   // major axis
+  if (ua < 0) { ua = -ua; uz = -uz; }
+  let ca = -uz, cz = ua; if (cz < 0) { ca = -ca; cz = -cz; }   // chord direction, pointing aft
+  // spanwise slope of the third coordinate (dihedral for wings, sideways lean for the rudder)
+  let sxy = 0, sxx = 0; for (let i = 0; i < n; i++) { const s = (P[i * 3 + a] - ma) * ua + (P[i * 3 + 2] - mz) * uz, o = P[i * 3 + (a === 0 ? 1 : 0)] - my; sxy += s * o; sxx += s * s; }
+  const slope = sxx > 1e-6 ? sxy / sxx : 0;
+  let best = edge === 'front' ? Infinity : -Infinity; for (let i = 0; i < n; i++) { const c = (P[i * 3 + a] - ma) * ca + (P[i * 3 + 2] - mz) * cz; best = edge === 'front' ? Math.min(best, c) : Math.max(best, c); }
+  let ho = 0, k = 0; for (let i = 0; i < n; i++) { const c = (P[i * 3 + a] - ma) * ca + (P[i * 3 + 2] - mz) * cz; if (Math.abs(c - best) < 0.04) { const s = (P[i * 3 + a] - ma) * ua + (P[i * 3 + 2] - mz) * uz; ho += P[i * 3 + (a === 0 ? 1 : 0)] - my - slope * s; k++; } }
+  ho = k ? ho / k : 0;
+  const A = new THREE.Vector3(), axis = new THREE.Vector3();
+  if (a === 0) { A.set(ma + ca * best, my + ho, mz + cz * best); axis.set(ua, slope, uz).normalize(); }
+  else { A.set(mx0(P, n) + ho, ma + ca * best, mz + cz * best); axis.set(slope, ua, uz).normalize(); }
   m.geometry.translate(-A.x, -A.y, -A.z); m.position.add(A.clone().multiply(m.scale).applyQuaternion(m.quaternion)); m.geometry.computeBoundingSphere();
-  return { m, p0: m.position.clone(), axis: B.sub(A).normalize(), q: new THREE.Quaternion() };
+  return { m, p0: m.position.clone(), axis, q: new THREE.Quaternion() };
 }
+function mx0(P, n) { let s = 0; for (let i = 0; i < n; i++) s += P[i * 3]; return s / n; }
 function surfaces(root) {
   const mesh = (n) => { const o = root.getObjectByName(n); return o?.isMesh ? o : o?.getObjectByProperty('isMesh', true); };
   const H = (n, span, edge) => { const m = mesh(n); return m ? hinge(m, span, edge) : null; };

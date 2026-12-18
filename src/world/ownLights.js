@@ -7,13 +7,14 @@
 //    (they stretch and fade with height); beacon and strobe flashes wash the ground under the aircraft when it's low
 //  - light on the aircraft itself: flashes and nav lights light up its skin (OWN_LIGHTS in ownModel.js)
 import * as THREE from 'three';
-import { U } from './shade.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
+import { U } from './shade.js';
+import { STROBE } from './ownModel.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
 import { OWN_LIGHTS } from './ownModel.js';
 
 // positions on the aircraft (x right, y up, z aft; metres; the same frame as the model)
 const LAMPS = {
   navL: [-16.35, 4.72, 15.3], navR: [16.35, 4.72, 15.3], tail: [0, 5.24, 32.6],
-  strobeL: [-17.07, 5.06, 15.82], strobeR: [17.07, 5.06, 15.82], strobeT: [0, 5.3, 32.62],
+  strobeL: [-17.09, 5.055, 15.99], strobeR: [17.09, 5.055, 15.99], strobeT: [0, 5.3, 32.62],
   beaconT: [0, 6.42, 12.4], beaconB: [0, 1.76, 13.4],
   landL: [-4.7, 2.72, 10.3], landR: [4.7, 2.72, 10.3], taxi: [0, 1.5, -0.25], turnL: [-0.25, 1.62, -0.2], turnR: [0.25, 1.62, -0.2],
   wingL: [-1.95, 4.75, 7.6], wingR: [1.95, 4.75, 7.6],
@@ -110,6 +111,7 @@ export class OwnLights {
     const W = this.world, M = W.own.matrixWorld, night = U.night.value > 0.5, f = flashes(t), A = this.on.array;
     const st = { navL: ext.nav, navR: ext.nav, tail: ext.nav, strobeL: ext.strobe && f.strobe, strobeR: ext.strobe && f.strobe, strobeT: ext.strobe && f.strobe, beaconT: ext.beacon && f.beacon, beaconB: ext.beacon && f.beacon,
       landL: ext.land?.[0], landR: ext.land?.[1], taxi: ext.nose === 'taxi' || ext.nose === 'to', turnL: ext.turnoff, turnR: ext.turnoff, wingL: ext.wing, wingR: ext.wing };
+    STROBE.value = st.strobeL ? 1 : 0;   // the bulb glass on the sharklets lights with the flash
     this.names.forEach((k, i) => { A[i] = st[k] ? (k.startsWith('beacon') ? f.beacon : 1) : 0; });
     this.on.needsUpdate = true;
     // skin lighting (8 slots): strobes, beacons, nav
