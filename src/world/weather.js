@@ -8,9 +8,9 @@ import { CLOUD } from './clouds.js';
 import { setVisibility } from './atmosphere.js';
 
 export const WX = {
-  clear: { cov: 0.42, base: 1600, top: 3300, vis: 70, rain: 0, label: 'Clear' },
-  overcast: { cov: 0.88, base: 900, top: 2700, vis: 22, rain: 0, label: 'Overcast' },
-  rain: { cov: 0.97, base: 550, top: 3200, vis: 6, rain: 1, label: 'Rain' },
+  clear: { cov: 0.42, base: 1600, top: 3300, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
+  overcast: { cov: 0.88, base: 900, top: 2700, vis: 22, rain: 0, wkt: 14, gust: 5, label: 'Overcast' },
+  rain: { cov: 0.97, base: 550, top: 3200, vis: 6, rain: 1, wkt: 18, gust: 9, label: 'Rain' },
 };
 export const RAIN_U = { rainAmt: { value: 0 } };   // for the windshield drops
 
@@ -49,12 +49,19 @@ export class Weather {
   set(mode) { if (WX[mode]) this.mode = mode; }
   update(dt, speed = 0) {
     const T = WX[this.mode], c = this.cur, k = Math.min(1, dt / 6);   // change over a few seconds
-    for (const key of ['cov', 'base', 'top', 'vis', 'rain']) c[key] += (T[key] - c[key]) * k;
+    for (const key of ['cov', 'base', 'top', 'vis', 'rain', 'wkt', 'gust']) c[key] += (T[key] - c[key]) * k;
     CLOUD.coverage = c.cov; CLOUD.base = c.base; CLOUD.top = c.top;
     const cu = this.world.clouds?.u; if (cu) { cu.cCov.value = c.cov; cu.cBase.value = c.base; cu.cTop.value = c.top; }
     if (Math.abs(c.vis - (this._vis ?? -1)) > 0.05) { this._vis = c.vis; setVisibility(c.vis); }
     // the ground: wet in about a minute of rain, dry in about four
     U.wet.value = Math.max(0, Math.min(1, U.wet.value + (c.rain > 0.5 ? dt / 60 : -dt / 240)));
+    // wind from about 300 degrees (the usual for these airports' main runways is near), with smooth gusts and
+    // a slow wander in direction; NED velocity of the air for the flight model. Weaker near the ground.
+    this.t = (this.t || 0) + dt; const t = this.t;
+    const g = (Math.sin(t * 0.31) * 0.5 + Math.sin(t * 0.83 + 1.7) * 0.3 + Math.sin(t * 1.9 + 0.4) * 0.2) * 0.5 + 0.5;
+    const kt = (c.wkt ?? 8) + (c.gust ?? 2) * g, dirFrom = (300 + 12 * Math.sin(t * 0.05)) * Math.PI / 180, ms = kt * 0.5144;
+    const hAgl = Math.max(0, U.camPos.value.y), shear = Math.min(1, 0.55 + 0.45 * Math.log10(1 + hAgl / 10) / 2);
+    this.windNED = [-Math.cos(dirFrom) * ms * shear, -Math.sin(dirFrom) * ms * shear, 0]; this.windKt = kt; this.windFrom = dirFrom * 180 / Math.PI;
     U.rain.value = c.rain; RAIN_U.rainAmt.value = c.rain;
     this.u.amt.value = c.rain; this.mesh.visible = c.rain > 0.02;
     // the streaks slant with the wind and stream past as you move

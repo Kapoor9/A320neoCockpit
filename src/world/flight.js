@@ -86,7 +86,7 @@ export class FlightModel {
   // ------------------------------------------------------------------ derived values
   get euler() { return toEuler(this.q); }
   air() {   // airspeed, angle of attack, sideslip, density
-    const vb = irot(this.q, this.vel), V = Math.hypot(...vb), h = -this.pos[2];
+    const w = this.wind || [0, 0, 0], vb = irot(this.q, [this.vel[0] - w[0], this.vel[1] - w[1], this.vel[2] - w[2]]), V = Math.hypot(...vb), h = -this.pos[2];   // air-relative: the wind (NED, the air mass's velocity)
     const T = 288.15 - 0.0065 * Math.max(0, h), rho = 1.225 * Math.pow(T / 288.15, 4.256);
     return { vb, V, alpha: V > 1 ? Math.atan2(vb[2], vb[0]) : 0, beta: V > 1 ? Math.asin(clamp(vb[1] / V, -1, 1)) : 0, rho, ias: V * Math.sqrt(rho / 1.225) };
   }
@@ -168,10 +168,11 @@ export class FlightModel {
     // tyre: rolling direction (nose wheel steered), side grip, rolling friction and brakes
     const E = toEuler(this.q), psi = E.psi + (L.nose ? inp.steer * D2R : 0), fw = [Math.cos(psi), Math.sin(psi)], lt = [-Math.sin(psi), Math.cos(psi)];
     const vl = vc[0] * fw[0] + vc[1] * fw[1], vs = vc[0] * lt[0] + vc[1] * lt[1];
-    const mu = L.belly ? 0.5 : 0.85, roll = L.belly ? 0.5 : Math.abs(vl) < 0.3 ? 0.022 : 0.012;
+    const mu = L.belly ? 0.5 : 0.85 - 0.33 * (this.wet || 0), roll = L.belly ? 0.5 : Math.abs(vl) < 0.3 ? 0.022 : 0.012;
     const brake = L.belly ? 0 : L.nose ? 0 : (L.r[1] < 0 ? inp.brakeL : inp.brakeR);
     const fLat = -clamp(vs * (N / 0.08), -mu * N, mu * N);
-    const fLong = -clamp(vl * (N / 0.05), -(roll + 0.55 * brake) * N, (roll + 0.55 * brake) * N);
+    const bk = roll + Math.min(0.55, mu * 0.7) * brake;   // braking limited by the grip (a wet runway stops you later)
+    const fLong = -clamp(vl * (N / 0.05), -bk * N, bk * N);
     const Fned = [fLong * fw[0] + fLat * lt[0], fLong * fw[1] + fLat * lt[1], -N];
     const fb = irot(this.q, Fned); for (let k = 0; k < 3; k++) F[k] += fb[k];
     const m = cross(L.r, fb); for (let k = 0; k < 3; k++) Mb[k] += m[k];
