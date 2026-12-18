@@ -8,7 +8,7 @@
 //   Low quality: off (the sky's flat clouds stay). Medium: lighter march. High: full.
 import * as THREE from 'three';
 import { U } from './shade.js';
-import { ATMO } from './atmosphere.js';
+import { ATMO, ATMO_GLSL } from './atmosphere.js';
 import { CITY_MAP, CITY_SPAN } from './cityRoads.js';
 export const CITY_LIT = { value: 0 };   // set by photo.js once the street map is in
 
@@ -68,6 +68,7 @@ const FS = /* glsl */ `
   precision highp float; precision highp sampler3D;
   uniform sampler3D nTex; uniform sampler2D wTex;
   uniform vec3 camPos, sunDir, sunCol, skyCol, gndCol, fogCol; uniform float night, time, fogDen;
+  ${ATMO_GLSL}
   uniform float cBase, cTop, cCov, maxSteps, lightSteps, wSpan, cityOn; uniform sampler2D cityMap;
   varying vec3 vW;
   float hsh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -132,8 +133,9 @@ const FS = /* glsl */ `
     }
     if (tFirst < 0.0) discard;
     // aerial perspective: far clouds sink into the haze
-    float f = 1.0 - exp(-tFirst * fogDen * 0.55);
-    L = mix(L, fogCol * (1.0 - T), clamp(f, 0.0, 0.92));
+    // (the physical aerial perspective: the air between you and the cloud, scaled by how solid the cloud is)
+    { vec3 pc = camPos + rd * tFirst; vec3 a = aerial(L / max(1.0 - T, 1e-3), pc, camPos); L = a * (1.0 - T); }
+    if (night > 0.0) { float f = 1.0 - exp(-tFirst * fogDen * 0.55); L = mix(L, fogCol * (1.0 - T), clamp(f, 0.0, 0.92) * night); }
     gl_FragColor = vec4(L, 1.0 - T);   // premultiplied
   }`;
 
@@ -142,7 +144,7 @@ export class Clouds {
     const W = weather(); this.w = W;
     this.u = { nTex: { value: noise3D() }, wTex: { value: W.tex }, cBase: { value: CLOUD.base }, cTop: { value: CLOUD.top }, cCov: { value: CLOUD.coverage },
       maxSteps: { value: 64 }, lightSteps: { value: 5 }, wSpan: { value: W_SPAN }, cityMap: CITY_MAP, cityOn: CITY_LIT,
-      camPos: U.camPos, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, time: U.time, fogDen: U.fogDen };
+      camPos: U.camPos, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, time: U.time, fogDen: U.fogDen };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, side: THREE.BackSide, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(60000, CLOUD.top - CLOUD.base + 40, 60000), this.mat);
