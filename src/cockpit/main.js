@@ -217,8 +217,9 @@ renderer.setAnimationLoop(() => {
     world.ownModel.userData.setSurfaces({ da: fm.da, de: fm.de, dr: fm.dr, flaps: fm.flaps, spoil: Math.max(fm.spoil || 0, fm.gndSpl || 0), speed: I.u || 0, onGround: I.onGround, gearUp: (sim.val('gear.lever') ?? 1) === 0 }, dt);
     // wing flex: a spring with little damping (~1.3 Hz), pushed by lift x load factor, gusts in the air
     const F = flexState, lift = I.onGround ? Math.max(0, Math.min(1, (I.ias - 60) / 80)) : 1, nz = I.nz ?? 1;
-    F.g = (F.g || 0) + ((Math.random() - 0.5) * 2 - (F.g || 0) * 0.6) * dt * 3;   // slow random gusts
-    const tgt = -0.12 * (1 - lift) + lift * (0.55 * nz + (I.onGround ? 0 : F.g * 0.18)) + (own.shake?.[1] || 0) * 6, om = 2 * Math.PI * 1.3;
+    // slow gusts: smooth noise (a few seconds per swell), not per-frame random - the wing must never jitter
+    F.t = (F.t || 0) + dt; const gust = Math.sin(F.t * 0.9) * 0.5 + Math.sin(F.t * 1.7 + 1.3) * 0.3 + Math.sin(F.t * 0.37 + 4.1) * 0.2;
+    const tgt = -0.12 * (1 - lift) + lift * (0.55 * nz + (I.onGround ? 0 : gust * 0.06 * Math.min(1, (I.ias || 0) / 200))), om = 2 * Math.PI * 1.3;
     F.v += (om * om * (tgt - F.x) - 2 * 0.12 * om * F.v) * dt; F.x += F.v * dt;
     FLEX.tip.value = F.x; FLEX.inv.value.copy(world.own.matrixWorld).invert(); FLEX.up.value.setFromMatrixColumn(world.own.matrixWorld, 1).normalize();
   }
@@ -285,7 +286,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '19-Dec-d';
+{ const BUILD = '19-Dec-e';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

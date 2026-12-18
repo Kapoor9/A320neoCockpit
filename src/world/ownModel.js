@@ -132,11 +132,9 @@ export function loadOwnModel(url) {
         const w = Math.max(0, n1) * 0.649 * 2 * Math.PI;        // true rad/s
         // apparent rate: true below ~1 blade step per view frame, folded (aliased) above it
         const wa = w < OM * 0.5 ? w : w - OM * Math.round(w / OM);
-        f.app += (wa - f.app) * Math.min(1, dt * 6);             // eye / camera smoothing between the folds
+        f.app += (wa - f.app) * Math.min(1, dt * 1.5);           // eased between the folds: smooth, never jumpy
         f.a += f.app * dt;
         f.bm.rotation.z = -f.a;
-        // a faint shimmer at speed (blades never sit perfectly still on screen)
-        if (w > OM * 0.5) f.bm.rotation.z += Math.sin(f.a * 7.3 + w) * 0.004 * Math.min(1, w / OM);
       }
     };
     root.userData.setFans(0, 0, 0);

@@ -54,7 +54,7 @@ gl_Position = projectionMatrix * mvPosition;`;
 const FRAG_HEAD = /* glsl */`
 varying vec3 vTW;
 uniform vec3 camPos, fogCol;
-uniform float fogDen, night, photoGain, cloudSh;
+uniform float fogDen, night, photoGain, cloudSh, time;
 // ---- the city at night, as it looks from an aircraft: the street lighting draws the city - long glowing orange and
 // white lines along every real road (OpenStreetMap, cityRoads.js), brightest on the main roads and motorways - with a
 // warm glow over the built-up blocks between them (homes, shops, car parks, signs), lit windows on the walls of taller
@@ -70,11 +70,29 @@ vec3 cityLights(vec3 base, vec3 wp){
   vec4 cm = vec4(0.0);
   if (cityOn > 0.5) { vec2 uv = vec2(wp.x / ${CITY_SPAN}.0 + 0.5, wp.z / ${CITY_SPAN}.0 + 0.5); if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) cm = texture2D(cityMap, uv); }
   vec3 sodium = vec3(1.0, 0.56, 0.2), led = vec3(0.95, 0.93, 0.88), warm = vec3(1.0, 0.72, 0.42);
-  vec3 street = mix(sodium, led, cm.b) * cm.r;
+  // a real city's lamps are a mix: sodium orange, LED white, warm-white and a few old mercury lamps (green-white),
+  // varying street to street
+  float lk = h1(floor(wp.xz / 220.0));
+  vec3 lampMix = lk < 0.12 ? vec3(0.78, 1.0, 0.86) : lk < 0.3 ? vec3(1.0, 0.82, 0.58) : mix(sodium, led, cm.b);
+  vec3 street = lampMix * cm.r;
   float pxm = length(fwidth(wp)) + 1e-3;
   // street lights: on the ground they light the roads; roofs and walls next to a road catch some of it
   float ground = smoothstep(0.6, 0.9, n.y);
   vec3 e = street * mix(0.35, 1.0, ground) * (1.0 - water) * 1.35;
+  // traffic on the lit roads: red tail lights and white headlights, sparse, softly blended into the street glow
+  if (cm.r > 0.3 && ground > 0.5) {
+    vec2 g = wp.xz / 14.0, c = floor(g); float hh = h1(c + 31.0);
+    float car = step(0.82, hh) * (1.0 - smoothstep(0.08, 0.32, length(fract(g) - 0.5)));
+    vec3 cc = h1(c + 7.0) < 0.5 ? vec3(1.0, 0.08, 0.04) : vec3(1.0, 0.95, 0.85);
+    e += cc * car * cm.r * 1.6 * (1.0 - smoothstep(4.0, 14.0, pxm));
+    // traffic signals at junctions along the main roads: red, amber, green, each on its own cycle
+    vec2 jc = floor(wp.xz / 95.0); float js = h1(jc + 3.0);
+    if (cm.r > 0.6 && js > 0.55) {
+      vec2 jp = (jc + 0.5) * 95.0; float dj = length(wp.xz - jp);
+      float ph = fract(time / 40.0 + js * 7.0); vec3 sig = ph < 0.45 ? vec3(1.0, 0.05, 0.03) : ph < 0.5 ? vec3(1.0, 0.6, 0.05) : vec3(0.1, 1.0, 0.45);
+      e += sig * exp(-dj * dj / 18.0) * 1.2;
+    }
+  }
   // the built-up glow: windows, porches, yards, car parks - warm, mottled block to block
   float blocks = 0.6 + 0.8 * h1(floor(wp.xz / 45.0));
   e += warm * cm.g * built * 0.16 * blocks;
@@ -87,6 +105,15 @@ vec3 cityLights(vec3 base, vec3 wp){
     float k = h1(cell * 1.7 + 3.0); vec3 tint = k < 0.5 ? vec3(1.0, 0.7, 0.42) : k < 0.85 ? vec3(1.0, 0.9, 0.74) : vec3(0.78, 0.88, 1.0);
     float fine = 1.0 - smoothstep(0.4, 1.1, pxm / 1.2);
     e += tint * mix(0.09, win * on * 0.85, fine) * built * smoothstep(6.0, 20.0, wp.y);
+    // shop fronts and signs in busy areas: the colours of a city at night - red, magenta, cyan, green, blue, amber
+    if (cm.g > 0.45 && wp.y < 14.0) {
+      vec2 sc = floor(vec2(u / 9.0, 0.0)); float sh = h1(sc + floor(wp.xz / 400.0) * 3.1);
+      if (sh > 0.7) {
+        float k2 = h1(sc + 5.0); vec3 neon = k2 < 0.2 ? vec3(1.0, 0.1, 0.15) : k2 < 0.4 ? vec3(1.0, 0.15, 0.8) : k2 < 0.55 ? vec3(0.1, 0.9, 1.0) : k2 < 0.7 ? vec3(0.2, 1.0, 0.4) : k2 < 0.85 ? vec3(0.25, 0.4, 1.0) : vec3(1.0, 0.65, 0.1);
+        float band = smoothstep(3.0, 3.4, v) * (1.0 - smoothstep(5.2, 5.6, v)) * smoothstep(0.05, 0.15, fract(u / 9.0)) * (1.0 - smoothstep(0.85, 0.95, fract(u / 9.0)));
+        e += neon * band * mix(0.15, 1.0, 1.0 - smoothstep(1.0, 6.0, pxm)) * 0.9;
+      }
+    }
   }
   return e;
 }`;
@@ -112,7 +139,7 @@ function photoMaterial(src) {
   if (!MASK.value) MASK.value = flatMask();
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh });
+    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
   };
