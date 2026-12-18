@@ -31,6 +31,7 @@ function designatorAtlas() {
 // surfaces, per pixel: asphalt (aggregate, mottling, sealed repairs, fine cracks), concrete (slabs of slightly
 // different tone, sealant joints, dirt along joints, stains); fine detail fades out before it can shimmer
 export const PAVE = /* glsl */`
+float asTar = 0.0;
 vec3 asphalt(vec2 p){
   float f1 = detailFade(p, 0.05), f2 = detailFade(p, 0.25);
   vec3 c = vec3(0.185, 0.19, 0.2) * (0.8 + 0.24 * fbm(p * 0.05) + 0.12 * fbm(p * 0.6));
@@ -40,6 +41,10 @@ vec3 asphalt(vec2 p){
     float r = band(q.x, lo.x, hi.x) * band(q.y, lo.y, min(hi.y, 0.95)); c = mix(c, c * (0.68 + 0.1 * h21(cell + 4.0)), r);
     float edge = r * (1.0 - band(q.x, lo.x + 0.006, hi.x - 0.006) * band(q.y, lo.y + 0.012, min(hi.y, 0.95) - 0.012)); c = mix(c, vec3(0.07), edge * 0.8 * f2); }
   float cr = abs(fbm(p * 0.05 + 3.0) - 0.5) + (1.0 - f2); c *= 1.0 - 0.4 * (1.0 - smoothstep(0.003, 0.01, cr));
+  // sealed cracks ("tar snakes"): wavy black bands of crack sealant, a few cm wide, glossier than the asphalt
+  float sn = abs(fbm(p * 0.021 + 17.0) - 0.5), snw = 0.006 + 0.004 * n21(p * 0.3);
+  float tar = (1.0 - smoothstep(snw, snw + max(fwidth(sn), 0.002), sn)) * step(0.55, fbm(p * 0.008 + 3.3));
+  c = mix(c, vec3(0.03, 0.03, 0.032), tar * 0.9); asTar = tar;
   return c;
 }
 float pvRough; vec3 pvN;   // set by concrete(): per-pixel roughness and surface normal
@@ -138,7 +143,22 @@ const RUNWAY_FRAG = /* glsl */`
   paint = clamp(paint, 0.0, 1.0) * (0.78 + 0.22 * fbm(vec2(s, d) * 1.7)) * (1.0 - rub * 0.7);
   col = mix(col, vec3(0.82, 0.83, 0.82), paint);
   col = mix(col, vec3(0.78, 0.6, 0.12), clamp(yel, 0.0, 1.0) * 0.85);
-  alb = col; rough = mix(mix(0.7, 0.48, rub), 0.55, paint);   // polished by tyres: the runway glares into the sun nrm = bump(vec2(s, d), 0.12);
+  alb = col; rough = mix(mix(0.7, 0.48, rub), 0.55, paint);   // polished by tyres: the runway glares into the sun
+  nrm = bump(vec2(s, d), 0.12);
+  // inset lights, flush in the surface (by day: a polished steel rim round a dark prism lens): the centreline
+  // every 15 m (0.6 m off the painted line), and the touchdown-zone barrettes - three lights each side, every 30 m
+  // over the first 900 m from each threshold
+  { float fade = detailFade(vec2(s, d), 0.08);
+    float cs = mod(s + 7.5, 15.0) - 7.5, r1 = length(vec2(cs, d - 0.6));
+    float lamp = r1;
+    for (int k = 0; k < 2; k++) {
+      float t = (k == 0 ? s - dLe : L - dHe - s), dd = k == 0 ? d : -d;
+      if (t > 0.0 && t < 900.0) { float rs = mod(t, 30.0) - 15.0, ax = abs(dd) - 9.0;
+        if (ax > -0.4 && ax < 3.4) { float bx = mod(ax + 0.75, 1.5) - 0.75; lamp = min(lamp, length(vec2(rs, bx))); } }
+    }
+    float rim = band(lamp, 0.13, 0.2) * fade, lens = (1.0 - smoothstep(0.12, 0.135, lamp)) * fade;
+    alb = mix(alb, vec3(0.5, 0.51, 0.52), rim); rough = mix(rough, 0.28, rim);
+    alb = mix(alb, vec3(0.03, 0.035, 0.04), lens); rough = mix(rough, 0.08, lens); }
 `;
 
 // a ribbon along a polyline (E/N points) at height y; per-vertex (along, across, junction distance)
@@ -230,6 +250,9 @@ export function buildPavement() {
     }
     yel = clamp(yel, 0.0, 1.0) * (0.75 + 0.25 * fbm(vW.xz * 1.3));
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
+    // centreline lights (green at night) flush every 30 m: a steel rim round the lens
+    float lp = length(vec2(mod(al + 15.0, 30.0) - 15.0, ac)) + (ac > 90.0 ? 99.0 : 0.0), lf = detailFade(vW.xz, 0.08);
+    col = mix(col, vec3(0.5, 0.51, 0.52), band(lp, 0.1, 0.16) * lf); col = mix(col, vec3(0.04, 0.06, 0.05), (1.0 - smoothstep(0.09, 0.1, lp)) * lf);
     alb = col; rough = mix(mix(0.72, 0.5, tyre), 0.55, yel); nrm = bump(vW.xz, 0.12);`;
   const taxiMat = worldMaterial({ name: 'taxiway', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: TAXI_FRAG });
   group.add(new THREE.Mesh(merge(taxiParts), taxiMat));
