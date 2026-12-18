@@ -54,7 +54,7 @@ gl_Position = projectionMatrix * mvPosition;`;
 const FRAG_HEAD = /* glsl */`
 varying vec3 vTW;
 uniform vec3 camPos, fogCol;
-uniform float fogDen, night, photoGain;
+uniform float fogDen, night, photoGain, cloudSh;
 // ---- the city at night, as it looks from an aircraft: the street lighting draws the city - long glowing orange and
 // white lines along every real road (OpenStreetMap, cityRoads.js), brightest on the main roads and motorways - with a
 // warm glow over the built-up blocks between them (homes, shops, car parks, signs), lit windows on the walls of taller
@@ -92,7 +92,7 @@ vec3 cityLights(vec3 base, vec3 wp){
 }`;
 const FRAG_BODY = /* glsl */`
 { vec3 base = gl_FragColor.rgb;
-  vec3 col = base * photoGain * mix(1.0, 0.045, night); col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
+  vec3 col = base * photoGain * mix(1.0, 0.045, night) * mix(0.62, 1.0, cloudSh);   // the photos' baked sunlight, dimmed under clouds col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
   if (night > 0.01) col += cityLights(base, vTW) * night;
   float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
   float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk)));   // light haze only: far scenery stays clearly visible (the photos carry their own)
@@ -112,7 +112,7 @@ function photoMaterial(src) {
   if (!MASK.value) MASK.value = flatMask();
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON });
+    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
   };

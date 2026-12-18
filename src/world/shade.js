@@ -17,6 +17,7 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   // your aircraft's lamps, lighting the real surfaces round it at night (set by ownLights.js): point lamps (strobes,
   // beacons, nav, wing) and spot beams (landing, taxi, take-off, turn-off)
   olOn: { value: 0 },
+  cloudSh: { value: 1 }, volClouds: { value: 0 },   // sunlight left under / inside the clouds (clouds.js); the 3D clouds are on
   olPos: { value: Array.from({ length: 10 }, () => new THREE.Vector3(0, -1e4, 0)) }, olCol: { value: Array.from({ length: 10 }, () => new THREE.Vector3()) },
   spPos: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1e4, 0)) }, spDir: { value: Array.from({ length: 6 }, () => new THREE.Vector3(0, -1, 0)) },
   spCol: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) }, spCone: { value: Array.from({ length: 6 }, () => new THREE.Vector2(0.99, 0.98)) },
@@ -27,7 +28,7 @@ export const U = {   // shared uniforms (one object: every material sees the sam
 
 export const COMMON = /* glsl */`
 uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time;
-uniform float olOn; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
+uniform float olOn, cloudSh; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
 uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -94,7 +95,8 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   vec3 amb = mix(gndCol, skyCol, n.y * 0.5 + 0.5) * ao;
   float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
   vec3 env = (reflect(-v, n).y > 0.0 ? skyCol * 1.4 : gndCol) * fr * (1.0 - rough) * ao;
-  vec3 col = alb * (sunCol * nl * sh * (1.0 - night) + amb) + spec * sh * (1.0 - night) + env;
+  float cs = cloudSh;   // under a cloud the sun's direct light goes, the sky's soft light mostly stays
+  vec3 col = alb * (sunCol * nl * sh * cs * (1.0 - night) + amb * mix(0.8, 1.0, cs)) + spec * sh * cs * (1.0 - night) + env * mix(0.75, 1.0, cs);
   #ifndef NO_OWNLIGHT
     col += ownLight(alb, n, rough, wp);
   #endif

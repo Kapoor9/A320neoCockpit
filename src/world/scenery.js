@@ -21,7 +21,7 @@ export function buildSky() {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: { ...U },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }',
-    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos; uniform float night, time; varying vec3 vD;
+    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos; uniform float night, time, volClouds; varying vec3 vD;
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -35,7 +35,7 @@ export function buildSky() {
         // clouds: scattered fair-weather cumulus at 1.8 km and a thin high veil, lit from the sun's side
         if (y > 0.015) {
           vec2 q = camPos.xz + d.xz * ((1800.0 - camPos.y) / y); vec2 w = q / 2200.0 + vec2(time * 0.0015, 0.0);
-          float cov = fbm(w) * 0.7 + fbm(w * 3.1 + 7.0) * 0.3; float cl = smoothstep(0.55, 0.78, cov) * smoothstep(0.015, 0.12, y);
+          float cov = fbm(w) * 0.7 + fbm(w * 3.1 + 7.0) * 0.3; float cl = smoothstep(0.55, 0.78, cov) * smoothstep(0.015, 0.12, y) * (1.0 - volClouds);   // (the 3D clouds replace these)
           float lit = 0.75 + 0.35 * fbm(w * 3.1 + sunDir.xz * 0.4);
           vec3 cc = mix(vec3(0.62, 0.65, 0.7), vec3(1.0, 0.98, 0.95), lit) * (1.0 + 0.6 * pow(sd, 6.0));
           c = mix(c, mix(cc, hz, smoothstep(0.25, 0.015, y) * 0.75), cl * 0.92);

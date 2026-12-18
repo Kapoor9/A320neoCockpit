@@ -9,6 +9,7 @@ import { buildPavement } from './pavement.js';
 import { buildSky, buildGround, buildRoads, buildBuildings, buildTrees, buildFence, buildSigns, buildParked } from './scenery.js';
 import { airlinerGeometry, airlinerMaterial } from './models.js';
 import { loadOwnModel, CABIN_CUT } from './ownModel.js';
+import { Clouds } from './clouds.js';
 import { OwnLights } from './ownLights.js';
 import { buildCabin, SEATS } from './cabin.js';
 import { Traffic } from './traffic.js';
@@ -62,6 +63,7 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(68, 1, 1.5, 40000); this.camera.matrixAutoUpdate = false;
     const st = STANDS.find((x) => x.id === OWN_STAND); this.pose = { e: st.stop[0], n: st.stop[1], hdg: st.hdg, pitch: 0 };
     this.sky = buildSky(); this.scene.add(this.sky);
+    this.clouds = new Clouds(this.scene);   // volumetric cumulus you can fly through
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
     const bld = buildBuildings(); this.buildings = bld; this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
@@ -116,7 +118,7 @@ export class World {
     if (q === this.quality) return; this.quality = q;
     if (q === 'low') { this.shadows.setup(1, 1); this.shadows.maps = []; U.shOn.value = 0; }
     else this.shadows.setup(q === 'high' ? 2048 : 1024, q === 'high' ? 2048 : 1024);
-    this.grass?.setQuality(q); this.photoReady(this.photoOn); this.photo.setQuality(q);
+    this.grass?.setQuality(q); this.clouds.setQuality(q); this.photoReady(this.photoOn); this.photo.setQuality(q);
   }
   // photo scenery lined up (or gone): our own ground, roads, cars, buildings, trees and grass give way to the real ones
   photoReady(on) {
@@ -158,6 +160,7 @@ export class World {
     c.matrixWorldInverse.copy(c.matrixWorld).invert();
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     this.sky.position.copy(U.camPos.value); this.sky.updateMatrixWorld();
+    { const dt = Math.min(0.1, Math.max(0, t - (this._clt ?? t))); this._clt = t; this.clouds.update(dt); }
     LIGHT_PX.value = viewportH / (2 * Math.tan((c.fov * Math.PI) / 360));
     this.photo.update(Math.round(viewportH * c.aspect), viewportH);
   }
