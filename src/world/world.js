@@ -15,6 +15,7 @@ import { buildCabin, buildWindowFrame, SEATS, WIN_C } from './cabin.js';
 import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
+import { AF } from './airfieldMask.js';
 import { updateAtmosphere, sunFromTime, TZ, LIGHT, SUN_E } from './atmosphere.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
@@ -125,7 +126,8 @@ export class World {
   // photo scenery lined up (or gone): our own ground, roads, cars, buildings, trees and grass give way to the real ones
   photoReady(on) {
     this.photoOn = on;
-    for (const o of [this.ground, this.roads, this.buildings, this.trees, this.traffic?.cars?.mesh, this.grass?.mesh]) if (o) o.visible = !on;
+    for (const o of [this.roads, this.buildings, this.trees, this.traffic?.cars?.mesh]) if (o) o.visible = !on;
+    AF.photoOn.value = on ? 1 : 0;   // our ground and grass stay inside the fence; the photo mesh's lumpy airfield ground is cut away
   }
   // before the frame is drawn: shadow maps for the current view
   renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }

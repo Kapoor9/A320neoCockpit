@@ -9,6 +9,7 @@ import { CITY_LIT } from './clouds.js';
 import { ORIGIN, toEN, RUNWAYS, NET, APRONS, STANDS } from './airport.js';
 import { U } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
+import { airfieldMask } from './airfieldMask.js';
 
 // Cesium ion token for kapoor9.github.io only, read-only. A token pasted in the settings box replaces it.
 const DEFAULT_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6ImhqSm1qWTIxTS1VWVlKS28iLCJqdGkiOiJlNzY3MmQxOC00N2UzLTRiYWUtOTIyNC1jNmM4Zjc5NzRhYzEiLCJpZCI6NTY3ODMzLCJzdWIiOiJhYWthcnNoX2thcG9vcjkiLCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoiQTMyMENvY2twaXQiLCJpYXQiOjE3OTcxNzAxNTJ9.vPjIP31kU9jdhTausSrJ_hZOXD05fNWHRQztBE0I6c4';
@@ -56,6 +57,7 @@ gl_Position = projectionMatrix * mvPosition;`;
 const FRAG_HEAD = /* glsl */`
 varying vec3 vTW;
 uniform vec3 camPos, fogCol, photoLight;
+uniform sampler2D flatMask;
 uniform float fogDen, night, photoGain, cloudSh, time;
 ${ATMO_GLSL}
 // ---- the city at night, as it looks from an aircraft: the street lighting draws the city - long glowing orange and
@@ -123,6 +125,17 @@ vec3 cityLights(vec3 base, vec3 wp){
   return e;
 }`;
 const FRAG_BODY = /* glsl */`
+// inside the fence the photo mesh's ground goes (our own graded airfield is under it); its buildings stay: walls
+// (steep faces) and anything well above the ground. A dithered edge, so there is no seam line at the fence
+{ vec2 uv = vec2((vTW.x + ${SPAN / 2}.0) / ${SPAN}.0, (vTW.z + ${SPAN / 2}.0) / ${SPAN}.0);
+  float fence = (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) ? 0.0 : texture2D(flatMask, uv).g;
+  if (fence > 0.0) {
+    vec3 fn = normalize(cross(dFdx(vTW), dFdy(vTW)));
+    bool building = abs(fn.y) < 0.55 || vTW.y > 9.0;
+    float dz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (!building && fence > dz) discard;
+    if (building && vTW.y < 1.2 && fence > 0.5) discard;   // the walls' feet in the old lumpy ground
+  } }
 { vec3 base = gl_FragColor.rgb;
   // the photos' baked sunlight: dimmed under clouds; at night only moonlight and skyglow remain (cool, faint) - enough to
   // make out roofs, streets and blocks, as from a real aircraft on a moonlit night
@@ -147,7 +160,7 @@ export function startCityLights() {   // fetch the city's roads once (first time
 const matCache = new WeakMap();
 function photoMaterial(src) {
   if (matCache.has(src)) return matCache.get(src);
-  if (!MASK.value) MASK.value = flatMask();
+  if (!MASK.value) MASK.value = airfieldMask();
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time });
@@ -193,7 +206,7 @@ export class PhotoScenery {
       this.holder.add(tiles.group); this.setQuality(quality);
       this.t0 = performance.now();
       // the token is checked on the first request: a refusal shows up as an error event or as nothing loading
-      this.watch = setTimeout(() => { if (!this.loaded && this.tiles) this.fail('No scenery after 25 s — check the internet or the token'); }, 25000);
+      this.watch = setTimeout(() => { if (!this.loaded && this.tiles) this.fail('No scenery after 25 s — check the internet or the token'); }, test ? 120000 : 25000);
     } catch (e) { this.fail(String(e?.message || e)); }
   }
   // place the tiles so that the Earth at (lat, lon) lies under the frame point (e, n), turned by gamma (the flat

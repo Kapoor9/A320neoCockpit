@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { RUNWAYS, NET, STANDS, APRONS } from './airport.js';
 import { worldMaterial } from './shade.js';
+import { AF, AF_GLSL, airfieldMask } from './airfieldMask.js';
 
 const V = (e, n, y = 0) => new THREE.Vector3(e, y, -n);
 export const SHORT = (name) => name.replace(/^(Echo|Bravo|Charlie|Papa|Delta|Kilo|Golf|Mike|Tango|Sierra|Juliet|Romeo|X-ray|Yankee)\b ?/, (m, w) => ({ 'X-ray': 'X' })[w] || w[0]).replace(' ', '');
@@ -166,6 +167,7 @@ function merge(parts, attr = 'tw', n = 3) {
 }
 
 export function buildPavement() {
+  AF.afMask.value = airfieldMask();
   const group = new THREE.Group(); group.name = 'pavement';
   // ---------------- runways (with 60 m blast pads), one mesh each, markings in the shader
   const atlas = designatorAtlas();
@@ -213,8 +215,12 @@ export function buildPavement() {
   const TAXI_FRAG = /* glsl */`
     float al = vTw.x, ac = vTw.y, jd = vTw.z, aac = abs(ac);
     vec3 col = asphalt(vW.xz) * 1.08;
-    float tyre = smoothstep(3.2, 0.4, aac) * (0.6 + 0.4 * n21(vec2(al * 0.03, ac * 1.6)));   // tyre polish along the centreline
-    col = mix(col, vec3(0.08, 0.08, 0.085), tyre * 0.35);
+    // where the wheels actually run: the nose gear on the centreline, the main gears ~3.8 m either side (A320/737
+    // track 7.6 m) and wider bodies further out; rubber gum and polish build up in those bands, patchily
+    float wob = (n21(vec2(al * 0.011, 3.0)) - 0.5) * 0.9;   // pilots never sit exactly on the line
+    float tyre = smoothstep(1.3, 0.2, abs(ac - wob)) * 0.9 + smoothstep(1.1, 0.25, abs(aac - 3.8 - wob * 0.5)) + 0.55 * smoothstep(1.1, 0.25, abs(aac - 5.6 - wob * 0.5));
+    tyre = min(tyre, 1.0) * (0.45 + 0.55 * n21(vec2(al * 0.05, ac * 1.3))) * step(ac, 90.0);
+    col = mix(col, vec3(0.06, 0.06, 0.065), tyre * 0.42);
     col *= 1.0 + 0.12 * smoothstep(9.0, 11.5, aac);   // older, paler shoulders
     float yel = 0.0;
     if (ac < 90.0) {
@@ -224,7 +230,7 @@ export function buildPavement() {
     }
     yel = clamp(yel, 0.0, 1.0) * (0.75 + 0.25 * fbm(vW.xz * 1.3));
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
-    alb = col; rough = mix(mix(0.72, 0.55, tyre), 0.55, yel); nrm = bump(vW.xz, 0.12);`;
+    alb = col; rough = mix(mix(0.72, 0.5, tyre), 0.55, yel); nrm = bump(vW.xz, 0.12);`;
   const taxiMat = worldMaterial({ name: 'taxiway', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: TAXI_FRAG });
   group.add(new THREE.Mesh(merge(taxiParts), taxiMat));
 
@@ -234,12 +240,22 @@ export function buildPavement() {
   const CONCRETE_FRAG = /* glsl */`
     vec2 p = vW.xz; vec3 col = concrete(p, 7.5);
     float yel = 0.0, tyre = 0.0;
-    if (vTw.y < 90.0 && abs(vTw.y) > 0.0) { yel = band(abs(vTw.y), 0.0, 0.15) * (0.75 + 0.25 * fbm(p * 1.3)); tyre = smoothstep(3.0, 0.4, abs(vTw.y)) * 0.25; }
+    float blk = 0.0;
+    if (vTw.y < 90.0 && abs(vTw.y) > 0.0) { float a = abs(vTw.y);
+      yel = band(a, 0.0, 0.15) * (0.75 + 0.25 * fbm(p * 1.3));
+      blk = band(a, 0.15, 0.3);   // FAA practice on light concrete: a black border so the yellow reads
+      tyre = (smoothstep(1.2, 0.2, a) * 0.8 + smoothstep(1.0, 0.25, abs(a - 3.8))) * 0.3 * (0.5 + 0.5 * n21(p * 0.07)); }
+    // what aircraft leave at the stands: oil and hydraulic drips under the engines and gear at the stop points,
+    // the dark track of the lead-in line, fuel spill rings by the wing (airfieldMask.js, blue channel)
+    { float sm = texture2D(afMask, afUV(p)).b;
+      float blot = sm * (0.55 + 0.45 * fbm(p * 0.6)) * smoothstep(0.25, 0.75, fbm(p * 0.21 + 5.0) + sm * 0.4);
+      col *= 1.0 - 0.55 * blot; pvRough = mix(pvRough, 0.35, blot); }
     col = mix(col, col * 0.55, tyre);
+    col = mix(col, vec3(0.05), blk * 0.85);
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
     alb = col; rough = mix(pvRough, 0.6, yel); nrm = pvN; emis = col * vec3(1.0, 0.84, 0.6) * (0.05 + 0.55 * floods(p)) * night;`;
-  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, decl: PAVE, frag: CONCRETE_FRAG })));
-  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: CONCRETE_FRAG })));
+  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF }, decl: PAVE + AF_GLSL, frag: CONCRETE_FRAG })));
+  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF }, decl: PAVE + AF_GLSL, frag: CONCRETE_FRAG })));
 
   // ---------------- paint: holding-position markings, stand lead-in lines, stop bars
   const paint = { pos: [], col: [], idx: [] };

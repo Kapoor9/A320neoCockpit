@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { BOUNDARY, ROADS, BUILDINGS, STANDS, T3, NET, RUNWAYS, OWN_STAND } from './airport.js';
 import { worldMaterial, U } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
+import { AF, AF_GLSL, airfieldMask } from './airfieldMask.js';
 import { SHORT } from './pavement.js';
 import { airlinerGeometry, airlinerMaterial, LIVERIES } from './models.js';
 
@@ -111,8 +112,10 @@ export function buildGround() {
   c.fillStyle = 'rgb(104,114,70)'; c.beginPath(); AIRPORT.forEach(([e, n], i) => { const [x, y] = px(e, n); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); c.fill();
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 8; tex.colorSpace = THREE.SRGBColorSpace;
   const g = new THREE.PlaneGeometry(EXT * 6, EXT * 6, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, -0.15, 0);   // just under the pavement: no depth fight
-  const m = worldMaterial({ name: 'ground', uniforms: { land: { value: tex }, ext: { value: EXT } }, decl: 'uniform sampler2D land; uniform float ext;',
-    frag: `vec2 p = vW.xz; vec2 uv = vec2((p.x + ext) / (2.0 * ext), 1.0 - (ext + p.y) / (2.0 * ext));
+  AF.afMask.value = airfieldMask();
+  const m = worldMaterial({ name: 'ground', uniforms: { land: { value: tex }, ext: { value: EXT }, ...AF }, decl: 'uniform sampler2D land; uniform float ext; uniform float photoOn;' + AF_GLSL,
+    frag: `vec2 p = vW.xz; if (photoOn > 0.5 && airfield(p).g < 0.03) discard;   // photo scenery outside the fence, ours inside
+      vec2 uv = vec2((p.x + ext) / (2.0 * ext), 1.0 - (ext + p.y) / (2.0 * ext));
       vec3 base = texture2D(land, uv).rgb;
       float grass = smoothstep(0.02, 0.06, base.g - base.r);
       float f1 = detailFade(p, 0.12), f2 = detailFade(p, 0.6), f3 = detailFade(p, 2.5);
