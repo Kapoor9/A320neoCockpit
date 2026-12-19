@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -44,23 +43,7 @@ await loadFonts();
 const LITE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 
 const canvas = document.getElementById('view');
-// if the graphics card resets (WebGL context lost) step the quality down and reload, rather than leave a dead page;
-// and if the browser has switched 3D off for this site after such resets, say how to get it back
-const say = (msg) => { const l = document.getElementById('loading') || document.body.appendChild(document.createElement('div')); l.id = 'loading'; l.style.cssText += ';white-space:pre-line;text-align:center;padding:24px'; l.textContent = msg; };
-let renderer;
-try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
-catch (e) { say('3D graphics are switched off for this page.\nThe browser does this after the graphics card has reset.\n\nQuit the browser completely (Cmd+Q on a Mac) and open it again, then reload this page.'); throw e; }
-canvas.addEventListener('webglcontextlost', (e) => {
-  e.preventDefault(); try { localStorage.setItem('a320q', 'low'); } catch (er) {}
-  say('The graphics card reset while drawing the cockpit.\nQuality has been set to Low.');
-  const l = document.getElementById('loading'), b = document.createElement('button'); b.textContent = 'Reload'; b.style.cssText = 'display:block;margin:14px auto 0;padding:8px 18px;font:600 13px system-ui;cursor:pointer';
-  b.onclick = () => location.reload(); l?.appendChild(b);
-}, false);
-// shaders are compiled off the main GPU thread before the first frame (renderer.compileAsync, KHR_parallel_shader_compile):
-// compiling ~70 large programs in one go inside the first frame can stall the GPU long enough for the browser's
-// watchdog to reset it (seen on Apple M-series with Chrome); error checks only in ?debug (they force a wait per program)
-renderer.debug.checkShaderErrors = /[?&]debug\b/.test(location.search);
-let gfxReady = false, frameNo = 0;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.85, move: 0.6, fx: false } };
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
@@ -115,31 +98,11 @@ const controls = new CockpitCamera(camera, canvas, scene);
 if (window.__world) window.__cam = controls;   // test hook
 
 // Post-processing: multisampled render + ambient occlusion + tone mapping
-// the world in two depth ranges: past ~400 m, then clear the depth and draw the near part. One range from 1.5 m to
-// 40 km left a 24-bit depth buffer only ~4 cm deep at 1 km, so every runway, taxiway, apron and marking (a few cm
-// above the ground under it) fought the ground and flickered as you moved. Nothing is moved or raised: the wheels
-// still sit exactly on the pavement. The sky, clouds and contrails are drawn only in the far range, rain only near.
-const SPLIT = 400, NOSPLIT = !/[?&]split\b/.test(location.search);   // off by default for now: on some Macs (Apple M4, Chrome) the double draw reset the GPU
-function drawWorld(r) {
-  const c = world.camera, sc = world.scene, n0 = c.near, f0 = c.far, bg = sc.background, ac = r.autoClear; r.autoClear = false;
-  r.clear();
-  if (NOSPLIT) { r.render(sc, c); r.autoClear = ac; return; }
-  const farOnly = [world.sky, world.clouds?.mesh, ...(world.contrails?.trails || []).map((t) => t.mesh)].filter(Boolean), nearOnly = [world.weather?.mesh].filter(Boolean);
-  const nv = nearOnly.map((o) => o.visible); nearOnly.forEach((o) => (o.visible = false));
-  c.near = SPLIT * 0.97; c.updateProjectionMatrix(); r.render(sc, c);
-  const fv = farOnly.map((o) => o.visible); farOnly.forEach((o) => (o.visible = false)); nearOnly.forEach((o, i) => (o.visible = nv[i]));
-  r.clearDepth(); sc.background = null; c.near = n0; c.far = SPLIT; c.updateProjectionMatrix(); r.render(sc, c);
-  farOnly.forEach((o, i) => (o.visible = fv[i])); sc.background = bg; c.far = f0; c.updateProjectionMatrix(); r.autoClear = ac;
-}
 let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, slowGpu = false;
 if (!LITE) {
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
   composer = new EffectComposer(renderer, rt);
-  { const wp = new Pass(); wp.needsSwap = false; wp.render = (r, w, read) => { r.setRenderTarget(wp.renderToScreen ? null : read); drawWorld(r); }; composer.addPass(wp); }
-  // the cabin window frame, in its own depth range (world.nearCam): drawn over the view out, never fighting it
-  { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView) return; r.setRenderTarget(np.renderToScreen ? null : read);
-      const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(world.scene, world.nearCam); r.autoClear = ac; world.scene.background = bg; };
-    composer.addPass(np); }
+  composer.addPass(new RenderPass(world.scene, world.camera));
   { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; composer.addPass(cp); }
   // a bad pixel (not a number, or infinite) would be smeared into a black square by the bloom and AO passes: zero it
   composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -244,15 +207,8 @@ for (const [key, v] of Object.entries(VIEWS)) {
 const flood = [-0.45, 0.45].map((x) => { const l = new THREE.SpotLight(0xffe2b8, 0, 1.6, 0.9, 0.8, 2); l.position.set(x, 0.86, 0.36); l.target.position.set(x, 0.55, 0.05); scene.add(l, l.target); return l; });
 let night = false;
 // the cockpit's own night switch-over (panel lighting, sky behind the windows) when it gets dark outside
-// a sensible night set-up when it gets dark (as a crew would set it): dome DIM, floods and integral lighting up,
-// console lights DIM. Only knobs still at their daytime settings are touched; anything you set yourself is kept.
-function nightLightsPreset(force) {
-  if (!sim) return; const set = (id, v, day) => { const cur = sim.val(id); if (cur === undefined) return; if (force || cur === day) sim.set(id, v); };
-  set('signsIntLt.dome', 1, 2); set('floodLt-1.floodMain', 0.7, 0); set('floodLt1.floodPed', 0.65, 0); set('floodLt-1.integMain', 0.85, 1); set('signsIntLt.ovhdInteg', 0.85, 1);
-  set('lighting-1.console-1', 1, 2); set('lighting1.console1', 1, 2); sim.dirty = true; dirty = 3;
-}
 function cockpitNight(on) {
-  night = on; if (on) nightLightsPreset(false);
+  night = on;
   lighting?.setNight(on); if (sim) { sim.night = on ? 0.16 : 0; sim.dirty = true; }
   scene.traverse((o) => { if (o.userData.isSky) o.visible = !on; if (o.userData.nightOnly) o.visible = on; });
   if (scene.fog) scene.fog.color.set(on ? 0x06080c : 0xdbe3e8);
@@ -268,11 +224,10 @@ const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 let expo = 1.0; const _fl = new THREE.Vector3();
 function lightCockpit(dt) {
   const ls = lum(LIGHT.sun), lk = lum(LIGHT.sky), n = LIGHT.night;
-  lighting?.setSpill?.(n * Math.max(0, 1 - (world.pose.h || 0) / 150));
   if (n > 0.55 && !night) cockpitNight(true); else if (n < 0.45 && night) cockpitNight(false);
   const cs = WU.cloudSh.value, ks = (ls / 1.55) * cs, kk = lk / 0.42;   // under cloud the sun's direct light goes
   sun.intensity = 3.0 * ks * (1 - n); if (ls > 1e-4) sun.color.setRGB(LIGHT.sun[0] / ls, LIGHT.sun[1] / ls, LIGHT.sun[2] / ls).multiplyScalar(1).lerp(new THREE.Color(1, 0.945, 0.865), 0.15);
-  hemi.intensity = Math.max(0.04 + 0.16 * (lighting?.spill || 0), 1.0 * Math.min(1.3, kk)); if (lk > 1e-4) hemi.color.setRGB(LIGHT.sky[0] / lk, LIGHT.sky[1] / lk, LIGHT.sky[2] / lk).lerp(new THREE.Color(0xdde3e8), 0.5);
+  hemi.intensity = Math.max(0.04, 1.0 * Math.min(1.3, kk)); if (lk > 1e-4) hemi.color.setRGB(LIGHT.sky[0] / lk, LIGHT.sky[1] / lk, LIGHT.sky[2] / lk).lerp(new THREE.Color(0xdde3e8), 0.5);
   scene.environmentIntensity = Math.max(0.03, 0.5 * Math.min(1.3, kk)); bounce.intensity = Math.max(0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
@@ -313,11 +268,6 @@ drone.passPointer = () => stick.on;
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
   h.textContent = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit'; document.body.appendChild(h); }
-{ const b = document.createElement('button'); b.id = 'ckpt-lt-btn'; b.textContent = 'Cockpit lights'; b.title = 'Night lighting: dome, panel floods, integral and console lights (needs aircraft power; again: all off)';
-  b.onclick = () => { if (!sim) return; const on = !b.classList.contains('sel'); b.classList.toggle('sel', on);
-    if (on) { nightLightsPreset(true); sim.set('signsIntLt.dome', 0); }
-    else { for (const [id, v] of [['signsIntLt.dome', 2], ['floodLt-1.floodMain', 0], ['floodLt1.floodPed', 0], ['lighting-1.console-1', 2], ['lighting1.console1', 2]]) sim.set(id, v); }
-    dirty = 3; }; bar.appendChild(b); }
 { const b = document.createElement('button'); b.id = 'night-btn'; b.textContent = 'Night'; b.title = 'Jump to 22:00 (again: back to 13:00)'; b.onclick = () => setNight(!night); bar.appendChild(b); }
 // time of day: a slider in local time at the airport
 var updTod = () => {};
@@ -388,8 +338,6 @@ setQuality(true);
 let tPrev = performance.now(), sysAcc = 0, frameMs = 16;
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
 renderer.setAnimationLoop(() => {
-  if (!gfxReady) { tPrev = performance.now(); return; }
-  if (++frameNo === 1 || frameNo === 30 || frameNo === 300) console.info(`frame ${frameNo} at ${Math.round(performance.now())} ms`);   // where a graphics reset happens, if one does
   const now = performance.now(), dt = Math.min(0.1, (now - tPrev) / 1000); tPrev = now;
   // a slow computer: the contact-shadow pass (the costliest) is dropped so the world keeps moving smoothly
   frameMs = frameMs * 0.97 + dt * 1000 * 0.03;
@@ -431,10 +379,10 @@ renderer.setAnimationLoop(() => {
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
   world.renderShadows(renderer);
   if (composer) composer.render();
-  else { drawWorld(renderer); if (world.cabinView) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
+  else { renderer.clear(); renderer.render(world.scene, world.camera); renderer.clearDepth(); renderer.render(scene, camera); }
   dirty = Math.max(0, dirty - 1);
 });
-say('Preparing graphics…');
+document.getElementById('loading')?.remove();
 
 window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, setTime, composer, world, invalidate: () => (dirty = 3) };
 let screens = null; try { screens = paintDisplays(scene, refs); dirty = 3; } catch (e) { console.error('displays', e); }
@@ -451,7 +399,7 @@ systems = new Systems(sim, { ...lighting, screens }); sim.systems = systems;
 const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
 systems.atc = new AtcPilot(sim, systems);   // hold SPACE to talk to Ground / Tower
-own = new Ownship(world, sim, systems); systems.own = own; if (window.__world) window.__own = own;
+own = new Ownship(world, sim, systems); systems.own = own;
 try { makeFlyPanel({ sim, systems, own, stick, drone }); } catch (e) { console.error('fly panel', e); }
 // the live map / flight planner, and a small flight-mode strip at the bottom of the screen (FMA: LOC / G/S go green)
 const fmap = new FlightMap(own);
@@ -479,7 +427,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-v';
+{ const BUILD = '20-Dec-w';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
@@ -495,12 +443,3 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
       `memory ${mb} / ${max} MB · cameras ${t.cameras.length} (all-round x${ph.scoutK})`;
   }, 500);
 }
-
-// compile every shader before drawing anything: the world (its sky, ground, buildings, aircraft) and the cockpit
-(async () => {
-  const t0 = performance.now();
-  try { world.camera.updateMatrixWorld(); await renderer.compileAsync(world.scene, world.camera); await renderer.compileAsync(scene, camera); }
-  catch (e) { console.warn('shader warm-up', e); }
-  console.info(`shaders ready in ${Math.round(performance.now() - t0)} ms`);
-  gfxReady = true; dirty = 3; document.getElementById('loading')?.remove();
-})();

@@ -105,10 +105,7 @@ export class World {
     // your own aircraft, seen from outside (drone view); it always casts its shadow
     this.ownGear = { value: 1 }; this.own = new THREE.Group(); this.ownSimple = new THREE.Mesh(this.airliner.geo, airlinerMaterial(this.ownGear)); this.ownSimple.frustumCulled = false; this.ownSimple.layers.set(1); this.own.add(this.ownSimple); this.scene.add(this.own);
     this.ownShown = false;
-    this.ownLights = new OwnLights(this); this.cabin = buildCabin(); this.cabinSeats = SEATS; this.own.add(this.cabin); this.winFrame = buildWindowFrame(); this.own.add(this.winFrame);
-    // the window frame inches from your eye is drawn in a pass of its own (nearCam, layer 2): one camera spanning 1 cm to
-    // 40 km left the depth buffer so coarse that the apron and the ground under it fought (whole aprons flashing dark)
-    this.winFrame.traverse((o) => o.layers.set(2)); this.nearCam = new THREE.PerspectiveCamera(68, 1, 0.012, 30); this.nearCam.matrixAutoUpdate = false; this.nearCam.layers.set(2); this.extState = {};
+    this.ownLights = new OwnLights(this); this.cabin = buildCabin(); this.cabinSeats = SEATS; this.own.add(this.cabin); this.winFrame = buildWindowFrame(); this.own.add(this.winFrame); this.extState = {};
     // what casts shadows: buildings, the terminal and tower, jet bridges, trees, aircraft (yours too, also from the cockpit)
     this.scene.traverse((o) => { if (o.isMesh && !/^(ground|sky)$/.test(o.name) && (o.isInstancedMesh || o.parent?.name === 'buildings' || o.parent?.parent?.name === 'buildings' || o === this.parked)) o.layers.enable(1); });
     for (const o of [this.parked, this.traffic.mesh]) o.layers.enable(1);
@@ -177,7 +174,7 @@ export class World {
     this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the window you sit by and the view out
     { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) { this.winFrame.position.set(-1.83, 4.22, S.win); this.winFrame.updateMatrixWorld(); WIN_C.value.set(0, 0, -0.095).applyMatrix4(this.winFrame.matrixWorld); } }
     CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { CABIN_CUT.win.value = (SEATS[this.cabinView.seat] || SEATS[0]).win; }
-    const near = this.cabinView ? 0.45 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
+    const near = this.cabinView ? 0.015 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
     if (this.cabinView) {   // a window seat in the cabin: { seat, yaw, pitch } relative to the aircraft
@@ -194,8 +191,6 @@ export class World {
     } else c.matrix.copy(this.cockpitToWorld()).multiply(cockpitCam.matrixWorld);
     c.updateMatrixWorld(true);
     c.matrixWorldInverse.copy(c.matrixWorld).invert();
-    { const n = this.nearCam; if (n.fov !== c.fov || n.aspect !== c.aspect) { n.fov = c.fov; n.aspect = c.aspect; n.updateProjectionMatrix(); }
-      n.matrix.copy(c.matrix); n.matrixWorld.copy(c.matrixWorld); n.matrixWorldInverse.copy(c.matrixWorldInverse); }
     if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert().multiply(c.matrixWorld);   // eye space -> aircraft, in double precision
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night;
