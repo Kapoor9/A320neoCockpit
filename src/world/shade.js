@@ -143,7 +143,11 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   float F = 0.04 + 0.96 * pow(1.0 - max(dot(h, v), 0.0), 5.0), k = a * 0.5;
   float G = (nl / (nl * (1.0 - k) + k)) * (nv / (nv * (1.0 - k) + k));
   vec3 spec = sunCol * min(D * F * G / max(4.0 * nl * nv, 1e-3), 30.0) * nl;
-  vec3 amb = mix(gndCol, skyCol, n.y * 0.5 + 0.5) * ao;
+  // sky light from the direction the surface faces (a wall facing the sunset glows warm, the other side stays blue):
+  // the physical sky's radiance a little above the normal, kept near the sky's average so the sun's halo can't flare
+  vec3 skyN = skyCol;
+  if (night < 0.99) { vec3 sd2 = normalize(vec3(n.x, max(n.y, 0.0) + 0.55, n.z)); skyN = mix(skyCol, clamp(skyRad(sd2) * 0.85, skyCol * 0.45, skyCol * 1.8), 0.65 * (1.0 - night)); }
+  vec3 amb = mix(gndCol, skyN, n.y * 0.5 + 0.5) * ao;
   float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
   // reflections of the real sky (the physical sky table) - a wet runway mirrors the sunset; below the horizon the ground
   vec3 rv = reflect(-v, n);
