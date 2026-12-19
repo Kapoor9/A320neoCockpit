@@ -21,6 +21,7 @@ import { buildJetBridge } from './jetbridge.js';
 import { Weather } from './weather.js';
 import { buildFloods } from './floods.js';
 import { ApronProps } from './apronProps.js';
+import { Contrails } from './contrails.js';
 import { updateAtmosphere, sunFromTime, TZ, LIGHT, SUN_E } from './atmosphere.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
@@ -83,6 +84,7 @@ export class World {
     this.weather = new Weather(this);   // clear / overcast / rain (weather.js)
     this.scene.add(buildFloods());   // apron floodlight masts
     this.props = new ApronProps(this);   // windsocks, the docking guidance board
+    this.contrails = new Contrails(this.scene);   // traffic at cruise drawing contrails overhead
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
     const bld = buildBuildings(); this.buildings = bld; this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
@@ -181,7 +183,7 @@ export class World {
     if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert().multiply(c.matrixWorld);   // eye space -> aircraft, in double precision
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night;
-    this.props?.update(t);
+    this.props?.update(t); this.contrails?.update(this.weather?.mode === 'clear');
     if (this.apronTraffic) for (const v of this.apronTraffic) {   // drive the road behind the stand: 160 m, wrapping out of sight
       const L = 160, x = ((v.off + t * v.speed) % L) - L / 2, dir = v.lane ? -1 : 1;
       v.mesh.position.set(dir * x, 0, v.lane ? 46.5 : 43.0);   // the tail-of-stand road, just behind the parked tails v.mesh.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
