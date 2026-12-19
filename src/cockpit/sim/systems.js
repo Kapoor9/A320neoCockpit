@@ -169,7 +169,7 @@ export class Systems {
         let n1t = tla >= 0 ? 19.6 + (tla <= 22 ? tla / 22 * 61 : tla <= 33 ? 80.6 + (tla - 22) / 11 * 6.4 : 87 + (tla - 33) / 12 * 6) : 19.6 + (-tla / 14) * 52;
         // A/THR active (levers between IDLE and the CL detent): it sets N1 between idle and the lever's own N1
         if (S.athrCmd != null && tla >= 0 && tla <= 25) n1t = 19.6 + Math.min(1, Math.max(0, S.athrCmd)) * (Math.min(tla, 22) / 22) * 61 + (tla > 22 ? Math.min(1, Math.max(0, S.athrCmd)) * (tla - 22) / 11 * 6.4 : 0);
-        const up = n1t > E.n1; E.n1 = approach(E.n1, n1t, up ? 0.35 : 0.25, dt);
+        const up = n1t > E.n1, mid = Math.max(0, Math.min(1, (E.n1 - 25) / 30)); E.n1 = approach(E.n1, n1t, up ? 0.2 + 0.45 * mid * mid * (3 - 2 * mid) : 0.25, dt);   // a turbofan spools slowly off idle, then fast through the mid range (idle to go-around thrust in ~6-8 s)
         E.n2 = 60.2 + (E.n1 - 19.6) * 0.47; E.egt = approach(E.egt, 460 + (E.n1 - 19.6) * 4.5, 0.4, dt); E.ff = 240 + Math.pow(Math.max(0, E.n1 - 19.6) / 74, 1.7) * 5200;
       }
       E.oilP = approach(E.oilP, E.n2 > 5 ? 20 + E.n2 * 0.9 : 0, 0.5, dt); E.oilT = approach(E.oilT, E.running ? 75 : 20, 0.01, dt);
