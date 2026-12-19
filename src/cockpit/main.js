@@ -54,6 +54,11 @@ if (DIAG) { let last = null; try { last = JSON.parse(localStorage.getItem('a320d
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { if (DIAG) diagSay((diagBox.textContent ? diagBox.textContent + '\n\n' : '') + 'Chrome has 3D switched off right now: quit Chrome (Cmd+Q), reopen, open this link again.'); throw e; }
+// Every visit after the first one reset Chrome's 3D on the user's Mac (a fresh Chrome profile loaded fine, once):
+// what a later visit has and the first one has not is Chrome's saved copy of the compiled shaders. So each visit's
+// shaders carry a different tag, and Chrome builds them fresh every time, exactly as on that first visit.
+{ const gl = renderer.getContext(), src = gl.shaderSource.bind(gl), tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  gl.shaderSource = (sh, code) => src(sh, code + '\n// visit ' + tag + '\n'); }
 if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try { d = JSON.parse(localStorage.getItem('a320diag') || 'null'); if (d) { d.lost = true; localStorage.setItem('a320diag', JSON.stringify(d)); } } catch (e) { /* none */ }
   diagSay(d ? `GRAPHICS CARD RESET at step ${d.i}: ${d.name}\n\nPlease send me a screenshot of this.` : 'GRAPHICS CARD RESET before the self-test started.\nPlease send me a screenshot of this.'); });
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
@@ -459,7 +464,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z4';
+{ const BUILD = '20-Dec-z5';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
