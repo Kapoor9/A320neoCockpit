@@ -127,6 +127,10 @@ export class Ownship {
     else {
       fm.step(dt, inp);
       this.m = fm.mainGear(); const I = fm.info(); this.hdg = I.hdg; this.u = I.u;
+      // carbon brakes heat with the energy they absorb (brake pressure x wheel speed, on the ground) and cool over
+      // minutes: after a hard stop from landing speed they glow dull red in the dark
+      const bw = I.onGround ? Math.max(inp.brakeL, inp.brakeR) * Math.abs(I.u || 0) : 0;
+      this.brakeT = Math.max(0, (this.brakeT || 0) + bw * dt * 0.0009 - (this.brakeT || 0) * dt / 420);
     }
     // where on the Earth; the ground level near the destination (its elevation); the autopilot for the next frame
     const I2 = fm.info(); this.nav.step(dt, I2.vel);

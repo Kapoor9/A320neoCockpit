@@ -27,7 +27,7 @@ import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
-import { FLEX } from '../world/ownModel.js';
+import { FLEX, BRAKE_T } from '../world/ownModel.js';
 import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
 import { GLASS_U } from './glass.js';
 import { RAIN_U, WX } from '../world/weather.js';
@@ -239,7 +239,7 @@ function lightCockpit(dt) {
   }
   if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
-  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.weather.update(dt, ias); if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000; }
+  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.weather.update(dt, ias); if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000; }
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
 // hold-to-look while flying turns your head in the cockpit, or at a window seat; the wheel zooms either way
@@ -408,7 +408,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-b';
+{ const BUILD = '20-Dec-c';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
