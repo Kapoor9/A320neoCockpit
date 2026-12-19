@@ -46,6 +46,7 @@ const canvas = document.getElementById('view');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.85, move: 0.6, fx: false } };
+try { if (!localStorage.getItem('a320q-reset1')) { localStorage.removeItem('a320q'); localStorage.setItem('a320q-reset1', '1'); } } catch (e) { /* no storage */ }   // undo the forced Low quality of builds 20-Dec-t..v
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
 if (!QUALITY[qName]) qName = 'high';
 let DPR_FULL = Math.min(window.devicePixelRatio, QUALITY[qName].dpr), DPR_MOVE = QUALITY[qName].move;
