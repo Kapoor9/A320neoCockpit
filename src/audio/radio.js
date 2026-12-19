@@ -44,7 +44,7 @@ function startVoice() {
     for (const j of V.jobs.values()) j.end('no voice'); V.jobs.clear();
     window.dispatchEvent(new Event('radio-voice-ready'));
   };
-  const dog = setInterval(() => { if (V.state === 'loading' && performance.now() - lastSign > 40000) failed('voice stalled at: ' + V.step); else if (V.state !== 'loading') clearInterval(dog); }, 2000);
+  const dog = setInterval(() => { if (V.state === 'loading' && performance.now() - lastSign > 150000) failed('voice stalled at: ' + V.step); else if (V.state !== 'loading') clearInterval(dog); }, 2000);
   w.onerror = (e) => { e.preventDefault?.(); failed(e.message || 'worker error'); };
   w.onmessage = (e) => {
     const m = e.data;

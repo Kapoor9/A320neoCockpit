@@ -19,14 +19,21 @@ export function makeLighting(scene, { dome, flood, invalidate }) {
     for (const m of atlasMats) m.emissive.setRGB(0.85 * lv.main * k, 0.78 * lv.main * k, 0.64 * lv.main * k); };
   env.setIntegral = (o, m) => { if (o === lv.ovhd && m === lv.main) return; lv = { ovhd: o, main: m }; applyIntegral(); invalidate(); };
   // dome light (the day fill light is separate and only on in daylight)
-  let domeLv = 0; const domeApply = () => { dome.intensity = (env.night ? 0 : 0.45) + domeLv * 0.55; };
+  // the dome is a broad 2x LED panel in the ceiling: on BRT it lights the whole cockpit evenly, like a room light
+  dome.distance = 4.2; dome.color.set(0xfff1de);
+  let domeLv = 0; const domeApply = () => { dome.intensity = (env.night ? 0 : 0.45) + domeLv * 3.2; };
   env.setDome = (k) => { if (k === domeLv) return; domeLv = k; domeApply(); invalidate(); };
   // flood lights: main panel (under the glareshield) and pedestal
-  const ped = new THREE.SpotLight(0xffe2b8, 0, 1.4, 0.75, 0.7, 2); ped.position.set(0, 0.86, 0.32); ped.target.position.set(0, 0.42, 0.75); scene.add(ped, ped.target);
-  let fl = [-1, -1]; env.setFlood = (a, b) => { if (a === fl[0] && b === fl[1]) return; fl = [a, b]; flood.forEach((l) => (l.intensity = a * 0.32)); ped.intensity = b * 0.3; invalidate(); };
+  // the glareshield's underside carries a row of flood lamps: two over the pilots' panels (main.js) and two wider
+  // ones washing the centre panel and the outer edges; the pedestal flood hangs under the centre glareshield
+  for (const l of flood) { l.distance = 2.4; l.angle = 1.0; l.penumbra = 0.9; }
+  const ped = new THREE.SpotLight(0xffe2b8, 0, 1.9, 0.85, 0.8, 2); ped.position.set(0, 0.86, 0.32); ped.target.position.set(0, 0.42, 0.75); scene.add(ped, ped.target);
+  let fl = [-1, -1]; env.setFlood = (a, b) => { if (a === fl[0] && b === fl[1]) return; fl = [a, b]; flood.forEach((l) => (l.intensity = a * 1.5)); ped.intensity = b * 1.3; invalidate(); };
   // console / floor lights each side
-  const cons = [-1, 1].map((s) => { const l = new THREE.PointLight(0xffe6c4, 0, 0.9, 2); l.position.set(s * 0.72, 0.42, 0.75); scene.add(l); return l; });
-  let cl = [-1, -1]; env.setConsole = (k) => { if (k[0] === cl[0] && k[1] === cl[1]) return; cl = k; cons.forEach((l, i) => (l.intensity = k[i] * 0.18)); invalidate(); };
+  const cons = [-1, 1].map((s) => { const l = new THREE.PointLight(0xffe6c4, 0, 1.3, 2); l.position.set(s * 0.72, 0.42, 0.75); scene.add(l); return l; });
+  let cl = [-1, -1]; env.setConsole = (k) => { if (k[0] === cl[0] && k[1] === cl[1]) return; cl = k; cons.forEach((l, i) => (l.intensity = k[i] * 0.7)); invalidate(); };
+  // at night the apron floodlights spill in through the windows: a dim warm lift of the sky light (no extra lamp)
+  env.setSpill = (k) => { env.spill = k; };
   env.setCompass = () => {};
   // exterior: light pools on the apron ahead (additive discs), beacon / strobe flashes
   const pool = (w, d, x, z, col) => {
