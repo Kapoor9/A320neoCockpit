@@ -5,12 +5,13 @@
 import * as THREE from 'three';
 import { U } from './shade.js';
 import { CLOUD } from './clouds.js';
-import { setVisibility } from './atmosphere.js';
+import { setVisibility, setFog } from './atmosphere.js';
 
 export const WX = {
   clear: { cov: 0.42, base: 1600, top: 3300, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
   overcast: { cov: 0.88, base: 900, top: 2700, vis: 22, rain: 0, wkt: 14, gust: 5, label: 'Overcast' },
   rain: { cov: 0.97, base: 550, top: 3200, vis: 6, rain: 1, wkt: 18, gust: 9, label: 'Rain' },
+  fog: { cov: 0.0, base: 1600, top: 3300, vis: 25, fog: 0.35, rain: 0, wkt: 3, gust: 1, label: 'Fog (CAT III)' },   // 350 m: the approach lights before the runway
 };
 export const RAIN_U = { rainAmt: { value: 0 } };   // for the windshield drops
 
@@ -52,7 +53,9 @@ export class Weather {
     for (const key of ['cov', 'base', 'top', 'vis', 'rain', 'wkt', 'gust']) c[key] += (T[key] - c[key]) * k;
     CLOUD.coverage = c.cov; CLOUD.base = c.base; CLOUD.top = c.top;
     const cu = this.world.clouds?.u; if (cu) { cu.cCov.value = c.cov; cu.cBase.value = c.base; cu.cTop.value = c.top; }
-    if (Math.abs(c.vis - (this._vis ?? -1)) > 0.05) { this._vis = c.vis; setVisibility(c.vis); }
+    // haze and fog change the atmosphere tables (a costly rebuild): only in a few steps, not every frame
+    if (Math.abs(c.vis - (this._vis ?? -1)) > Math.max(0.3, c.vis * 0.25) || (Math.abs(c.vis - T.vis) < 0.05 && this._vis !== T.vis)) { this._vis = c.vis; setVisibility(c.vis); }
+    const fogT = T.fog || 0; if (this._fog !== fogT) { this._fog = fogT; setFog(fogT); U.fogDen.value = fogT ? 2.13 / (fogT * 1000) : 0.00019; }   // fog arrives at once (and lights glow in it at night)
     // the ground: wet in about a minute of rain, dry in about four
     U.wet.value = Math.max(0, Math.min(1, U.wet.value + (c.rain > 0.5 ? dt / 60 : -dt / 240)));
     // wind from about 300 degrees (the usual for these airports' main runways is near), with smooth gusts and

@@ -24,7 +24,7 @@ const SUN_RADIUS = 0.00465;   // radians
 
 export const ATMO = {   // uniforms for the sky dome and the aerial perspective
   skyTex: { value: null }, trTex: { value: null }, sunAz: { value: 0 }, camH: { value: 0 }, exposureSky: { value: 1 },
-  mieK: { value: 14 }, sunDisc: { value: new THREE.Vector3(1, 1, 1) },
+  mieK: { value: 14 }, fogE: { value: 0 }, sunDisc: { value: new THREE.Vector3(1, 1, 1) },
   cloudSun: { value: new THREE.Color(1.6, 1.4, 1.1) },   // sunlight at cloud height (above most of the haze): brighter and later at sunset
 };
 
@@ -33,9 +33,13 @@ let mieK = 14;   // haze: x the clean-air Mie (25 ~ 35 km visibility, a normal h
 export function setVisibility(km) {   // Koschmieder: extinction 3.912 / visibility, minus the clean air's own part
   const ext = 3.912 / Math.max(0.3, km) - 0.0115; mieK = Math.max(1, ext / (MIE_S0 + MIE_A0)); ATMO.mieK.value = mieK; dirty = true;
 }
+// fog: a shallow layer of droplets (scale height 120 m) - white, it scatters and hardly absorbs; above it the sun
+let fogE = 0; const FOG_H = 0.12;
+export function setFog(visKm) { fogE = visKm > 0 ? Math.max(0, 3.912 / visKm - 0.05) : 0; ATMO.fogE.value = fogE; dirty = true; }
+const fogAt = (h) => (fogE ? fogE * Math.exp(-Math.max(0, h) / FOG_H) : 0);
 function ext(h, out) {   // extinction per km at height h (km), per colour
-  const r = Math.exp(-h / RAY_H), m = Math.exp(-h / MIE_H) * mieK, o = Math.max(0, 1 - Math.abs(h - 25) / 15);
-  for (let i = 0; i < 3; i++) out[i] = RAY[i] * r + (MIE_S0 + MIE_A0) * m + OZ[i] * o;
+  const r = Math.exp(-h / RAY_H), m = Math.exp(-h / MIE_H) * mieK, o = Math.max(0, 1 - Math.abs(h - 25) / 15), f = fogAt(h);
+  for (let i = 0; i < 3; i++) out[i] = RAY[i] * r + (MIE_S0 + MIE_A0) * m + OZ[i] * o + f;
   return out;
 }
 // distance along a ray from radius r with cosine mu to the sphere of radius R (-1: missed)
@@ -85,7 +89,7 @@ function buildMultiScatter() {
         const thr = [1, 1, 1];
         for (let k = 0; k < n; k++) {
           const t = (k + 0.5) * dt, px = d[0] * t, py = r + d[1] * t, pz = d[2] * t, rr = Math.hypot(px, py, pz), hh = rr - RG;
-          ext(hh, e); const sr = Math.exp(-hh / RAY_H), sm = Math.exp(-hh / MIE_H) * MIE_S0 * mieK;
+          ext(hh, e); const sr = Math.exp(-hh / RAY_H), sm = Math.exp(-hh / MIE_H) * MIE_S0 * mieK + fogAt(hh) * 0.985;
           const muSp = (px * sun[0] + py * sun[1] + pz * sun[2]) / rr; T(rr, muSp, tS);
           for (let c = 0; c < 3; c++) {
             const sc = RAY[c] * sr + sm, st = Math.exp(-e[c] * dt), w = (1 - st) / Math.max(e[c], 1e-9);
@@ -133,7 +137,7 @@ function buildSkyView(hKm, muS) {
       for (let k = 0; k < n; k++) {
         const t0 = L * (k / n) ** 1.6, t1 = L * ((k + 1) / n) ** 1.6, t = (t0 + t1) / 2, dt = t1 - t0;   // denser steps near you, where the haze is
         const px = d[0] * t, py = r + d[1] * t, pz = d[2] * t, rr = Math.hypot(px, py, pz), hh = rr - RG;
-        ext(hh, e); const sr = Math.exp(-hh / RAY_H), sm = Math.exp(-hh / MIE_H) * MIE_S0 * mieK;
+        ext(hh, e); const sr = Math.exp(-hh / RAY_H), sm = Math.exp(-hh / MIE_H) * MIE_S0 * mieK + fogAt(hh) * 0.985;
         const muSp = (px * sun[0] + py * sun[1]) / rr; T(rr, muSp, tS); MS(rr, muSp, m);
         for (let c = 0; c < 3; c++) {
           const sR = RAY[c] * sr, S = tS[c] * (sR * pr + sm * pm) + m[c] * (sR + sm), st = Math.exp(-e[c] * dt);
@@ -232,7 +236,7 @@ export const TZ = tzOf;
 
 // GLSL shared by the sky dome and the aerial perspective
 export const ATMO_GLSL = /* glsl */`
-uniform sampler2D skyTex, trTex; uniform float sunAz, camH, mieK;
+uniform sampler2D skyTex, trTex; uniform float sunAz, camH, mieK, fogE;
 vec2 skyUV(vec3 d){
   float el = asin(clamp(d.y, -1.0, 1.0)), az = abs(atan(d.z, d.x) - sunAz); az = az > 3.14159265 ? 6.2831853 - az : az;
   float v = 0.5 + sign(el) * sqrt(abs(el) / 1.5707963) * 0.5;
@@ -247,7 +251,8 @@ vec3 odSlant(float h0, float dy, float d){   // optical depth (per colour) over 
   float ma = ${(MIE_S0 + MIE_A0).toFixed(6)} * mieK;
   float kr = abs(dy) > 1e-4 ? ${RAY_H.toFixed(1)} * (1.0 - exp(-dy * d / ${RAY_H.toFixed(1)})) / dy : d;
   float km = abs(dy) > 1e-4 ? ${MIE_H.toFixed(1)} * (1.0 - exp(-dy * d / ${MIE_H.toFixed(1)})) / dy : d;
-  return R * exp(-h0 / ${RAY_H.toFixed(1)}) * kr + vec3(ma) * exp(-h0 / ${MIE_H.toFixed(1)}) * km;
+  float kf = abs(dy) > 1e-4 ? ${FOG_H} * (1.0 - exp(-dy * d / ${FOG_H})) / dy : d;
+  return R * exp(-h0 / ${RAY_H.toFixed(1)}) * kr + vec3(ma) * exp(-h0 / ${MIE_H.toFixed(1)}) * km + vec3(fogE * exp(-h0 / ${FOG_H}) * kf);
 }
 vec3 aerial(vec3 c, vec3 wp, vec3 cam){
   vec3 v = wp - cam; float dm = length(v); vec3 d = v / max(dm, 1e-3); float dk = dm * 0.001;

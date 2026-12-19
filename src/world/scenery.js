@@ -88,7 +88,7 @@ export function buildSky() {
         vec3 mU = normalize(cross(mDir, vec3(0.0, 1.0, 0.0))); float mx = dot(d - mDir, mU) / 0.0048;
         float disc = 1.0 - smoothstep(0.0042, 0.0048, md), phase = smoothstep(-0.55, -0.35, mx);
         nc += vec3(0.95, 0.93, 0.86) * disc * mix(0.035, 1.6, phase) + vec3(0.06, 0.065, 0.08) * exp(-md * 22.0) + vec3(0.02, 0.022, 0.03) * exp(-md * 4.0);
-        c += nc * night;
+        c += nc * night * exp(-fogE * 0.4);   // no stars through fog
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
