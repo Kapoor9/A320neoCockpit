@@ -62,6 +62,12 @@ if (/[?&]log\b/.test(location.search)) {
   addEventListener('error', (e) => add('ERROR ' + (e.message || e.target?.src || e.target?.href || 'resource') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')), true);
   addEventListener('unhandledrejection', (e) => add('REJECT ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
   for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { add(k.toUpperCase() + ' ' + a.map((x) => (x && x.message) || String(x)).join(' ').slice(0, 400)); o.apply(console, a); }; }
+  { const o = console.log, oi = console.info; console.log = (...a) => { const t = a.join(' '); if (/context|webgl/i.test(t)) add('LOG ' + t); o.apply(console, a); }; console.info = (...a) => { add('INFO ' + a.join(' ').slice(0, 200)); oi.apply(console, a); }; }
+  const t0 = performance.now(); let frames = 0; const tick = () => { frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+  addEventListener('DOMContentLoaded', () => { const cv = document.getElementById('view');
+    cv.addEventListener('webglcontextlost', () => { const r = window.cockpit?.renderer; add(`CONTEXT LOST at ${Math.round(performance.now() - t0)} ms, page frame ${frames}, canvas ${cv.width}x${cv.height}, dpr ${devicePixelRatio}` + (r ? `, gl frame ${r.info.render.frame}, textures ${r.info.memory.textures}, geometries ${r.info.memory.geometries}, programs ${r.info.programs?.length}` : '') + (performance.memory ? `, JS heap ${Math.round(performance.memory.usedJSHeapSize / 1e6)} MB` : '')); });
+    cv.addEventListener('webglcontextrestored', () => add('context restored')); });
+  setInterval(() => { const r = window.cockpit?.renderer; if (r && !r.getContext().isContextLost()) document.title = 'ok ' + r.info.render.frame; }, 1000);
   add('log on · ' + navigator.userAgent);
 }
 </script>
