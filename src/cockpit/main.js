@@ -387,7 +387,7 @@ renderer.setAnimationLoop(() => {
   if (key !== lastKey) { lastKey = key; dirty = Math.max(dirty, 1); }
   // the world moves (traffic, your own aircraft): draw every frame
   world.frame(camera, now / 1000, renderer.domElement.height); lightCockpit(dt);
-  if (DIAG) diagFrame(now);
+  if (!diag?.done) diagFrame(now);   // staged start (see the end of this file)
   world.reflections?.render(renderer, world.camera, qName);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
   if (!DIAG || diag?.shadows) world.renderShadows(renderer);
@@ -440,7 +440,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-y';
+{ const BUILD = '20-Dec-z';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
@@ -457,6 +457,10 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   }, 500);
 }
 
+// ---- staged start: the cockpit first, then the effects and the world one piece every 0.15 s (~7 s in all), so the
+// graphics card never gets every texture, model and shader of the whole airport in its first few frames. All at once,
+// Chrome on Apple M-series Macs reset the GPU ("context lost") within a second of loading and then blocked 3D for the
+// site; switched on piece by piece, the same scene runs. ?diag does the same slowly (2.5 s a step) and shows each step.
 // ---- the ?diag self-test: everything off, then each piece on in turn (about 2.5 s each), each step noted first
 let diag = null;
 function diagFrame(now) {
@@ -470,11 +474,12 @@ function diagFrame(now) {
     diag.steps.push(['everything on', () => {}]);
   }
   for (const o of diag.hidden) o.visible = false;
-  const want = Math.min(diag.steps.length - 1, Math.floor((now - diag.t) / 2500));
+  const want = Math.min(diag.steps.length - 1, Math.floor((now - diag.t) / (DIAG ? 2500 : 150)));
   while (diag.i < want) {
     diag.i++; const [name, on] = diag.steps[diag.i];
     try { localStorage.setItem('a320diag', JSON.stringify({ i: diag.i, name, of: diag.steps.length })); } catch (e) { /* no storage */ }
     console.info(`diag step ${diag.i}/${diag.steps.length - 1}: ${name}`); on(); dirty = 3;
+    if (!DIAG && diag.i === diag.steps.length - 1) { diag.done = true; diag.shadows = true; setQuality(true); if (gradePass) gradePass.enabled = true; }
     diagSay(diag.i === diag.steps.length - 1 ? 'Self-test finished: everything is on and the graphics card did not reset.\nPlease send me a screenshot of this.' : `Self-test step ${diag.i} of ${diag.steps.length - 1}\n${name}`);
   }
 }
