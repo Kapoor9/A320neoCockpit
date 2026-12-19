@@ -375,6 +375,7 @@ renderer.setAnimationLoop(() => {
   if (key !== lastKey) { lastKey = key; dirty = Math.max(dirty, 1); }
   // the world moves (traffic, your own aircraft): draw every frame
   world.frame(camera, now / 1000, renderer.domElement.height); lightCockpit(dt);
+  world.reflections?.render(renderer, world.camera, qName);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
   world.renderShadows(renderer);
   if (composer) composer.render();
@@ -426,7 +427,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-n';
+{ const BUILD = '20-Dec-p';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

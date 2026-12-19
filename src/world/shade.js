@@ -28,6 +28,7 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   photoLight: { value: new THREE.Vector3(1, 1, 1) },
   wet: { value: 0 }, rain: { value: 0 },
   fMap: { value: null },   // apron floodlight masts (floods.js)
+  reflTex: { value: null }, reflMat: { value: new THREE.Matrix4() }, reflOn: { value: 0 }, reflPass: { value: 0 },   // wet-ground mirror (reflect.js)
   cMap: { value: null }, cParams: { value: new THREE.Vector4(1600, 3300, 0.42, 26000) }, cOn: { value: 0 },   // cloud cover map (clouds.js) for their shadows   // weather: how wet the ground is (dries slowly), how hard it is raining   // the light now vs the light the photo scenery was taken in
   ...ATMO,
 };
@@ -120,13 +121,15 @@ vec3 floodLight(vec3 alb, vec3 n, float rough, vec3 wp){
 // lit colour: sun (shadowed) with a GGX glint, sky light from above, ground bounce from below, sky reflection
 // rain on the ground: porous surfaces (concrete, asphalt, grass) darken as they soak, everything gets glossier,
 // water gathers in the low spots (puddles: a thin mirror over the darkened surface) and the raindrops ring them
+uniform sampler2D reflTex; uniform mat4 reflMat; uniform float reflOn, reflPass;
+float gPud = 0.0;
 float wetMask(vec3 wp, vec3 n){ return wet * smoothstep(0.55, 0.85, n.y) * step(wp.y, 30.0); }
 vec3 wetten(inout vec3 alb, inout vec3 n, inout float rough, vec3 wp){
   float w = wetMask(wp, n); if (w <= 0.0) return n;
   float porous = smoothstep(0.35, 0.8, rough);
   alb *= mix(1.0, 0.52, w * porous); rough = mix(rough, rough * 0.32 + 0.04, w);
   float pm = smoothstep(0.58, 0.72, fbm(wp.xz * 0.045) * 0.75 + fbm(wp.xz * 0.6) * 0.25 + (w - 1.0) * 0.4) * w;
-  alb *= mix(1.0, 0.4, pm); rough = mix(rough, 0.02, pm);
+  alb *= mix(1.0, 0.4, pm); rough = mix(rough, 0.02, pm); gPud = pm;
   if (rain > 0.0 && pm > 0.0) {   // ripples: one drop per 0.3 m cell, rings spreading and fading
     vec2 cp = wp.xz / 0.3, ci = floor(cp), cf = fract(cp) - 0.5; float h = h21(ci), ph = fract(time * 1.3 + h);
     vec2 o = (vec2(h21(ci + 3.1), h21(ci + 7.7)) - 0.5) * 0.5; float d = length(cf - o), ring = sin((d - ph * 0.45) * 60.0) * smoothstep(0.08, 0.0, abs(d - ph * 0.45)) * (1.0 - ph);
@@ -158,6 +161,13 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
     col += ownLight(alb, n, rough, wp);
   #endif
   col += floodLight(alb, n, rough, wp);
+  // the mirror image of what stands on the wet ground (reflect.js), blurred by roughness, rippled, Fresnel-weighted
+  if (reflOn > 0.5 && reflPass < 0.5 && wet > 0.0) { float w = wetMask(wp, n);
+    if (w > 0.0) { vec4 rp = reflMat * vec4(wp, 1.0); vec2 uv = rp.xy / rp.w + (n.xz - vec2(0.0)) * 0.04;
+      float br = (1.0 - gPud) * 0.012 + 0.0015; vec4 rs = vec4(0.0);
+      for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + 0.4; rs += texture2D(reflTex, uv + vec2(cos(a), sin(a) * 2.5) * br); }
+      rs *= 0.25; float fr2 = 0.04 + 0.96 * pow(1.0 - max(dot(n, normalize(camPos - wp)), 0.0), 5.0);
+      col += rs.rgb * w * mix(0.25, 1.0, gPud) * mix(fr2, 1.0, 0.25) * 1.4; } }
   return col;
 }
 // haze: the physical aerial perspective (atmosphere.js) - blue and white veiling of distance, warm towards a low

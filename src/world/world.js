@@ -16,12 +16,14 @@ import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
 import { AF } from './airfieldMask.js';
-import { buildGse, buildTraffic } from './gse.js';
+import { buildGse } from './gse.js';
+import { loadGse, placeGse, placeBridge, trafficMesh, GSE_U } from './gseModels.js';
 import { buildJetBridge } from './jetbridge.js';
 import { Weather } from './weather.js';
 import { buildFloods } from './floods.js';
 import { ApronProps } from './apronProps.js';
 import { Contrails } from './contrails.js';
+import { WetReflections } from './reflect.js';
 import { updateAtmosphere, sunFromTime, TZ, LIGHT, SUN_E } from './atmosphere.js';
 
 // where the cockpit sits on the aircraft: the nose wheel is 2.7 m below and 3.2 m behind the cockpit origin
@@ -72,17 +74,26 @@ export class World {
     const st = STANDS.find((x) => x.id === OWN_STAND); this.pose = { e: st.stop[0], n: st.stop[1], hdg: st.hdg, pitch: 0 };
     this.setTime(13);
     // the turnaround round your aircraft at its stand (gse.js), placed in the aircraft's frame at the stand
-    this.gse = buildGse(); this.gse.position.set(this.pose.e, 0, -this.pose.n); this.gse.rotation.y = (-this.pose.hdg * Math.PI) / 180; this.scene.add(this.gse);
+    // the turnaround round your aircraft (Blender models, gseModels.js); the old simple layout (gse.js) still gives the
+    // contact-shadow map
+    this.gse = new THREE.Group(); this.gse.name = 'ground handling'; this.gse.position.set(this.pose.e, 0, -this.pose.n); this.gse.rotation.y = (-this.pose.hdg * Math.PI) / 180; this.scene.add(this.gse);
     this.gseHome = { e: this.pose.e, n: this.pose.n };
-    AF.aoTex.value = this.gse.userData.ao; this.gse.updateMatrixWorld(); AF.aoInv.value.copy(this.gse.matrixWorld).invert();
+    { const old = buildGse(); AF.aoTex.value = old.userData.ao; old.geometry.dispose(); }
+    this.gse.updateMatrixWorld(); AF.aoInv.value.copy(this.gse.matrixWorld).invert();
     // apron traffic on the service road behind the stand: a group in the stand frame, vehicles sliding along x
-    this.apronTraffic = buildTraffic(); this.trafGroup = new THREE.Group(); this.trafGroup.position.copy(this.gse.position); this.trafGroup.rotation.y = this.gse.rotation.y;
-    for (const v of this.apronTraffic) this.trafGroup.add(v.mesh); this.scene.add(this.trafGroup);
-    this.bridge = buildJetBridge(); this.bridge.position.copy(this.gse.position); this.bridge.rotation.y = this.gse.rotation.y; this.scene.add(this.bridge); this.bridgeK = 0;
+    this.trafGroup = new THREE.Group(); this.trafGroup.position.copy(this.gse.position); this.trafGroup.rotation.y = this.gse.rotation.y; this.scene.add(this.trafGroup);
+    this.apronTraffic = [];
+    this.bridge = new THREE.Group(); this.bridge.userData.swing = () => {}; this.bridge.position.copy(this.gse.position); this.bridge.rotation.y = this.gse.rotation.y; this.scene.add(this.bridge); this.bridgeK = 0;
+    loadGse().then((by) => {
+      placeGse(this.gse, by); placeBridge(this.bridge, by);
+      for (const [names, speed, lane, off] of [[['tug', 'cart1', 'cart2'], 6.5, 0, 0], [['van'], 8.5, 1, 50], [['tug', 'cart3'], 7, 1, 120]]) {
+        const mesh = trafficMesh(by, names); this.trafGroup.add(mesh); this.apronTraffic.push({ mesh, speed, lane, off }); }
+    }).catch((e) => console.warn('gse models', e));
     this.sky = buildSky(); this.scene.add(this.sky);
     this.clouds = new Clouds(this.scene);   // volumetric cumulus you can fly through
     this.weather = new Weather(this);   // clear / overcast / rain (weather.js)
-    this.scene.add(buildFloods());   // apron floodlight masts
+    this.floodMasts = buildFloods(); this.scene.add(this.floodMasts);   // apron floodlight masts
+    this.reflections = new WetReflections(this);
     this.props = new ApronProps(this);   // windsocks, the docking guidance board
     this.contrails = new Contrails(this.scene);   // traffic at cruise drawing contrails overhead
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
@@ -191,7 +202,7 @@ export class World {
     }
     FROST.value = Math.max(0, Math.min(1, (U.camPos.value.y - 6500) / 3500));   // frost in the window above ~21,000 ft
     if (this.gse) { const p = this.pose, at = Math.hypot(p.e - this.gseHome.e, p.n - this.gseHome.n) < 2.5;
-      this.gse.visible = at && !this.enginesRunning; this.gse.material.uniforms.beat.value = t * 1.15;
+      this.gse.visible = at && !this.enginesRunning; GSE_U.beat.value = t * 1.15;
       const dtb = Math.min(0.1, Math.max(0, t - (this._bt ?? t))); this._bt = t;   // the bridge pulls back (~20 s) when you start up or move
       this.bridgeK += ((this.gse.visible ? 0 : 1) - this.bridgeK) * Math.min(1, dtb / 6); this.bridge.userData.swing(this.bridgeK); AF.aoK.value = this.gse.visible ? 1 : 0; }
     { const k = Math.max(0, U.sunDir.value.y), P = U.photoLight.value, R = 1 / (SUN_E * 0.62 + 0.55);   // the photos' baked light ~ a clear midday
