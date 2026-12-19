@@ -44,7 +44,17 @@ await loadFonts();
 const LITE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// if the graphics card resets (WebGL context lost) step the quality down and reload, rather than leave a dead page;
+// and if the browser has switched 3D off for this site after such resets, say how to get it back
+const say = (msg) => { const l = document.getElementById('loading') || document.body.appendChild(document.createElement('div')); l.id = 'loading'; l.style.cssText += ';white-space:pre-line;text-align:center;padding:24px'; l.textContent = msg; };
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { say('3D graphics are switched off for this page.\nThe browser does this after the graphics card has reset.\n\nQuit the browser completely (Cmd+Q on a Mac) and open it again, then reload this page.'); throw e; }
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault(); let n = 1; try { n = +(sessionStorage.getItem('a320lost') || 0) + 1; sessionStorage.setItem('a320lost', String(n)); } catch (er) {}
+  if (n <= 2) { try { localStorage.setItem('a320q', n === 1 ? 'medium' : 'low'); } catch (er) {} say('The graphics card reset. Reloading at ' + (n === 1 ? 'Medium' : 'Low') + ' quality…'); setTimeout(() => location.reload(), 800); }
+  else say('The graphics card keeps resetting on this computer.\nQuit the browser completely and open it again, then choose Quality: Low.');
+}, false);
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.85, move: 0.6, fx: false } };
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
@@ -103,7 +113,7 @@ if (window.__world) window.__cam = controls;   // test hook
 // 40 km left a 24-bit depth buffer only ~4 cm deep at 1 km, so every runway, taxiway, apron and marking (a few cm
 // above the ground under it) fought the ground and flickered as you moved. Nothing is moved or raised: the wheels
 // still sit exactly on the pavement. The sky, clouds and contrails are drawn only in the far range, rain only near.
-const SPLIT = 400, NOSPLIT = /[?&]nosplit\b/.test(location.search);
+const SPLIT = 400, NOSPLIT = !/[?&]split\b/.test(location.search);   // off by default for now: on some Macs (Apple M4, Chrome) the double draw reset the GPU
 function drawWorld(r) {
   const c = world.camera, sc = world.scene, n0 = c.near, f0 = c.far, bg = sc.background, ac = r.autoClear; r.autoClear = false;
   r.clear();
@@ -461,7 +471,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-s';
+{ const BUILD = '20-Dec-t';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
