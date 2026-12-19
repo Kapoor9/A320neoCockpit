@@ -156,7 +156,7 @@ export class Clouds {
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 50; this.mesh.name = 'clouds'; scene.add(this.mesh);
     this.shade = 1;
   }
-  setQuality(q) { this.mesh.visible = CLOUD.on && q !== 'low'; U.cMap.value = this.u.wTex.value; U.cOn.value = this.mesh.visible ? 1 : 0; this.u.maxSteps.value = q === 'high' ? 64 : 40; this.u.lightSteps.value = q === 'high' ? 5 : 3; U.volClouds.value = this.mesh.visible ? 1 : 0; }
+  setQuality(q) { this.mesh.visible = CLOUD.on && q !== 'low'; U.cMap.value = this.u.wTex.value; U.cOn.value = this.mesh.visible ? 1 : 0; this.u.maxSteps.value = q === 'high' ? 44 : 30; this.u.lightSteps.value = q === 'high' ? 3 : 2; U.volClouds.value = this.mesh.visible ? 1 : 0; }
   // coverage right above a point (same weather map and wind as the shader), 0..1
   coverAt(x, z) {
     const t = U.time.value, S = W_RES, u = (((x + t * 6) / W_SPAN) % 1 + 1) % 1, v = (((z + t * 2) / W_SPAN) % 1 + 1) % 1;
