@@ -31,6 +31,7 @@ import { FLEX, BRAKE_T } from '../world/ownModel.js';
 import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
 import { GLASS_U } from './glass.js';
 import { RAIN_U, WX } from '../world/weather.js';
+import { WW, WH } from '../world/cabin.js';
 import { U as WU } from '../world/shade.js';
 const flexState = { x: 0, v: 0, g: 0 };
 import { FlightMap } from './map.js';
@@ -116,9 +117,11 @@ if (!LITE) {
   // or the drone), and the sun's lens flare - ghosts along the line through the centre and a soft starburst - only
   // when the sun disc itself is actually visible (read from the image, so the cockpit frame or a cloud hides it)
   airPass = new ShaderPass({ uniforms: { tDiffuse: { value: null }, sunUV: { value: new THREE.Vector3(0, 0, 0) }, aspect: { value: 1 }, time: { value: 0 },
-      hz0: { value: new THREE.Vector4() }, hz1: { value: new THREE.Vector4() }, hzW: { value: new THREE.Vector2() }, hzK: { value: 0 } },
+      hz0: { value: new THREE.Vector4() }, hz1: { value: new THREE.Vector4() }, hzW: { value: new THREE.Vector2() }, hzK: { value: 0 },
+      dofOn: { value: 0 }, wq0: { value: new THREE.Vector4() }, wq1: { value: new THREE.Vector4() }, px: { value: new THREE.Vector2(1 / 1280, 1 / 720) } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 sunUV; uniform float aspect, time, hzK; uniform vec4 hz0, hz1; uniform vec2 hzW; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 sunUV; uniform float aspect, time, hzK, dofOn; uniform vec4 hz0, hz1, wq0, wq1; uniform vec2 hzW, px; varying vec2 vUv;
+      float edgeD(vec2 a, vec2 b, vec2 p){ vec2 e = b - a; vec2 n = normalize(vec2(e.y, -e.x)); return dot(p - a, n); }
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
       float plume(vec4 seg, float w, out float along){ vec2 a = seg.xy, b = seg.zw, pa = vUv - a, ba = b - a; float t = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0); along = t;
@@ -130,6 +133,17 @@ if (!LITE) {
           if (m > 0.0) { vec2 q = uv * vec2(aspect, 1.0) * 180.0; uv += (vec2(n21(q + vec2(0.0, time * 9.0)), n21(q + vec2(5.2, time * 11.0))) - 0.5) * 0.0045 * m * hzK; }
         }
         vec3 c = texture2D(tDiffuse, uv).rgb;
+        // window seat: your eye focuses on the view outside, so the frame and the wall inches away go soft (depth
+        // of field), sharp again inside the window opening (projected each frame)
+        if (dofOn > 0.5) {
+          vec2 p = vUv * vec2(aspect, 1.0), A = wq0.xy * vec2(aspect, 1.0), B = wq0.zw * vec2(aspect, 1.0), C = wq1.xy * vec2(aspect, 1.0), D = wq1.zw * vec2(aspect, 1.0);
+          float s1 = edgeD(A, B, p), s2 = edgeD(B, C, p), s3 = edgeD(C, D, p), s4 = edgeD(D, A, p), sg = sign(s1 + s2 + s3 + s4);
+          float inside = min(min(s1 * sg, s2 * sg), min(s3 * sg, s4 * sg));
+          float k = 1.0 - smoothstep(-0.01, 0.025, inside);
+          if (k > 0.0) { vec3 acc = vec3(0.0); float r = 3.5 * k;
+            for (int i = 0; i < 12; i++) { float a = float(i) * 2.39996, rr = sqrt((float(i) + 0.5) / 12.0) * r; acc += texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * rr * px).rgb; }
+            c = mix(c, acc / 12.0, k); }
+        }
         if (sunUV.z > 0.0) {
           // light shafts: the bright sky streaming past whatever stands in front of it (cockpit posts, clouds, the
           // tail), smeared towards the sun - the beams you see in haze at a low sun
@@ -236,6 +250,10 @@ function lightCockpit(dt) {
       k = Math.max(E[0].n1 || 0, E[1].n1 || 0) > 15 ? 0.5 + 0.5 * Math.max(E[0].n1 || 0, E[1].n1 || 0) / 100 : 0;
     }
     airPass.uniforms.hzK.value = k;
+    // the window opening on screen (its four corners), for the window-seat depth of field
+    const wf = world.winFrame; airPass.uniforms.dofOn.value = drone.cab && wf?.visible ? 1 : 0;
+    if (airPass.uniforms.dofOn.value) { const pc = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const v = _fl.set(a * WW * 0.5, b * WH * 0.5, -0.095).applyMatrix4(wf.matrixWorld).project(wc); return [v.x * 0.5 + 0.5, v.y * 0.5 + 0.5]; });
+      airPass.uniforms.wq0.value.set(pc[0][0], pc[0][1], pc[1][0], pc[1][1]); airPass.uniforms.wq1.value.set(pc[2][0], pc[2][1], pc[3][0], pc[3][1]); airPass.uniforms.px.value.set(1 / W2, 1 / H2); }
   }
   if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
@@ -408,7 +426,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-k';
+{ const BUILD = '20-Dec-l';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

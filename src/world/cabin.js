@@ -64,7 +64,7 @@ export function buildCabin() {
 // An A320 cabin window as you see it with your face close to it: the moulded sidewall panel, the soft cushioned bevel
 // that curves from the panel down to the window (lit by the daylight coming in - bright at the glass, falling off
 // into the cabin's shade), a thin dark seal, the scratched inner plastic pane, the outer pane set back in the skin.
-const WW = 0.245, WH = 0.355, WR = 0.11;   // the clear opening (m) and its corner radius: an A320 window is nearly oval at the corners
+export const WW = 0.245, WH = 0.355, WR = 0.11;   // the clear opening (m) and its corner radius: an A320 window is nearly oval at the corners
 export const WIN_C = { value: new THREE.Vector3() };   // the window's centre in the world (set each frame)
 function rr(ctx, w, h, r) { ctx.moveTo(-w / 2 + r, -h / 2); ctx.lineTo(w / 2 - r, -h / 2); ctx.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r); ctx.lineTo(w / 2, h / 2 - r); ctx.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); ctx.lineTo(-w / 2 + r, h / 2); ctx.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); ctx.lineTo(-w / 2, -h / 2 + r); ctx.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2); }
 function shapeRR(w, h, r) { const sh = new THREE.Shape(); rr(sh, w, h, r); return sh; }
