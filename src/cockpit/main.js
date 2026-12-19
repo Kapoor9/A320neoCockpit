@@ -62,7 +62,7 @@ catch (e) { if (DIAG) diagSay((diagBox.textContent ? diagBox.textContent + '\n\n
 if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try { d = JSON.parse(localStorage.getItem('a320diag') || 'null'); if (d) { d.lost = true; localStorage.setItem('a320diag', JSON.stringify(d)); } } catch (e) { /* none */ }
   diagSay(d ? `GRAPHICS CARD RESET at step ${d.i}: ${d.name}\n\nPlease send me a screenshot of this.` : 'GRAPHICS CARD RESET before the self-test started.\nPlease send me a screenshot of this.'); });
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
-const QUALITY = { high: { dpr: 1.25, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.8, move: 0.6, fx: false } };
+const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.8, move: 0.6, fx: false } };
 try { if (!localStorage.getItem('a320q-reset1')) { localStorage.removeItem('a320q'); localStorage.setItem('a320q-reset1', '1'); } } catch (e) { /* no storage */ }   // undo the forced Low quality of builds 20-Dec-t..v
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
 { const q = new URLSearchParams(location.search).get('q'); if (q && ['high', 'medium', 'low'].includes(q)) qName = q; }   // ?q=low|medium|high for this visit
@@ -381,7 +381,7 @@ renderer.setAnimationLoop(() => {
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   // dynamic resolution, as console games do: when frames get slow (heavy clouds, a big window, a weak laptop) the
   // picture is drawn at fewer pixels until it is smooth again (~45+ fps), and sharpened back up when there is room
-  if (diag?.done && now - dynT > 700) { dynT = now; const want = frameMs > 24 ? Math.max(0.55, dynScale - 0.1) : frameMs < 15 ? Math.min(1, dynScale + 0.05) : dynScale;
+  if (diag?.done && now - dynT > 700) { dynT = now; const want = frameMs > 34 ? Math.max(0.85, dynScale - 0.05) : frameMs < 24 ? Math.min(1, dynScale + 0.05) : dynScale;
     if (want !== dynScale) { dynScale = want; setQuality(true); } }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) contentChanged();
@@ -469,7 +469,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z7';
+{ const BUILD = '20-Dec-z8';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
