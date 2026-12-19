@@ -27,16 +27,13 @@ export function makeLighting(scene, { dome, flood, invalidate }) {
   // the glareshield's underside carries a row of flood lamps: two over the pilots' panels (main.js) and two wider
   // ones washing the centre panel and the outer edges; the pedestal flood hangs under the centre glareshield
   for (const l of flood) { l.distance = 2.4; l.angle = 1.0; l.penumbra = 0.9; }
-  const flood2 = [0].map((x) => { const l = new THREE.SpotLight(0xffe2b8, 0, 2.2, 1.1, 0.95, 2); l.position.set(x, 0.86, 0.34); l.target.position.set(x, 0.5, 0.02); scene.add(l, l.target); return l; });
   const ped = new THREE.SpotLight(0xffe2b8, 0, 1.9, 0.85, 0.8, 2); ped.position.set(0, 0.86, 0.32); ped.target.position.set(0, 0.42, 0.75); scene.add(ped, ped.target);
-  let fl = [-1, -1]; env.setFlood = (a, b) => { if (a === fl[0] && b === fl[1]) return; fl = [a, b]; flood.forEach((l) => (l.intensity = a * 1.5)); flood2.forEach((l) => (l.intensity = a * 1.2)); ped.intensity = b * 1.3; invalidate(); };
+  let fl = [-1, -1]; env.setFlood = (a, b) => { if (a === fl[0] && b === fl[1]) return; fl = [a, b]; flood.forEach((l) => (l.intensity = a * 1.5)); ped.intensity = b * 1.3; invalidate(); };
   // console / floor lights each side
   const cons = [-1, 1].map((s) => { const l = new THREE.PointLight(0xffe6c4, 0, 1.3, 2); l.position.set(s * 0.72, 0.42, 0.75); scene.add(l); return l; });
   let cl = [-1, -1]; env.setConsole = (k) => { if (k[0] === cl[0] && k[1] === cl[1]) return; cl = k; cons.forEach((l, i) => (l.intensity = k[i] * 0.7)); invalidate(); };
-  // at night the apron floodlights spill in through the windows: a dim sodium wash, so a cold, dark cockpit at a
-  // lit stand is dark but never pitch black (fades out in the air)
-  const spill = new THREE.PointLight(0xffb070, 0, 6, 1.5); spill.position.set(0, 1.6, -1.4); scene.add(spill);
-  env.setSpill = (k) => { spill.intensity = k * 0.6; };
+  // at night the apron floodlights spill in through the windows: a dim warm lift of the sky light (no extra lamp)
+  env.setSpill = (k) => { env.spill = k; };
   env.setCompass = () => {};
   // exterior: light pools on the apron ahead (additive discs), beacon / strobe flashes
   const pool = (w, d, x, z, col) => {
