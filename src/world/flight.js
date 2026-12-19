@@ -151,7 +151,8 @@ export class FlightModel {
     const dq = qmul(this.q, [0, this.w[0], this.w[1], this.w[2]]); for (let i = 0; i < 4; i++) this.q[i] += 0.5 * dq[i] * dt;
     const qn = Math.hypot(...this.q); for (let i = 0; i < 4; i++) this.q[i] /= qn;
     // ---- what the crew feels: load factor, buffet
-    this.buffet = (alpha > amax - 2.5 * D2R ? clamp((alpha - amax + 2.5 * D2R) / (3 * D2R), 0, 1) : 0) + this.spoil * Math.min(1, V / 120) * 0.25 + (1 - this.gear) * this.gear * 4 * 0.15;
+    this.buffet = (alpha > amax - 2.5 * D2R ? clamp((alpha - amax + 2.5 * D2R) / (3 * D2R), 0, 1) : 0) * clamp((V - 25) / 20, 0, 1) +   // (no airflow, no buffet: at rest the angle of attack means nothing)
+       this.spoil * Math.min(1, V / 120) * 0.25 + (1 - this.gear) * this.gear * 4 * 0.15;
     if (!this.wow.some(Boolean)) this.airT += dt; else this.airT = 0;
   }
   lapse(A) { const sig = A.rho / 1.225; return Math.max(0.55, 1 - 0.0021 * A.V) * Math.pow(sig, 0.75); }

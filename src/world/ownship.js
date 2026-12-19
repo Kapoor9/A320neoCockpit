@@ -213,8 +213,12 @@ export class Ownship {
       // neck - pushed gently back and tilted up a touch on the take-off roll, eased forward under braking and reverse
       H.ax = (H.ax ?? 0) + (fs[0] - (H.ax ?? 0)) * Math.min(1, dt / 0.3);
       H.ay = (H.ay ?? 0) + (fs[1] - (H.ay ?? 0)) * Math.min(1, dt / 0.25);
-      const tgt = [clamp(-H.ay * 0.012, -0.05, 0.05), clamp((fs[2] + 9.81) * 0.0042, -0.07, 0.07), clamp(H.ax * 0.045, -0.14, 0.14),
-        clamp(H.ax * 0.5 - (w[1] * 57.3) * 0.06, -3, 3), clamp(-(w[0] * 57.3) * 0.07 - H.ay * 0.12, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
+      // vertical g and the rotation rates are low-passed too: at rest the gear springs' buzz must not reach the head
+      H.az = (H.az ?? fs[2]) + (fs[2] - (H.az ?? fs[2])) * Math.min(1, dt / 0.15);
+      H.w0 = (H.w0 ?? 0) + (w[0] - (H.w0 ?? 0)) * Math.min(1, dt / 0.12); H.w1 = (H.w1 ?? 0) + (w[1] - (H.w1 ?? 0)) * Math.min(1, dt / 0.12);
+      const still = I.onGround && sp < 0.3 ? 0 : 1;
+      const tgt = [clamp(-H.ay * 0.012, -0.05, 0.05) * still, clamp((H.az + 9.81) * 0.0042, -0.07, 0.07) * still, clamp(H.ax * 0.045, -0.14, 0.14),
+        clamp(H.ax * 0.5 - (H.w1 * 57.3) * 0.06 * still, -3, 3), clamp(-(H.w0 * 57.3) * 0.07 * still - H.ay * 0.12 * still, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
       const OM = [6, 7, 3.8, 3.8, 6], ZE = [0.7, 0.65, 0.5, 0.5, 0.7];   // fore-aft: a little under-damped, so when the push or the braking ends the body eases back past centre and settles
       // touchdown: the mains hit and the whole airframe jolts - the seat drops out and pushes back up, the nose dips,
       // a slight sideways rock, a short shudder through the structure; a firmer landing jolts harder. A second,
@@ -280,7 +284,12 @@ export class Ownship {
   nose() { const p = this.fm.pose(); return [p.e, p.n]; }
   sync() {
     const P = this.fm.pose(), I = this.fm.info(), p = this.world.pose;
-    p.e = P.e; p.n = P.n; p.h = P.h; p.hdg = P.hdg; p.pitch = P.pitch; p.roll = P.roll; p.heave = 0; p.shake = this.shake; p.gear = I.gear;
+    // what you see: parked or creeping, the oleos' tiny numerical buzz (a few mm, a few hundredths of a degree at the
+    // physics step) is smoothed away - from the cabin window, inches from your eye, it showed as the frame shaking
+    { const now = performance.now() / 1000, dt = Math.min(0.1, Math.max(0, now - (this._st ?? now))); this._st = now;
+      const slow = I.onGround && Math.abs(I.gs) < 3, a = slow ? 1 - Math.exp(-dt / 0.35) : 1, V = this._vis || (this._vis = { h: P.h, pitch: P.pitch, roll: P.roll });
+      V.h += (P.h - V.h) * a; V.pitch += (P.pitch - V.pitch) * a; V.roll += (P.roll - V.roll) * a;
+      p.e = P.e; p.n = P.n; p.h = V.h; p.hdg = P.hdg; p.pitch = V.pitch; p.roll = V.roll; p.heave = 0; p.shake = this.shake; p.gear = I.gear; }
     const nav = { hdg: I.hdg, gs: I.gs, ias: I.ias, alt: I.alt, vs: I.vs, pitch: I.pitch, roll: I.roll, onGround: I.onGround, alpha: I.alpha, beta: I.beta, mode: I.mode, flaps: I.flaps, gear: I.gear, gearLever: this.sim.val('gear.lever') ?? 1,
       trueHdg: this.nav.trueHdg(I.hdg), ra: I.alt - this.groundFt, fma: this.ap.fma, lat: this.nav.lat, lon: this.nav.lon, ls: !!this.sim.val('EFIS1.LS') };
     nav.hdg = nav.trueHdg;

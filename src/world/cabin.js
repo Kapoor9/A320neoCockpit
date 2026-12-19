@@ -84,12 +84,12 @@ function paneMaterials(kind, thick, w, h, r) {
     transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     uniforms: { sunDir: U.sunDir, sunCol: U.sunCol, skyCol: U.skyCol, fogCol: U.fogCol, night: U.night, winC: WIN_C, frost: FROST, scratches: { value: paneTexture() },
-      kind: { value: kind }, thick: { value: thick }, half: { value: new THREE.Vector2(w / 2, h / 2) }, rad: { value: r } },
+      kind: { value: kind }, thick: { value: thick }, paneHalf: { value: new THREE.Vector2(w / 2, h / 2) }, rad: { value: r } },
     vertexShader: /* glsl */`varying vec3 vL; varying vec3 vVL; varying vec3 vW; varying vec3 vNL;
       void main(){ vL = position; vNL = normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
         vVL = transpose(mat3(modelMatrix)) * (cameraPosition - w.xyz);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */`uniform vec3 sunDir, sunCol, skyCol, fogCol, winC; uniform float night, frost, kind, thick, rad; uniform vec2 half; uniform sampler2D scratches;
+    fragmentShader: /* glsl */`uniform vec3 sunDir, sunCol, skyCol, fogCol, winC; uniform float night, frost, kind, thick, rad; uniform vec2 paneHalf; uniform sampler2D scratches;
       varying vec3 vL; varying vec3 vVL; varying vec3 vW; varying vec3 vNL;
       ${GLASS_GLSL}
       float sdRR(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
@@ -100,24 +100,24 @@ function paneMaterials(kind, thick, w, h, r) {
         vec3 v = normalize(vVL); vec3 n = vec3(0.0, 0.0, sign(v.z)); float c = abs(v.z), F = fresnel(c);
         // through the thickness: where the ray leaves the far face; past the pane's outline it runs into the edge
         vec3 rr = refract(-v, n, 1.0 / 1.49); vec2 ex = vL.xy + rr.xy / max(abs(rr.z), 0.05) * thick;
-        float edge = smoothstep(-0.0008, 0.0012, sdRR(ex, half, rad));
+        float edge = smoothstep(-0.0008, 0.0012, sdRR(ex, paneHalf, rad));
         vec3 daylight = (skyCol * 1.6 + fogCol * 0.8) * (1.0 - night * 0.9);
         // reflections: the lit cabin wall and bevel round the window, faint, more at a slant; two surfaces
         vec3 refl = (vec3(0.55, 0.56, 0.57) * daylight * 0.45 + vec3(0.05, 0.045, 0.04) * night) * F * 2.0;
         vec3 col = refl, scat = vec3(0.0); float a = F * 1.6 + 0.012 + thick * 1.5;
         // the edge: light travelling the long way through acrylic - a clear, faintly blue-green, glossy band
         col += edge * daylight * vec3(0.12, 0.15, 0.15); a += edge * 0.12;
-        vec2 uv = vL.xy / (half * 2.0) + 0.5;
+        vec2 uv = vL.xy / (paneHalf * 2.0) + 0.5;
         float toward = max(dot(normalize(winC - cameraPosition), sunDir), 0.0);
         if (kind < 0.5) {   // scratch pane: scuffs and fine scratches that light up against the bright view
           vec4 sc = texture2D(scratches, uv); float s = dot(sc.rgb, vec3(0.33)) * sc.a * 9.0;
           scat += s * (daylight * 0.6 + sunCol * pow(toward, 4.0) * 1.2) * (1.0 - night * 0.8); a += s * 0.05;
         } else if (kind < 1.5) {   // middle pane: the breather hole (~2 mm) near the bottom, frost creeping in from the edge
-          float d = length(vL.xy - vec2(0.0, -half.y * 0.8));
+          float d = length(vL.xy - vec2(0.0, -paneHalf.y * 0.8));
           float ring = smoothstep(0.0022, 0.0016, d) * (1.0 - smoothstep(0.0009, 0.0013, d));
           col += ring * daylight * 0.5 + smoothstep(0.0013, 0.0, d) * daylight * 0.15; a += ring * 0.6;
           if (frost > 0.0) {
-            float e = -sdRR(vL.xy, half, rad);   // distance in from the edge
+            float e = -sdRR(vL.xy, paneHalf, rad);   // distance in from the edge
             float fr = n21(vL.xy * 900.0) * 0.5 + n21(vL.xy * 260.0) * 0.35 + n21(vL.xy * 60.0) * 0.15;
             float grow = smoothstep(0.03 * frost + 0.003, 0.0, e - fr * 0.02 * frost);
             float cry = grow * (0.4 + 0.6 * abs(fract(fr * 6.0) - 0.5) * 2.0);

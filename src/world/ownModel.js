@@ -240,7 +240,7 @@ function surfaces(root) {
     for (const h of slt) if (h) { h.m.position.set(h.p0.x, h.p0.y - st * 0.4, h.p0.z - st); rot(h, -sa); }
     for (const W of wheels) {
       const target = S.onGround ? S.speed / W.r : W.w * Math.exp(-dt * (S.gearUp ? 3 : 0.15));   // rolling; spinning down in the air (braked as they retract)
-      W.w = S.onGround ? target : target; W.a += W.w * dt; W.m.quaternion.copy(W.q0).multiply(tmp.setFromAxisAngle(W.axle, W.a));
+      W.w = target; W.a -= W.w * dt;   // rolling forward = the top of the tyre moving forward (-z): a negative turn about the axle (+x) W.m.quaternion.copy(W.q0).multiply(tmp.setFromAxisAngle(W.axle, W.a));
     }
   };
 }
