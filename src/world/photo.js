@@ -21,7 +21,7 @@ const store = {
 export const photoPrefs = {
   get token() { return store.get('a320-ion-token', '') || DEFAULT_TOKEN; },
   set token(v) { store.set('a320-ion-token', v ? v.trim() : null); },
-  get on() { return store.get('a320-photo', '1') === '1'; },
+  get on() { if (/[?&]nophoto\b/.test(location.search)) return false; return store.get('a320-photo', '1') === '1'; },   // ?nophoto: built scenery only, for this visit
   set on(v) { store.set('a320-photo', v ? '1' : '0'); },
 };
 
