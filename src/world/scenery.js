@@ -186,17 +186,20 @@ const FACADE = /* glsl */`
     float u = abs(nrm.x) > 0.5 ? vW.z : vW.x;
     vec2 cell = vec2(u / 3.0, (vW.y - 0.6) / 3.3); vec2 f = fract(cell);
     float win = band(f.x, 0.18, 0.82) * band(f.y, 0.3, 0.85) * step(1.2, vW.y) * step(vW.y, vH - 1.0);
-    vec3 glass = mix(vec3(0.16, 0.19, 0.22), skyCol * 0.5, 0.35 + 0.3 * nrm.z);
+    // glazing mirrors the real sky (physical sky table), more so at a slant (Fresnel), over a dark interior
+    vec3 gv = normalize(camPos - vW), grv = reflect(-gv, nrm); float gnv = max(dot(nrm, gv), 0.0);
+    vec3 glass = vec3(0.035, 0.045, 0.055), gref = (grv.y > 0.0 ? skyRad(grv) : gndCol) * (0.1 + 0.55 * pow(1.0 - gnv, 3.0)) * (1.0 - night * 0.9);
     if (vGlz > 1.5) {   // terminal curtain wall: tall glass panes, thin mullions, a solid band at each floor
       vec2 cw = vec2(u / 1.6, (vW.y - 0.5) / 4.5); vec2 cf = fract(cw);
       float pane = band(cf.x, 0.04, 0.96) * band(cf.y, 0.08, 0.97) * step(0.8, vW.y) * step(vW.y, vH - 1.4);
       float fres = 0.3 + 0.5 * smoothstep(0.0, 14.0, vW.y);
-      vec3 refl = mix(vec3(0.07, 0.1, 0.12), vec3(0.42, 0.55, 0.66), fres) * (0.85 + 0.3 * n21(vec2(u * 0.05, vW.y * 0.1)));
-      base = mix(base, refl * 0.6, pane); rough = mix(0.8, 0.08, pane);
+      base = mix(base, vec3(0.03, 0.04, 0.05), pane); rough = mix(0.8, 0.08, pane);
+      gref *= fres * 1.6 * (0.9 + 0.2 * n21(vec2(u * 0.05, vW.y * 0.1)));   // each pane a slightly different mirror
       win = pane * 0.7;
     } else base = mix(base, glass, win * vGlz);
+    vec3 glassRefl = gref * (vGlz > 1.5 ? win / 0.7 : win * vGlz);
     float lit = step(vGlz > 1.5 ? 0.35 : 0.62, h21(floor(cell) + vSeed * 13.1)) * win;
-    emis = vec3(1.0, 0.8, 0.5) * lit * night * (vGlz > 1.5 ? 0.9 : 0.7);
+    emis = vec3(1.0, 0.8, 0.5) * lit * night * (vGlz > 1.5 ? 0.9 : 0.7) + glassRefl;
     ao = 0.8 + 0.2 * smoothstep(0.0, 6.0, vW.y);
   } else { base = mix(base * 0.7, vec3(0.5, 0.48, 0.45), 0.5) * (0.8 + 0.2 * n21(vW.xz * 0.7)) * (0.92 + 0.08 * h21(floor(vW.xz / 4.0))); rough = 0.95; }
   alb = base;`;
@@ -256,7 +259,7 @@ export function buildBuildings() {
     for (let i = 0; i < 6; i++) { const t = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 15, 20), fm); t.position.set(-2800 + (i % 3) * 40, 7.5, -(1300 + Math.floor(i / 3) * 40)); special.add(t); } }
   // jet bridges from the pier and Terminal 1 to each contact stand's front door
   { const jm = worldMaterial({ name: 'jet bridges', frag: 'alb = vec3(0.66, 0.68, 0.7) * (0.9 + 0.1 * n21(vW.xz)); if (abs(nrm.y) < 0.5) { float w = band(fract(vW.y / 2.6), 0.4, 0.75); alb = mix(alb, vec3(0.12, 0.14, 0.16), w * 0.6); }' });
-    const ib = STANDS.filter((s) => s.bridge), geo = new THREE.BoxGeometry(1, 1, 1), mesh = new THREE.InstancedMesh(geo, jm, ib.length * 3), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0); let k = 0;
+    const ib = STANDS.filter((s) => s.bridge && s.id !== OWN_STAND), geo = new THREE.BoxGeometry(1, 1, 1), mesh = new THREE.InstancedMesh(geo, jm, ib.length * 3), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0); let k = 0;
     for (const s of ib) {
       const south = s.hdg === 180, face = s.term === 'T1' ? 50 : south ? 436 : 384, door = [s.stop[0] + (south ? 2.4 : -2.4), s.stop[1] + (south ? 1.0 : -1.0)];
       const root = [s.stop[0] + (south ? 11 : -11), face + (south ? 2 : -2)];
