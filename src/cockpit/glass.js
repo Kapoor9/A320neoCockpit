@@ -119,3 +119,33 @@ export function windshieldMaterial(reflMap) {
   });
   return m;
 }
+
+// display cover glass: wiped, but never perfectly - smears from cleaning cloths, a thumb print or two near the edges
+// where the bezel buttons are, dust; only visible as a faint haze where daylight glances off it
+function smudgeTexture() {
+  if (_tex.smudge) return _tex.smudge;
+  const S = 256, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d'), R = (a, b) => a + Math.random() * (b - a);
+  c.fillStyle = '#000'; c.fillRect(0, 0, S, S); c.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) { c.strokeStyle = `rgba(255,255,255,${R(0.08, 0.18)})`; c.lineWidth = R(10, 26); c.lineCap = 'round'; c.beginPath(); const x = R(0, S), y = R(0, S); c.moveTo(x, y); c.bezierCurveTo(x + R(-80, 80), y + R(-40, 40), x + R(-80, 80), y + R(-40, 40), x + R(-120, 120), y + R(-60, 60)); c.stroke(); }
+  for (let f = 0; f < 3; f++) {   // finger prints: rings of ridges in a soft oval
+    const x = R(0.05, 0.95) * S, y = (Math.random() < 0.5 ? R(0.05, 0.2) : R(0.8, 0.95)) * S, a = R(0, 3);
+    c.save(); c.translate(x, y); c.rotate(a); c.scale(1, 1.35);
+    for (let r = 2; r < 16; r += 1.6) { c.strokeStyle = `rgba(255,255,255,${0.22 * (1 - r / 16)})`; c.lineWidth = 0.8; c.beginPath(); c.arc(R(-0.6, 0.6), R(-0.6, 0.6), r, R(0, 1), R(4.5, 6.2)); c.stroke(); }
+    c.restore();
+  }
+  for (let i = 0; i < 200; i++) { c.fillStyle = `rgba(255,255,255,${R(0.1, 0.4)})`; c.fillRect(R(0, S), R(0, S), 1, 1); }
+  const t = new THREE.CanvasTexture(cv); _tex.smudge = t; return t;
+}
+export function displayCoverMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { ...GLASS_U, smudge: { value: smudgeTexture() } },
+    vertexShader: 'varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform sampler2D smudge; uniform vec3 gSky, gHz, gSunCol; uniform float gNight; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      ${GLASS_GLSL}
+      void main(){ vec3 v = normalize(vV); float F = fresnel(abs(dot(normalize(vN), v)));
+        float sm = texture2D(smudge, vUv).r; vec3 day = (gSky * 1.2 + gHz * 0.6) * (1.0 - gNight * 0.95);
+        vec3 col = day * (F * 0.6 + sm * (0.05 + 0.6 * F)) + vec3(0.002) * sm;
+        gl_FragColor = vec4(col, clamp(sm * 0.04 + F * 0.15, 0.0, 0.3)); }`,
+  });
+}

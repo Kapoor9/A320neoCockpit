@@ -1,7 +1,7 @@
 // Builds the A320neo flight deck geometry. All shapes are original, made from the
 // dimensions in dims.js. Rounded edges everywhere: real cockpit parts have no sharp boxes.
 import * as THREE from 'three';
-import { windshieldMaterial } from './glass.js';
+import { windshieldMaterial, displayCoverMaterial } from './glass.js';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 import * as D from './dims.js';
 import { addGrain } from './surface.js';
@@ -541,6 +541,7 @@ function buildMainPanel(M, refs) {
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(D.DU.screen, D.DU.screen), M.screen.clone());
     scr.position.set(x, y, 0.0031); scr.name = name; frame.add(scr);
     refs.screens[name] = scr;
+    { const cov = new THREE.Mesh(new THREE.PlaneGeometry(D.DU.screen, D.DU.screen), displayCoverMaterial()); cov.position.set(x, y, 0.0036); cov.renderOrder = 5; frame.add(cov); }   // the cover glass (smears, a print)
     addScrews(frame, corners(x, y, D.DU.bezel, D.DU.bezel, 0.0022, 0.009), M);
     // the brightness knob in the bezel corner
     const k = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 20), M.rubber);
