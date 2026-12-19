@@ -1,0 +1,41 @@
+name: Mac app
+# builds the A320neo Cockpit Mac app (.dmg) and publishes it as a GitHub release you can download
+on:
+  workflow_dispatch:
+  push:
+    paths: ['app/**', '.github/workflows/mac-app.yml', 'icon-512.png']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+      - name: Install Tauri CLI
+        working-directory: app
+        run: npm install
+      - name: Icons
+        working-directory: app
+        run: npx tauri icon ../icon-512.png
+      - name: Build (Apple silicon + Intel)
+        working-directory: app
+        run: npx tauri build --target universal-apple-darwin
+      - name: Collect
+        run: |
+          mkdir out
+          cp app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "out/A320neo-Cockpit.dmg"
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: A320neo-Cockpit-mac, path: out/A320neo-Cockpit.dmg }
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mac-app-${{ github.run_number }}
+          name: A320neo Cockpit for Mac (${{ github.run_number }})
+          body: "Download A320neo-Cockpit.dmg, open it, drag the app into Applications. First launch: right-click the app, choose Open, then Open (it is not signed by Apple)."
+          files: out/A320neo-Cockpit.dmg
+          make_latest: true

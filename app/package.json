@@ -1,0 +1,1 @@
+{ "name": "a320neo-cockpit-app", "private": true, "version": "1.0.0", "devDependencies": { "@tauri-apps/cli": "^2" } }
