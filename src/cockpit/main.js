@@ -43,7 +43,18 @@ await loadFonts();
 const LITE = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// ?diag: a self-test that turns the picture on one piece at a time and notes each step, so if the graphics card
+// resets, the page (and the next visit) says exactly which piece did it
+const DIAG = /[?&]diag\b/.test(location.search);
+const diagBox = DIAG ? document.body.appendChild(Object.assign(document.createElement('div'), { id: 'diag-box' })) : null;
+if (diagBox) diagBox.style.cssText = 'position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:99;font:600 15px system-ui;color:#fff;background:rgba(0,0,0,.8);padding:14px 20px;border-radius:10px;white-space:pre-line;text-align:center;pointer-events:none';
+const diagSay = (t) => { if (diagBox) diagBox.textContent = t; };
+if (DIAG) { let last = null; try { last = JSON.parse(localStorage.getItem('a320diag') || 'null'); } catch (e) { /* none */ } if (last) diagSay(`Last self-test stopped at step ${last.i}: ${last.name}` + (last.lost ? '\n(the graphics card reset there)' : '')); }
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
+catch (e) { if (DIAG) diagSay((diagBox.textContent ? diagBox.textContent + '\n\n' : '') + 'Chrome has 3D switched off right now: quit Chrome (Cmd+Q), reopen, open this link again.'); throw e; }
+if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try { d = JSON.parse(localStorage.getItem('a320diag') || 'null'); if (d) { d.lost = true; localStorage.setItem('a320diag', JSON.stringify(d)); } } catch (e) { /* none */ }
+  diagSay(d ? `GRAPHICS CARD RESET at step ${d.i}: ${d.name}\n\nPlease send me a screenshot of this.` : 'GRAPHICS CARD RESET before the self-test started.\nPlease send me a screenshot of this.'); });
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.85, move: 0.6, fx: false } };
 try { if (!localStorage.getItem('a320q-reset1')) { localStorage.removeItem('a320q'); localStorage.setItem('a320q-reset1', '1'); } } catch (e) { /* no storage */ }   // undo the forced Low quality of builds 20-Dec-t..v
@@ -376,9 +387,10 @@ renderer.setAnimationLoop(() => {
   if (key !== lastKey) { lastKey = key; dirty = Math.max(dirty, 1); }
   // the world moves (traffic, your own aircraft): draw every frame
   world.frame(camera, now / 1000, renderer.domElement.height); lightCockpit(dt);
+  if (DIAG) diagFrame(now);
   world.reflections?.render(renderer, world.camera, qName);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
-  world.renderShadows(renderer);
+  if (!DIAG || diag?.shadows) world.renderShadows(renderer);
   if (composer) composer.render();
   else { renderer.clear(); renderer.render(world.scene, world.camera); renderer.clearDepth(); renderer.render(scene, camera); }
   dirty = Math.max(0, dirty - 1);
@@ -428,7 +440,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-x';
+{ const BUILD = '20-Dec-y';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
@@ -443,4 +455,26 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
       `downloading ${s.downloading + s.queued} · unpacking ${s.parsing} · refused ${s.refused}\n` +
       `memory ${mb} / ${max} MB · cameras ${t.cameras.length} (all-round x${ph.scoutK})`;
   }, 500);
+}
+
+// ---- the ?diag self-test: everything off, then each piece on in turn (about 2.5 s each), each step noted first
+let diag = null;
+function diagFrame(now) {
+  if (!diag) {
+    const kids = world.scene.children.filter((o) => o !== world.sky);
+    diag = { t: now, i: -1, shadows: false, hidden: new Set(kids), init: new Map(kids.map((o) => [o, o.visible])), steps: [] };
+    const fx = [['ambient occlusion', () => gtao && (gtao.enabled = true)], ['bloom', () => bloom && (bloom.enabled = true)], ['lens and air effects', () => airPass && (airPass.enabled = true)], ['colour grade', () => gradePass && (gradePass.enabled = true)]];
+    for (const p of [gtao, bloom, airPass, gradePass]) if (p) p.enabled = false;
+    diag.steps.push(['cockpit and sky only', () => {}], ...fx, ['world shadows', () => (diag.shadows = true)]);
+    kids.forEach((o, k) => diag.steps.push([`world: ${o.name || o.type + ' ' + k} (${o.children.length} parts)`, () => { diag.hidden.delete(o); o.visible = diag.init.get(o); }]));
+    diag.steps.push(['everything on', () => {}]);
+  }
+  for (const o of diag.hidden) o.visible = false;
+  const want = Math.min(diag.steps.length - 1, Math.floor((now - diag.t) / 2500));
+  while (diag.i < want) {
+    diag.i++; const [name, on] = diag.steps[diag.i];
+    try { localStorage.setItem('a320diag', JSON.stringify({ i: diag.i, name, of: diag.steps.length })); } catch (e) { /* no storage */ }
+    console.info(`diag step ${diag.i}/${diag.steps.length - 1}: ${name}`); on(); dirty = 3;
+    diagSay(diag.i === diag.steps.length - 1 ? 'Self-test finished: everything is on and the graphics card did not reset.\nPlease send me a screenshot of this.' : `Self-test step ${diag.i} of ${diag.steps.length - 1}\n${name}`);
+  }
 }
