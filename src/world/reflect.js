@@ -14,12 +14,13 @@ export class WetReflections {
     this.rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthBuffer: true });
     this.cam = new THREE.PerspectiveCamera(); this.cam.layers.set(1);
     U.reflTex.value = this.rt.texture;
+    this.dummy = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.dummy.needsUpdate = true;   // bound while drawing into the real one (no feedback loop)
     this._p = new THREE.Vector3(); this._t = new THREE.Vector3(); this._d = new THREE.Vector3(); this._u = new THREE.Vector3();
     this.bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
   }
   // what gets mirrored: put them (and everything inside them) on layer 1 as well
   tag() {
-    if ((this._n = (this._n || 0) + 1) % 90 !== 1) return;   // every ~1.5 s: the aircraft model loads late
+    const now = performance.now(); if (now - (this._t0 || -1e9) < 2000) return; this._t0 = now;   // every 2 s: models load late
     const W = this.world;
     for (const r of [W.own, W.gse, W.trafGroup, W.bridge, W.lights, W.floodMasts]) r?.traverse((o) => o.layers.enable(1));
     W.cabin?.traverse((o) => o.layers.disable(1)); W.winFrame?.traverse((o) => o.layers.disable(1));
@@ -41,9 +42,9 @@ export class WetReflections {
     U.reflMat.value.copy(this.bias).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
     // render the tagged things only (layer 1) onto a transparent background
     const scene = this.world.scene, bg = scene.background, fog = scene.fog, old = renderer.getRenderTarget(), oc = renderer.getClearAlpha(), ocol = renderer.getClearColor(new THREE.Color());
-    scene.background = null; scene.fog = null; U.reflPass.value = 1;
+    scene.background = null; scene.fog = null; U.reflPass.value = 1; U.reflTex.value = this.dummy;
     renderer.setRenderTarget(this.rt); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false);
     renderer.render(scene, c);
-    renderer.setRenderTarget(old); renderer.setClearColor(ocol, oc); scene.background = bg; scene.fog = fog; U.reflPass.value = 0;
+    renderer.setRenderTarget(old); renderer.setClearColor(ocol, oc); scene.background = bg; scene.fog = fog; U.reflPass.value = 0; U.reflTex.value = this.rt.texture;
   }
 }

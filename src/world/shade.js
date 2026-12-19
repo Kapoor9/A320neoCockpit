@@ -164,10 +164,10 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   // the mirror image of what stands on the wet ground (reflect.js), blurred by roughness, rippled, Fresnel-weighted
   if (reflOn > 0.5 && reflPass < 0.5 && wet > 0.0) { float w = wetMask(wp, n);
     if (w > 0.0) { vec4 rp = reflMat * vec4(wp, 1.0); vec2 uv = rp.xy / rp.w + (n.xz - vec2(0.0)) * 0.04;
-      float br = (1.0 - gPud) * 0.012 + 0.0015; vec4 rs = vec4(0.0);
+      float br = (1.0 - gPud) * 0.006 + 0.001; vec4 rs = vec4(0.0);
       for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + 0.4; rs += texture2D(reflTex, uv + vec2(cos(a), sin(a) * 2.5) * br); }
       rs *= 0.25; float fr2 = 0.04 + 0.96 * pow(1.0 - max(dot(n, normalize(camPos - wp)), 0.0), 5.0);
-      col += rs.rgb * w * mix(0.25, 1.0, gPud) * mix(fr2, 1.0, 0.25) * 1.4; } }
+      col += rs.rgb * w * mix(0.55, 1.0, gPud) * mix(fr2, 1.0, 0.4) * 2.2; } }
   return col;
 }
 // haze: the physical aerial perspective (atmosphere.js) - blue and white veiling of distance, warm towards a low
