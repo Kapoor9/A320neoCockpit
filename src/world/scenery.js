@@ -48,6 +48,17 @@ export function buildSky() {
           c = mix(c, mix(cc, hz, smoothstep(0.25, 0.015, y) * 0.75), cl * 0.92);
           vec2 q2 = camPos.xz + d.xz * ((9000.0 - camPos.y) / y); float ci = smoothstep(0.5, 0.85, fbm(q2 / vec2(9000.0, 2500.0))) * smoothstep(0.03, 0.3, y);
           c = mix(c, sunCol * max(sunDir.y, 0.05) * 0.7 + skyCol, ci * 0.35);
+          // ice crystals in the cirrus: the 22-degree halo round the sun (reddish inside, fading out to white-blue) and
+          // the two sun dogs beside it at the sun's height - only where the veil is, only with the sun up
+          if (sunDir.y > -0.02 && ci > 0.0) {
+            float a = acos(clamp(dot(d, sunDir), -1.0, 1.0)), x = (a - 0.3840) / 0.010;
+            vec3 halo = vec3(1.0, 0.55, 0.35) * exp(-x * x * 1.2) * step(-1.5, x) + vec3(0.85, 0.9, 1.0) * exp(-max(x, 0.0) * 0.35) * step(0.0, x) * 0.35;
+            float de = abs(asin(clamp(d.y, -1.0, 1.0)) - asin(clamp(sunDir.y, -1.0, 1.0)));
+            float az = abs(atan(d.z, d.x) - atan(sunDir.z, sunDir.x)); az = min(az, 6.2832 - az);
+            float dogAz = 0.384 / max(cos(asin(clamp(sunDir.y, -1.0, 1.0))), 0.3), xd = (az * cos(asin(clamp(d.y, -1.0, 1.0))) - 0.384) / 0.012;
+            vec3 dog = mix(vec3(1.0, 0.45, 0.25), vec3(0.9, 0.95, 1.0), smoothstep(-1.0, 2.5, xd)) * exp(-xd * xd * 0.25) * exp(-de * de / 0.0004) * step(-2.0, xd);
+            c += sunCol * (halo * 0.05 + dog * 0.22) * ci * (1.0 - night);
+          }
         }
         // night sky, built like the real one seen from a city airport or an airliner:
         //  - a deep navy zenith fading to a brighter horizon; over a city the lower sky glows dull orange-pink with the

@@ -132,6 +132,11 @@ const FS = /* glsl */ `
       t += dt;
     }
     if (tFirst < 0.0) discard;
+    // the glory: coloured rings round the point straight away from the sun, on the cloud tops below you (where your
+    // aircraft's shadow falls) - water droplets backscattering
+    { float ga = acos(clamp(dot(rd, -sunDir), -1.0, 1.0));
+      if (ga < 0.09 && camPos.y > cTop && sunDir.y > 0.0) { vec3 gl = 0.5 + 0.5 * cos(ga * vec3(140.0, 165.0, 195.0) * 1.0 + vec3(0.0, 0.6, 1.2));
+        L += sunCol * gl * (1.0 - smoothstep(0.02, 0.09, ga)) * 0.18 * (1.0 - T); } }
     // aerial perspective: far clouds sink into the haze
     // (the physical aerial perspective: the air between you and the cloud, scaled by how solid the cloud is)
     { vec3 pc = camPos + rd * tFirst; vec3 a = aerial(L / max(1.0 - T, 1e-3), pc, camPos); L = a * (1.0 - T); }
