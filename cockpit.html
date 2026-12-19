@@ -50,6 +50,17 @@
 <script type="importmap">
 { "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
 </script>
+<script>
+// ?log: every error and warning on the screen (for browsers without an easy console, e.g. Safari)
+if (/[?&]log\b/.test(location.search)) {
+  const box = document.createElement('pre'); box.style.cssText = 'position:fixed;left:8px;right:8px;top:70px;max-height:45vh;overflow:auto;z-index:999;margin:0;font:11px/1.35 ui-monospace,Menlo,monospace;color:#ffd7d7;background:rgba(20,0,0,.85);padding:8px;border-radius:6px;white-space:pre-wrap';
+  const add = (t) => { if (!box.isConnected && document.body) document.body.appendChild(box); box.textContent += t + '\n'; };
+  addEventListener('error', (e) => add('ERROR ' + (e.message || e.target?.src || e.target?.href || 'resource') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')), true);
+  addEventListener('unhandledrejection', (e) => add('REJECT ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { add(k.toUpperCase() + ' ' + a.map((x) => (x && x.message) || String(x)).join(' ').slice(0, 400)); o.apply(console, a); }; }
+  add('log on · ' + navigator.userAgent);
+}
+</script>
 <script type="module">
 // the cockpit is ~70 small script files; GitHub Pages now and then answers one of them with an error (503), and one
 // missing file stops the whole page at "LOADING COCKPIT…". So: load it, and if a file fails to arrive, try again.
