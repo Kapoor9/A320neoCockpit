@@ -122,12 +122,13 @@ function MS(r, muS, out) {
 // table holds the transmittance of the whole view ray (what the aerial perspective needs).
 export const SW = 64, SH = 72;
 const sky = new Float32Array(SW * SH * 4), skyT = new Float32Array(SW * SH * 4);
+const skyA = new Float32Array(SW * SH * 4), skyTA = new Float32Array(SW * SH * 4);   // built here a few rows a frame, then swapped in
 const phaseR = (c) => (3 / (16 * Math.PI)) * (1 + c * c);
 const phaseM = (c) => { const g = MIE_G, k = (3 / (8 * Math.PI)) * ((1 - g * g) * (1 + c * c)) / ((2 + g * g) * Math.pow(1 + g * g - 2 * g * c, 1.5)); return k; };   // Cornette-Shanks
 export const elevOf = (v) => { const l = v * 2 - 1; return Math.sign(l) * l * l * (Math.PI / 2); };
-function buildSkyView(hKm, muS) {
+function buildSkyView(hKm, muS, j0 = 0, j1 = SH, sky = skyA, skyT = skyTA) {
   const r = RG + Math.max(0.002, hKm), sun = [Math.sqrt(Math.max(0, 1 - muS * muS)), muS, 0], tS = [0, 0, 0], e = [0, 0, 0], m = [0, 0, 0];
-  for (let j = 0; j < SH; j++) {
+  for (let j = j0; j < j1; j++) {
     const el = elevOf((j + 0.5) / SH), ce = Math.cos(el), se = Math.sin(el);
     for (let i = 0; i < SW; i++) {
       const az = ((i + 0.5) / SW) * Math.PI, d = [ce * Math.cos(az), se, ce * Math.sin(az)];
@@ -172,7 +173,7 @@ export function sunFromTime(latDeg, lonDeg, localHours, tz, date = new Date()) {
 }
 
 // ------------------------------------------------------------------ textures and the update loop
-let dirty = true, lastMuS = 9, lastH = -9, lastAz = 9, built = false;
+let dirty = true, lastMuS = 9, lastH = -9, lastAz = 9, built = false, job = null;
 const tex = new THREE.DataTexture(sky, SW, SH, THREE.RGBAFormat, THREE.FloatType);
 const texT = new THREE.DataTexture(skyT, SW, SH, THREE.RGBAFormat, THREE.FloatType);
 for (const t of [tex, texT]) { t.magFilter = t.minFilter = THREE.LinearFilter; t.wrapS = THREE.ClampToEdgeWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.generateMipmaps = false; t.needsUpdate = true; }
@@ -201,8 +202,15 @@ export function updateAtmosphere(U, sunDir, hKm) {
   if (dirty) { buildTransmittance(); buildMultiScatter(); }
   const muS = Math.max(-1, Math.min(1, sunDir.y)), az = Math.atan2(sunDir.z, sunDir.x);
   ATMO.sunAz.value = az; ATMO.camH.value = hKm;
-  const moved = dirty || Math.abs(muS - lastMuS) > 0.0025 || Math.abs(hKm - lastH) > Math.max(0.08, lastH * 0.08);
-  if (moved) { buildSkyView(hKm, muS); upload(); lastMuS = muS; lastH = hKm; }
+  // the sky table is rebuilt in slices of rows over several frames (a few ms each, no hitch on slow laptops); the
+  // first build, a big jump (time slider, weather) is done at once
+  const want = dirty || Math.abs(muS - lastMuS) > 0.0025 || Math.abs(hKm - lastH) > Math.max(0.08, lastH * 0.08);
+  const big = !job && (dirty || Math.abs(muS - lastMuS) > 0.03 || lastH < -1);
+  let moved = false;
+  if (big) { buildSkyView(hKm, muS); sky.set(skyA); skyT.set(skyTA); upload(); lastMuS = muS; lastH = hKm; moved = true; }
+  else if (want && !job) job = { hKm, muS, j: 0 };
+  if (job) { const j1 = Math.min(SH, job.j + 12); buildSkyView(job.hKm, job.muS, job.j, j1); job.j = j1;
+    if (j1 >= SH) { sky.set(skyA); skyT.set(skyTA); upload(); lastMuS = job.muS; lastH = job.hKm; job = null; moved = true; } }
   dirty = false; lastAz = az;
   if (!moved) return false;
   // the light every material uses
