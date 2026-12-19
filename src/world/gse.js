@@ -155,19 +155,41 @@ export function buildGse() {
   for (const [cx, cz] of [[-17.2, 13.8], [17.2, 13.8], [-5.6, 4.6], [5.6, 4.6], [0, 34.5], [-6.2, 12.6], [6.2, 12.6]]) cone(cx, cz);
   chocks(0, 0); chocks(-3.85, 12.5); chocks(3.85, 12.5);
   person(7.0, 2.2, -Math.PI / 2); person(7.4, 18.6, -Math.PI / 2 - 0.4); person(0.9, -5.6, Math.PI, ORANGE); person(8.6, 12.0, -0.3); person(10.6, 9.6, Math.PI * 0.8, ORANGE);
+  const g = takeGeometry();
+  const m = gseMaterial();
+  const mesh = new THREE.Mesh(g, m); mesh.name = 'ground handling'; mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.userData.ao = aoTexture();
+  return mesh;
+}
+function takeGeometry() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('gr', new THREE.Float32BufferAttribute(R.map((r, i) => [r, E[i]]).flat(), 2));
-  g.setIndex(I); g.computeBoundingSphere();
-  const m = worldMaterial({ name: 'gse', attributes: 'attribute vec3 color; attribute vec2 gr;', varyings: 'varying vec3 vC; varying vec2 vGr;', vert: 'vC = color; vGr = gr;',
+  g.setIndex(I); g.computeBoundingSphere(); return g;
+}
+let _mat = null;
+function gseMaterial() {
+  if (_mat) return _mat;
+  _mat = worldMaterial({ name: 'gse', attributes: 'attribute vec3 color; attribute vec2 gr;', varyings: 'varying vec3 vC; varying vec2 vGr;', vert: 'vC = color; vGr = gr;',
     uniforms: { beat: { value: 0 } }, decl: 'uniform float beat;',
     frag: `alb = vC * 0.92; rough = vGr.x;
       // grime: lower parts dustier, a little wear on edges
       alb *= 0.86 + 0.14 * smoothstep(0.0, 1.2, vW.y) * (0.8 + 0.2 * n21(vW.xz * 3.0 + vW.y));
-      if (vGr.y > 0.5) { float f = step(0.5, fract(beat + h21(floor(vW.xz * 0.5)) * 0.5)); emis = vec3(1.0, 0.55, 0.08) * (0.4 + 7.0 * f) * (0.3 + night); }` });
-  const mesh = new THREE.Mesh(g, m); mesh.name = 'ground handling'; mesh.castShadow = true; mesh.receiveShadow = true;
-  mesh.userData.ao = aoTexture();
-  return mesh;
+      if (vGr.y > 1.5) emis = vec3(1.0, 0.95, 0.85) * 6.0 * (0.15 + night);   // headlights
+      else if (vGr.y > 0.5) { float f = step(0.5, fract(beat + h21(floor(vW.xz * 0.5)) * 0.5)); emis = vec3(1.0, 0.55, 0.08) * (0.4 + 7.0 * f) * (0.3 + night); }` });
+  return _mat;
+}
+// apron traffic: vehicles driving the service road behind the stand (two lanes, opposite ways), each its own mesh
+// moved every frame by the world (x along the road in the stand frame)
+export function buildTraffic() {
+  const out = [];
+  const make = (fn) => { P.length = C.length = R.length = E.length = N.length = I.length = 0; base = 0; FOOT.length = 0; fn(); const m = new THREE.Mesh(takeGeometry(), gseMaterial()); m.castShadow = true; return m; };
+  const lights = (x, z, y = 0.75) => { for (const s of [-1, 1]) box(0.22, 0.14, 0.05, x + s * 0.55, y, z, 0xffffff, 0.2, 0, 2); };
+  // a bag train: tug and two carts, built along -z (its nose at -z)
+  out.push({ mesh: make(() => { baggageTug(0, 0, 0); lights(0, -1.33, 0.7); bagCart(0, 3.4, 0, 5); bagCart(0, 6.6, 0, 19); }), speed: 6.5, lane: 0, off: 0 });
+  out.push({ mesh: make(() => { van(0, 0, 0); lights(0, -2.64, 0.9); }), speed: 8.5, lane: 1, off: 50 });
+  out.push({ mesh: make(() => { baggageTug(0, 0, 0); lights(0, -1.33, 0.7); bagCart(0, 3.4, 0, 41); }), speed: 7, lane: 1, off: 120 });
+  return out;
 }
 // contact shadows (ambient occlusion) on the apron under every wheel, vehicle, cone and person, and under the parked
 // aircraft (its tyres, the long soft shade under the fuselage, the nacelles): what keeps things from looking pasted

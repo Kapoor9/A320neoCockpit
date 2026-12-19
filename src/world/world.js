@@ -16,7 +16,7 @@ import { Traffic } from './traffic.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
 import { AF } from './airfieldMask.js';
-import { buildGse } from './gse.js';
+import { buildGse, buildTraffic } from './gse.js';
 import { buildJetBridge } from './jetbridge.js';
 import { Weather } from './weather.js';
 import { buildFloods } from './floods.js';
@@ -74,6 +74,9 @@ export class World {
     this.gse = buildGse(); this.gse.position.set(this.pose.e, 0, -this.pose.n); this.gse.rotation.y = (-this.pose.hdg * Math.PI) / 180; this.scene.add(this.gse);
     this.gseHome = { e: this.pose.e, n: this.pose.n };
     AF.aoTex.value = this.gse.userData.ao; this.gse.updateMatrixWorld(); AF.aoInv.value.copy(this.gse.matrixWorld).invert();
+    // apron traffic on the service road behind the stand: a group in the stand frame, vehicles sliding along x
+    this.apronTraffic = buildTraffic(); this.trafGroup = new THREE.Group(); this.trafGroup.position.copy(this.gse.position); this.trafGroup.rotation.y = this.gse.rotation.y;
+    for (const v of this.apronTraffic) this.trafGroup.add(v.mesh); this.scene.add(this.trafGroup);
     this.bridge = buildJetBridge(); this.bridge.position.copy(this.gse.position); this.bridge.rotation.y = this.gse.rotation.y; this.scene.add(this.bridge); this.bridgeK = 0;
     this.sky = buildSky(); this.scene.add(this.sky);
     this.clouds = new Clouds(this.scene);   // volumetric cumulus you can fly through
@@ -179,6 +182,11 @@ export class World {
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
     updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night;
     this.props?.update(t);
+    if (this.apronTraffic) for (const v of this.apronTraffic) {   // drive the road behind the stand: 160 m, wrapping out of sight
+      const L = 160, x = ((v.off + t * v.speed) % L) - L / 2, dir = v.lane ? -1 : 1;
+      v.mesh.position.set(dir * x, 0, v.lane ? 46.5 : 43.0);   // the tail-of-stand road, just behind the parked tails v.mesh.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      v.mesh.visible = Math.abs(x) < L / 2 - 6;
+    }
     FROST.value = Math.max(0, Math.min(1, (U.camPos.value.y - 6500) / 3500));   // frost in the window above ~21,000 ft
     if (this.gse) { const p = this.pose, at = Math.hypot(p.e - this.gseHome.e, p.n - this.gseHome.n) < 2.5;
       this.gse.visible = at && !this.enginesRunning; this.gse.material.uniforms.beat.value = t * 1.15;
