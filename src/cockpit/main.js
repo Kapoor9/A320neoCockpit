@@ -440,7 +440,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z';
+{ const BUILD = '20-Dec-z2';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
@@ -474,7 +474,14 @@ function diagFrame(now) {
     diag.steps.push(['everything on', () => {}]);
   }
   for (const o of diag.hidden) o.visible = false;
-  const want = Math.min(diag.steps.length - 1, Math.floor((now - diag.t) / (DIAG ? 2500 : 150)));
+  // the next piece goes on only once the graphics card has caught up: a few frames since the last one, the last of
+  // them quick (each new piece's shaders are built on its first frame, which can take a second or more on a Mac;
+  // going on regardless piled them all up into one frame and the GPU reset)
+  const fdt = now - (diag.pn ?? now); diag.pn = now; diag.f = (diag.f || 0) + 1;
+  if (diag.f > 1) diag.base = Math.min(fdt, (diag.base ?? fdt) * 1.1 + 1);   // this computer's normal frame time (slow laptops too)
+  const ready = DIAG ? diag.i < Math.floor((now - diag.t) / 2500) : (diag.f - (diag.lf || 0) >= 3 && ((fdt < Math.max(70, (diag.base ?? fdt) * 1.6) && now - (diag.lt || 0) > 100) || now - (diag.lt || 0) > 1500));
+  const want = Math.min(diag.steps.length - 1, ready ? diag.i + 1 : diag.i);
+  if (diag.i < want) { diag.lf = diag.f; diag.lt = now; }
   while (diag.i < want) {
     diag.i++; const [name, on] = diag.steps[diag.i];
     try { localStorage.setItem('a320diag', JSON.stringify({ i: diag.i, name, of: diag.steps.length })); } catch (e) { /* no storage */ }
