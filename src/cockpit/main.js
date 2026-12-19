@@ -103,10 +103,11 @@ if (window.__world) window.__cam = controls;   // test hook
 // 40 km left a 24-bit depth buffer only ~4 cm deep at 1 km, so every runway, taxiway, apron and marking (a few cm
 // above the ground under it) fought the ground and flickered as you moved. Nothing is moved or raised: the wheels
 // still sit exactly on the pavement. The sky, clouds and contrails are drawn only in the far range, rain only near.
-const SPLIT = 400;
+const SPLIT = 400, NOSPLIT = /[?&]nosplit\b/.test(location.search);
 function drawWorld(r) {
   const c = world.camera, sc = world.scene, n0 = c.near, f0 = c.far, bg = sc.background, ac = r.autoClear; r.autoClear = false;
   r.clear();
+  if (NOSPLIT) { r.render(sc, c); r.autoClear = ac; return; }
   const farOnly = [world.sky, world.clouds?.mesh, ...(world.contrails?.trails || []).map((t) => t.mesh)].filter(Boolean), nearOnly = [world.weather?.mesh].filter(Boolean);
   const nv = nearOnly.map((o) => o.visible); nearOnly.forEach((o) => (o.visible = false));
   c.near = SPLIT * 0.97; c.updateProjectionMatrix(); r.render(sc, c);
