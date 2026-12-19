@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { RUNWAYS, NET, STANDS, APRONS } from './airport.js';
 import { worldMaterial } from './shade.js';
 import { AF, AF_GLSL, airfieldMask } from './airfieldMask.js';
+import { standDecal, SD_GLSL } from './standDecal.js';
 
 const V = (e, n, y = 0) => new THREE.Vector3(e, y, -n);
 export const SHORT = (name) => name.replace(/^(Echo|Bravo|Charlie|Papa|Delta|Kilo|Golf|Mike|Tango|Sierra|Juliet|Romeo|X-ray|Yankee)\b ?/, (m, w) => ({ 'X-ray': 'X' })[w] || w[0]).replace(' ', '');
@@ -281,9 +282,17 @@ export function buildPavement() {
     col = mix(col, col * 0.55, tyre);
     col = mix(col, vec3(0.05), blk * 0.85);
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
+    // our own stand at 6 cm a pixel (standDecal.js): rubber, paint, pit lids and the drain channel
+    { vec4 sd = standLayer(vW); float gr = fbm(p * 2.3), wear = 0.7 + 0.3 * smoothstep(0.3, 0.7, fbm(p * 0.9 + 3.0));
+      col *= 1.0 - 0.75 * sd.r * (0.7 + 0.3 * gr); pvRough = mix(pvRough, 0.42, sd.r * 0.8);
+      float wp = sd.g * wear * (0.85 + 0.15 * gr), yp = sd.b * wear * (0.85 + 0.15 * gr);
+      col = mix(col, vec3(0.8, 0.8, 0.78), wp); col = mix(col, vec3(0.8, 0.6, 0.11), yp); yel = max(yel, max(wp, yp));
+      if (sd.a > 0.02) { vec2 dp = fract(p * 9.0) - 0.5; float dia = step(abs(dp.x) + abs(dp.y), 0.22);   // checker-plate steel
+        vec3 st = vec3(0.3, 0.3, 0.31) * (0.75 + 0.35 * gr) * (1.0 + 0.25 * dia);
+        col = mix(col, mix(vec3(0.03), st, smoothstep(0.55, 0.9, sd.a)), smoothstep(0.02, 0.4, sd.a)); pvRough = mix(pvRough, mix(0.9, 0.38, dia), sd.a); } }
     alb = col; rough = mix(pvRough, 0.6, yel); nrm = pvN; ao = contactAO(vW); emis = col * vec3(1.0, 0.84, 0.6) * 0.03 * night;   // (the floodlights are real lights now: shade.js floodLight)`;
-  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF }, decl: PAVE + AF_GLSL, frag: CONCRETE_FRAG })));
-  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF }, decl: PAVE + AF_GLSL, frag: CONCRETE_FRAG })));
+  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })));
+  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })));
 
   // ---------------- paint: holding-position markings, stand lead-in lines, stop bars
   const paint = { pos: [], col: [], idx: [] };
