@@ -443,7 +443,7 @@ const fmap = new FlightMap(own);
     d.innerHTML = span(F.athr || 'A/THR off', F.athr && !F.athrArmed ? '#4be36a' : '#7d8a97') + '|' + span(F.vert || '—', '#4be36a') + '|' + span(F.lat || '—', '#4be36a') + (F.armed ? span(F.armed, '#46c8ff') : '') + '|'
       + span('LOC', F.loc ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + span('G/S', F.gs ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + (D ? span(`ILS ${D.id} ${D.locDots.toFixed(1)}/${D.gsDots.toFixed(1)}`, '#e48cff') : '') + '|' + span(F.ap || 'AP off', F.ap ? '#4be36a' : '#7d8a97'); }, 250); }   // your aircraft rolling on the ground
 applyPreset(sim, systems, 'cold');
-setTimeout(preloadVoice, 1500);   // the radio voice loads in the background from the start, so it is ready when the batteries go on
+setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 { const st = document.getElementById('state') || bar;
   // airport menu: picking one reloads the cockpit there (remembered in this browser; ?apt=XXXX in the address works too)
