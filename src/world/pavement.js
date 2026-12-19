@@ -276,7 +276,7 @@ export function buildPavement() {
     col = mix(col, col * 0.55, tyre);
     col = mix(col, vec3(0.05), blk * 0.85);
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
-    alb = col; rough = mix(pvRough, 0.6, yel); nrm = pvN; emis = col * vec3(1.0, 0.84, 0.6) * 0.03 * night;   // (the floodlights are real lights now: shade.js floodLight)`;
+    alb = col; rough = mix(pvRough, 0.6, yel); nrm = pvN; ao = contactAO(vW); emis = col * vec3(1.0, 0.84, 0.6) * 0.03 * night;   // (the floodlights are real lights now: shade.js floodLight)`;
   group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF }, decl: PAVE + AF_GLSL, frag: CONCRETE_FRAG })));
   group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF }, decl: PAVE + AF_GLSL, frag: CONCRETE_FRAG })));
 

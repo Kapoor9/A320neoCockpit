@@ -21,8 +21,10 @@ function add(geo, m, col, rough = 0.6, emis = 0) {
 }
 const M = (x, y, z, ry = 0, rx = 0, rz = 0) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(1, 1, 1));
 // a box w (x) by h (y) by d (z), its bottom centre at (x, y, z), turned ry about the vertical
-const box = (w, h, d, x, y, z, col, rough, ry = 0, emis = 0, rx = 0) => { const rr = Math.min(0.09, Math.min(w, h, d) * 0.22); const g = rr > 0.015 ? new RoundedBoxGeometry(w, h, d, 2, rr) : new THREE.BoxGeometry(w, h, d);   /* rounded edges catch the light like real panels */ g.translate(0, h / 2, 0); add(g, M(x, y, z, ry, rx), col, rough, emis); };
+const FOOT = [];   // footprints of everything low enough to darken the ground under it (contact shadows)
+const box = (w, h, d, x, y, z, col, rough, ry = 0, emis = 0, rx = 0) => { if (y < 0.7 && !rx) FOOT.push([x, z, w, d, ry, y < 0.25 ? 0.75 : 0.45]); const rr = Math.min(0.09, Math.min(w, h, d) * 0.22); const g = rr > 0.015 ? new RoundedBoxGeometry(w, h, d, 2, rr) : new THREE.BoxGeometry(w, h, d);   /* rounded edges catch the light like real panels */ g.translate(0, h / 2, 0); add(g, M(x, y, z, ry, rx), col, rough, emis); };
 const wheel = (r, w, x, y, z, ry = 0) => {   // tyre and hub, axle along the local x
+  FOOT.push([x, z, w * 1.1, r * 1.3, ry, 0.95]);
   const t = new THREE.CylinderGeometry(r, r, w, 14); t.rotateZ(Math.PI / 2); add(t, M(x, y + r, z, ry), 0x1a1a1b, 0.85);
   const h = new THREE.CylinderGeometry(r * 0.55, r * 0.55, w * 1.04, 10); h.rotateZ(Math.PI / 2); add(h, M(x, y + r, z, ry), 0x8a8d90, 0.45);
 };
@@ -139,7 +141,7 @@ function person(x, z, ry, vest = HI) {   // ground crew: dark trousers, hi-vis v
 }
 
 export function buildGse() {
-  P.length = C.length = R.length = E.length = N.length = I.length = 0; base = 0;
+  P.length = C.length = R.length = E.length = N.length = I.length = 0; base = 0; FOOT.length = 0;
   const sh1 = 2.25, sh2 = 2.25;
   beltLoader(1.95, 3.0, sh1);              // forward hold
   beltLoader(1.95, 17.5, sh2);             // aft hold
@@ -164,5 +166,23 @@ export function buildGse() {
       alb *= 0.86 + 0.14 * smoothstep(0.0, 1.2, vW.y) * (0.8 + 0.2 * n21(vW.xz * 3.0 + vW.y));
       if (vGr.y > 0.5) { float f = step(0.5, fract(beat + h21(floor(vW.xz * 0.5)) * 0.5)); emis = vec3(1.0, 0.55, 0.08) * (0.4 + 7.0 * f) * (0.3 + night); }` });
   const mesh = new THREE.Mesh(g, m); mesh.name = 'ground handling'; mesh.castShadow = true; mesh.receiveShadow = true;
+  mesh.userData.ao = aoTexture();
   return mesh;
+}
+// contact shadows (ambient occlusion) on the apron under every wheel, vehicle, cone and person, and under the parked
+// aircraft (its tyres, the long soft shade under the fuselage, the nacelles): what keeps things from looking pasted
+// on, above all under an overcast sky. Stand frame, x -25..25, z -20..40 (0.1 m a pixel).
+export const AO_BOX = [-25, -20, 50, 60];
+function aoTexture() {
+  const PX = 10, W = AO_BOX[2] * PX, H = AO_BOX[3] * PX, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
+  const X = (x) => (x - AO_BOX[0]) * PX, Z = (z) => (z - AO_BOX[1]) * PX;
+  const rect = (x, z, w, d, ry, a, blur) => { c.save(); c.filter = `blur(${blur}px)`; c.globalAlpha = a; c.translate(X(x), Z(z)); c.rotate(-ry); c.fillStyle = '#fff'; c.fillRect(-w * PX / 2, -d * PX / 2, w * PX, d * PX); c.restore(); };
+  const ell = (x, z, rx, rz, a, blur) => { c.save(); c.filter = `blur(${blur}px)`; c.globalAlpha = a; c.fillStyle = '#fff'; c.beginPath(); c.ellipse(X(x), Z(z), rx * PX, rz * PX, 0, 0, 7); c.fill(); c.restore(); };
+  c.globalCompositeOperation = 'lighten';
+  ell(0, 13, 2.6, 19, 0.38, 26);                                  // under the fuselage
+  for (const s of [-1, 1]) { ell(s * 5.6, 9, 1.6, 3.4, 0.32, 14); ell(s * 10, 13, 6, 3.2, 0.14, 30); }   // nacelles, wing roots
+  ell(0, 0, 0.5, 0.45, 0.9, 3); for (const s of [-1, 1]) { ell(s * 3.6, 12.5, 0.6, 0.75, 0.9, 3); ell(s * 4.1, 12.5, 0.6, 0.75, 0.9, 3); }   // tyres
+  for (const [x, z, w, d, ry, a] of FOOT) rect(x, z, w * 1.08, d * 1.08, ry, a, Math.max(2, Math.min(w, d) * PX * 0.12));
+  const t = new THREE.CanvasTexture(cv); t.flipY = false; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; return t;
 }

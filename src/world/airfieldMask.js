@@ -47,8 +47,11 @@ export function airfieldMask() {
 }
 // GLSL: x = east, z = -north. (getImageData rows run north to south, so row 0 is the north edge.)
 export const AF_GLSL = /* glsl */`
-uniform sampler2D afMask;
+uniform sampler2D afMask, aoTex; uniform mat4 aoInv; uniform float aoK; uniform vec4 aoBox;
+// contact shadows round the parked aircraft and its ground handling (gse.js)
+float contactAO(vec3 wp){ if (aoK <= 0.0) return 1.0; vec3 l = (aoInv * vec4(wp, 1.0)).xyz; vec2 uv = (l.xz - aoBox.xy) / aoBox.zw;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0; return 1.0 - aoK * texture2D(aoTex, uv).r; }
 vec2 afUV(vec2 xz){ return vec2((xz.x + ${AF_SPAN / 2}.0) / ${AF_SPAN}.0, (xz.y + ${AF_SPAN / 2}.0) / ${AF_SPAN}.0); }
 vec2 airfield(vec2 xz){ vec2 uv = afUV(xz); if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec2(0.0); return texture2D(afMask, uv).rg; }
 `;
-export const AF = { afMask: { value: null }, photoOn: { value: 0 } };
+export const AF = { afMask: { value: null }, photoOn: { value: 0 }, aoTex: { value: null }, aoInv: { value: new THREE.Matrix4() }, aoK: { value: 0 }, aoBox: { value: new THREE.Vector4(-25, -20, 50, 60) } };
