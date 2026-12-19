@@ -145,6 +145,9 @@ const RUNWAY_FRAG = /* glsl */`
   col = mix(col, vec3(0.78, 0.6, 0.12), clamp(yel, 0.0, 1.0) * 0.85);
   alb = col; rough = mix(mix(0.7, 0.48, rub), 0.55, paint);   // polished by tyres: the runway glares into the sun
   nrm = bump(vec2(s, d), 0.12);
+  // the glass beads in the paint: retroreflective, they sparkle back at you in your own landing and taxi lights
+  if (paint > 0.1 && olOn > 0.5) { float bead = step(0.93, h21(floor(vec2(s, d) * 55.0))) * detailFade(vec2(s, d), 0.03);
+    emis += ownLight(vec3(1.0), vec3(0.0, 1.0, 0.0), 0.9, vW) * bead * paint * 2.5; }
   // inset lights, flush in the surface (by day: a polished steel rim round a dark prism lens): the centreline
   // every 15 m (0.6 m off the painted line), and the touchdown-zone barrettes - three lights each side, every 30 m
   // over the first 900 m from each threshold
@@ -250,6 +253,8 @@ export function buildPavement() {
     }
     yel = clamp(yel, 0.0, 1.0) * (0.75 + 0.25 * fbm(vW.xz * 1.3));
     col = mix(col, vec3(0.78, 0.6, 0.12), yel);
+    if (yel > 0.1 && olOn > 0.5) { float bead = step(0.93, h21(floor(vW.xz * 55.0))) * detailFade(vW.xz, 0.03);
+      emis += ownLight(vec3(1.0, 0.85, 0.4), vec3(0.0, 1.0, 0.0), 0.9, vW) * bead * yel * 2.5; }   // retroreflective beads
     // centreline lights (green at night) flush every 30 m: a steel rim round the lens
     float lp = length(vec2(mod(al + 15.0, 30.0) - 15.0, ac)) + (ac > 90.0 ? 99.0 : 0.0), lf = detailFade(vW.xz, 0.08);
     col = mix(col, vec3(0.5, 0.51, 0.52), band(lp, 0.1, 0.16) * lf); col = mix(col, vec3(0.04, 0.06, 0.05), (1.0 - smoothstep(0.09, 0.1, lp)) * lf);
