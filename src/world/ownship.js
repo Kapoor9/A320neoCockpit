@@ -299,9 +299,25 @@ export class Ownship {
   // ------------------------------------------------------------------ the small ground panel
   makeHud() {
     const d = document.createElement('div'); d.id = 'gnd-hud';
-    d.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
+    d.style.cssText = 'position:fixed;right:12px;top:64px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
     d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers (A stops at idle) · Shift+A reverse<br>F / Shift+F flaps down / up · G gear · S / Shift+S speed brake out / in · / ground spoilers arm<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r3" style="font:11px system-ui">On runway</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
     document.body.appendChild(d);
+    // out of the way of the bottom bar: top right, below the aircraft-state buttons; drag the grip to move it anywhere
+    // (remembered), click the grip's arrow to fold it down to one line
+    const grip = document.createElement('div'); grip.title = 'Drag to move · click the arrow to fold';
+    grip.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin:-4px -4px 3px;padding:0 2px;cursor:grab;opacity:.6;font:11px system-ui;letter-spacing:2px';
+    grip.innerHTML = '<span>⋮⋮</span><span id="gnd-fold" style="cursor:pointer;padding:0 4px;letter-spacing:0">▾</span>'; d.prepend(grip);
+    const body = [...d.children].filter((c) => c !== grip && c.id !== 'gnd-v');
+    const fold = (on) => { body.forEach((c) => (c.style.display = on ? 'none' : (c.id === 'gnd-h' ? 'none' : ''))); grip.querySelector('#gnd-fold').textContent = on ? '▸' : '▾'; try { localStorage.setItem('a320-hud-fold', on ? '1' : '0'); } catch (e) { /* no storage */ } };
+    grip.querySelector('#gnd-fold').onclick = (e) => { e.stopPropagation(); fold(grip.querySelector('#gnd-fold').textContent === '▾'); };
+    try { if (localStorage.getItem('a320-hud-fold') === '1') fold(true); const p = JSON.parse(localStorage.getItem('a320-hud-pos') || 'null'); if (p) { d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.style.right = 'auto'; } } catch (e) { /* no storage */ }
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.target.id === 'gnd-fold') return; e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId);
+      const r = d.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top; grip.style.cursor = 'grabbing';
+      const mv = (ev) => { const x = Math.max(0, Math.min(innerWidth - r.width, ev.clientX - ox)), y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - oy)); d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.right = 'auto'; };
+      const up = () => { grip.removeEventListener('pointermove', mv); grip.style.cursor = 'grab'; try { localStorage.setItem('a320-hud-pos', JSON.stringify({ x: parseInt(d.style.left), y: parseInt(d.style.top) })); } catch (er) { /* no storage */ } };
+      grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up, { once: true });
+    });
     d.querySelector('#gnd-k').onclick = () => { const h = d.querySelector('#gnd-h'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; };
     d.querySelector('#gnd-r1').onclick = () => this.resetTo('gate'); d.querySelector('#gnd-r2').onclick = () => this.resetTo('final'); d.querySelector('#gnd-r3').onclick = () => this.resetTo('runway');
     addEventListener('keydown', (e) => { if (e.key === 'R' && e.shiftKey && !this.world.drone?.active && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) this.resetTo('gate'); });
