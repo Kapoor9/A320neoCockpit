@@ -54,6 +54,12 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
         rough = mix(rough, 0.7, max(belly * streak * 0.5, apu));
         nrm = normalize(nrm + vec3(0.0, (n21(q.zy * vec2(1.9, 1.1)) - 0.5) * 0.02, (n21(q.zy * vec2(1.9, 1.1) + 7.0) - 0.5) * 0.02)); }` : ''}
       ${glow ? 'emis = emCol * 2.5;' : ''}
+      ${/engine-LEAP@/.test(m.name) ? `{ // the nacelle's inlet lip: bare polished aluminium (anti-ice), a bright mirror ring - real metal, so it
+        // takes its colour from what it reflects (the sky above, the ground below) instead of from paint
+        vec2 rc = vec2(abs(vLp.x) - 5.6, vLp.y - 2.1); float lip = (1.0 - smoothstep(6.62, 6.85, vLp.z)) * smoothstep(0.9, 1.02, length(rc));
+        if (lip > 0.0) { vec3 vv2 = normalize(camPos - vW), r2 = reflect(-vv2, nrm);
+          vec3 refl = r2.y > 0.0 ? skyRad(r2) * (0.45 + 0.55 * cloudSh) : gndCol * 1.4;
+          alb = mix(alb, alb * 0.25, lip); rough = mix(rough, 0.18, lip); emis += refl * 0.75 * lip * (1.0 - 0.9 * night); } }` : ''}
       // hot brakes: the carbon stack inside each main wheel glows through the hub (own frame, main gear x 3.85, z 12.5)
       if (brakeT > 0.3 && !${glass}) { vec2 hb = vec2(abs(vLp.x) - 3.85, vLp.z - 12.55); float rr2 = length(vec2(hb.y, vLp.y - 0.55));
         if (abs(hb.x) < 0.7 && rr2 < 0.42) { float hot = smoothstep(0.3, 1.2, brakeT) * (1.0 - smoothstep(0.22, 0.42, rr2)); emis += vec3(1.0, 0.22, 0.04) * hot * 3.0 * (0.4 + 0.6 * night); } }
