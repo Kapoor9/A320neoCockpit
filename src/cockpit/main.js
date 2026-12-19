@@ -59,6 +59,7 @@ if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try 
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.85, move: 0.6, fx: false } };
 try { if (!localStorage.getItem('a320q-reset1')) { localStorage.removeItem('a320q'); localStorage.setItem('a320q-reset1', '1'); } } catch (e) { /* no storage */ }   // undo the forced Low quality of builds 20-Dec-t..v
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
+{ const q = new URLSearchParams(location.search).get('q'); if (q && ['high', 'medium', 'low'].includes(q)) qName = q; }   // ?q=low|medium|high for this visit
 if (!QUALITY[qName]) qName = 'high';
 let DPR_FULL = Math.min(window.devicePixelRatio, QUALITY[qName].dpr), DPR_MOVE = QUALITY[qName].move;
 renderer.setPixelRatio(DPR_FULL);
@@ -440,7 +441,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z2';
+{ const BUILD = '20-Dec-z3';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
