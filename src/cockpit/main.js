@@ -51,10 +51,16 @@ let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { say('3D graphics are switched off for this page.\nThe browser does this after the graphics card has reset.\n\nQuit the browser completely (Cmd+Q on a Mac) and open it again, then reload this page.'); throw e; }
 canvas.addEventListener('webglcontextlost', (e) => {
-  e.preventDefault(); let n = 1; try { n = +(sessionStorage.getItem('a320lost') || 0) + 1; sessionStorage.setItem('a320lost', String(n)); } catch (er) {}
-  if (n <= 2) { try { localStorage.setItem('a320q', n === 1 ? 'medium' : 'low'); } catch (er) {} say('The graphics card reset. Reloading at ' + (n === 1 ? 'Medium' : 'Low') + ' quality…'); setTimeout(() => location.reload(), 800); }
-  else say('The graphics card keeps resetting on this computer.\nQuit the browser completely and open it again, then choose Quality: Low.');
+  e.preventDefault(); try { localStorage.setItem('a320q', 'low'); } catch (er) {}
+  say('The graphics card reset while drawing the cockpit.\nQuality has been set to Low.');
+  const l = document.getElementById('loading'), b = document.createElement('button'); b.textContent = 'Reload'; b.style.cssText = 'display:block;margin:14px auto 0;padding:8px 18px;font:600 13px system-ui;cursor:pointer';
+  b.onclick = () => location.reload(); l?.appendChild(b);
 }, false);
+// shaders are compiled off the main GPU thread before the first frame (renderer.compileAsync, KHR_parallel_shader_compile):
+// compiling ~70 large programs in one go inside the first frame can stall the GPU long enough for the browser's
+// watchdog to reset it (seen on Apple M-series with Chrome); error checks only in ?debug (they force a wait per program)
+renderer.debug.checkShaderErrors = /[?&]debug\b/.test(location.search);
+let gfxReady = false, frameNo = 0;
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.85, move: 0.6, fx: false } };
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
@@ -382,6 +388,8 @@ setQuality(true);
 let tPrev = performance.now(), sysAcc = 0, frameMs = 16;
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
 renderer.setAnimationLoop(() => {
+  if (!gfxReady) { tPrev = performance.now(); return; }
+  if (++frameNo === 1 || frameNo === 30 || frameNo === 300) console.info(`frame ${frameNo} at ${Math.round(performance.now())} ms`);   // where a graphics reset happens, if one does
   const now = performance.now(), dt = Math.min(0.1, (now - tPrev) / 1000); tPrev = now;
   // a slow computer: the contact-shadow pass (the costliest) is dropped so the world keeps moving smoothly
   frameMs = frameMs * 0.97 + dt * 1000 * 0.03;
@@ -426,7 +434,7 @@ renderer.setAnimationLoop(() => {
   else { drawWorld(renderer); if (world.cabinView) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
   dirty = Math.max(0, dirty - 1);
 });
-document.getElementById('loading')?.remove();
+say('Preparing graphics…');
 
 window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, setTime, composer, world, invalidate: () => (dirty = 3) };
 let screens = null; try { screens = paintDisplays(scene, refs); dirty = 3; } catch (e) { console.error('displays', e); }
@@ -471,7 +479,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-u';
+{ const BUILD = '20-Dec-v';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
@@ -487,3 +495,12 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
       `memory ${mb} / ${max} MB · cameras ${t.cameras.length} (all-round x${ph.scoutK})`;
   }, 500);
 }
+
+// compile every shader before drawing anything: the world (its sky, ground, buildings, aircraft) and the cockpit
+(async () => {
+  const t0 = performance.now();
+  try { world.camera.updateMatrixWorld(); await renderer.compileAsync(world.scene, world.camera); await renderer.compileAsync(scene, camera); }
+  catch (e) { console.warn('shader warm-up', e); }
+  console.info(`shaders ready in ${Math.round(performance.now() - t0)} ms`);
+  gfxReady = true; dirty = 3; document.getElementById('loading')?.remove();
+})();
