@@ -185,6 +185,7 @@ export class World {
       // pilots feel (ownship.feel), a bit stronger back in the cabin, plus a slow sway
       const v = this.cabinView, S = SEATS[v.seat] || SEATS[0], dt = Math.min(0.1, Math.max(0, t - (this._ct ?? t))); this._ct = t;
       if (v._y === undefined || v._seat !== v.seat) { v._y = v.yaw; v._p = v.pitch; v._seat = v.seat; }
+      v.yaw = Math.max(55, Math.min(140, v.yaw)); v.pitch = Math.max(-40, Math.min(30, v.pitch));   // stay looking out of the window: past these you'd see round the edge of the cabin wall
       const a = 1 - Math.exp(-dt / 0.16); v._y += (v.yaw - v._y) * a; v._p += (v.pitch - v._p) * a;
       // the head stays at the window: thrust, braking and bumps come through as tilt and a few millimetres of movement
       // (the full head travel, up to ~19 cm, pushed the eye out of the window opening into the cabin wall)

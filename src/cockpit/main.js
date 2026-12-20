@@ -305,6 +305,11 @@ function lightCockpit(dt) {
     airPass.uniforms.hzK.value = k;
     // the window opening on screen (its four corners), for the window-seat depth of field
     const wf = world.winFrame; airPass.uniforms.dofOn.value = drone.cab && wf?.visible ? 1 : 0;
+    if (airPass.uniforms.dofOn.value) {
+      // a window corner behind the eye (looking hard to the side, face at the glass) flips its projection and the whole
+      // view used to be blurred as if it were cabin wall: then the window fills the view, so no wall blur at all
+      const behind = [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([a, b]) => _fl.set(a * WW * 0.5, b * WH * 0.5, -0.095).applyMatrix4(wf.matrixWorld).applyMatrix4(wc.matrixWorldInverse).z > -wc.near);
+      if (behind) airPass.uniforms.dofOn.value = 0; }
     if (airPass.uniforms.dofOn.value) { const pc = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const v = _fl.set(a * WW * 0.5, b * WH * 0.5, -0.095).applyMatrix4(wf.matrixWorld).project(wc); return [v.x * 0.5 + 0.5, v.y * 0.5 + 0.5]; });
       airPass.uniforms.wq0.value.set(pc[0][0], pc[0][1], pc[1][0], pc[1][1]); airPass.uniforms.wq1.value.set(pc[2][0], pc[2][1], pc[3][0], pc[3][1]); airPass.uniforms.px.value.set(1 / W2, 1 / H2); }
   }
@@ -491,7 +496,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z19';
+{ const BUILD = '20-Dec-z20';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

@@ -160,7 +160,7 @@ export function buildWindowFrame() {
   const wallM = cabinMat(0xd6d8d8, 'cabin wall'), bevelM = cabinMat(0xd6d8d8, 'window bevel', 1), sealM = cabinMat(0x2a2a2a, 'window seal', 1);   // one moulding, one colour: a cool light grey
   // the sidewall panel round the window (big enough that nothing else ever shows)
   const outerW = WW + 0.46, outerH = WH + 0.5, outerR = WR + 0.24;   // the moulding is a wide shallow dish round the window, as on the real sidewall
-  const wall = shapeRR(2.6, 2.2, 0.02); const hole = new THREE.Path(); rr(hole, outerW, outerH, outerR); wall.holes.push(hole);
+  const wall = shapeRR(9, 5, 0.02); const hole = new THREE.Path(); rr(hole, outerW, outerH, outerR); wall.holes.push(hole);
   g.add(new THREE.Mesh(new THREE.ShapeGeometry(wall, 40), wallM));
   // the cushioned bevel: rings from the panel opening curving smoothly in and down to the pane (quarter-round profile)
   const N = 128, K = 16, ring = (w, h, r) => shapeRR(w, h, r).getSpacedPoints(N).slice(0, N);
