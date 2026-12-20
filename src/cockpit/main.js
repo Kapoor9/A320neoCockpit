@@ -68,6 +68,10 @@ if (/[?&]log\b/.test(location.search)) { const gl = renderer.getContext(), t0 = 
   const rb = gl.renderbufferStorage.bind(gl); gl.renderbufferStorage = (t, f, w, h) => { big(`renderbuffer ${w}x${h} fmt 0x${f.toString(16)}`, w * h * bpp(f)); return rb(t, f, w, h); };
   let calls = 0, frame = 0; for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = gl[k].bind(gl); gl[k] = (...a) => { calls++; if (k.includes('Instanced') && a[a.length - 1] > 50000) note(k + ' instances ' + a[a.length - 1]); return o(...a); }; }
   const tick = () => { frame++; if (frame <= 12 || frame % 120 === 0) note(`frame ${frame}: ${calls} draws, GPU memory so far ${MB(total)}`); calls = 0; if (!gl.isContextLost()) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+// Leaving the page hands its graphics memory straight back. A fresh Chrome loaded the cockpit every time; closing the
+// tab and opening it again (Chrome still running) gave the white screen: the old tab's several hundred MB of GPU
+// memory was still held when the new one asked for its own, and Chrome reset the GPU. So: release it on the way out.
+addEventListener('pagehide', () => { try { world?.reflections?.rt?.dispose?.(); composer?.dispose?.(); renderer.renderLists.dispose(); renderer.dispose(); renderer.forceContextLoss(); } catch (e) { /* leaving anyway */ } });
 // a program that fails to link on this graphics card: say which one (its size and the uniforms it declares)
 renderer.debug.onShaderError = (gl, prog, vs, fs) => { try { const f = gl.getShaderSource(fs) || '', v = gl.getShaderSource(vs) || '';
   console.error('LINK FAIL fs ' + f.length + ' vs ' + v.length + ' chars | ' + (f.match(/uniform\s+\w+\s+\w+/g) || []).map((u) => u.split(/\s+/).pop()).slice(0, 60).join(',') + ' | fsLog ' + gl.getShaderInfoLog(fs) + ' | vsLog ' + gl.getShaderInfoLog(vs) + ' | progLog ' + gl.getProgramInfoLog(prog) + ' | err ' + gl.getError() + ' lost ' + gl.isContextLost()); } catch (e) { console.error('LINK FAIL (no details) ' + e.message); } };
@@ -484,7 +488,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z12';
+{ const BUILD = '20-Dec-z13';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
