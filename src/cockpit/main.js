@@ -57,6 +57,9 @@ catch (e) { if (DIAG) diagSay((diagBox.textContent ? diagBox.textContent + '\n\n
 // Every visit after the first one reset Chrome's 3D on the user's Mac (a fresh Chrome profile loaded fine, once):
 // what a later visit has and the first one has not is Chrome's saved copy of the compiled shaders. So each visit's
 // shaders carry a different tag, and Chrome builds them fresh every time, exactly as on that first visit.
+// a program that fails to link on this graphics card: say which one (its size and the uniforms it declares)
+renderer.debug.onShaderError = (gl, prog, vs, fs) => { try { const f = gl.getShaderSource(fs) || '', v = gl.getShaderSource(vs) || '';
+  console.error('LINK FAIL fs ' + f.length + ' vs ' + v.length + ' chars | ' + (f.match(/uniform\s+\w+\s+\w+/g) || []).map((u) => u.split(/\s+/).pop()).slice(0, 60).join(',') + ' | fsLog ' + gl.getShaderInfoLog(fs) + ' | vsLog ' + gl.getShaderInfoLog(vs) + ' | progLog ' + gl.getProgramInfoLog(prog) + ' | err ' + gl.getError() + ' lost ' + gl.isContextLost()); } catch (e) { console.error('LINK FAIL (no details) ' + e.message); } };
 { const gl = renderer.getContext(), src = gl.shaderSource.bind(gl), tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   gl.shaderSource = (sh, code) => src(sh, code + '\n// visit ' + tag + '\n'); }
 if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try { d = JSON.parse(localStorage.getItem('a320diag') || 'null'); if (d) { d.lost = true; localStorage.setItem('a320diag', JSON.stringify(d)); } } catch (e) { /* none */ }
@@ -469,7 +472,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z8';
+{ const BUILD = '20-Dec-z9';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
