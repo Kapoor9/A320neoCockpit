@@ -434,7 +434,7 @@ renderer.setAnimationLoop(() => {
   if (!diag?.done) diagFrame(now);   // staged start (see the end of this file)
   world.reflections?.render(renderer, world.camera, qName);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
-  if ((!DIAG || diag?.shadows) && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);
+  if (diag?.shadows && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);   // shadows join the staged start as one of its steps
   if (composer) composer.render();
   else { renderer.clear(); renderer.render(world.scene, world.camera); if (world.cabinView) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
   dirty = Math.max(0, dirty - 1);
@@ -484,7 +484,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z11';
+{ const BUILD = '20-Dec-z12';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
@@ -523,7 +523,7 @@ function diagFrame(now) {
   // going on regardless piled them all up into one frame and the GPU reset)
   const fdt = now - (diag.pn ?? now); diag.pn = now; diag.f = (diag.f || 0) + 1;
   if (diag.f > 1) diag.base = Math.min(fdt, (diag.base ?? fdt) * 1.1 + 1);   // this computer's normal frame time (slow laptops too)
-  const ready = DIAG ? diag.i < Math.floor((now - diag.t) / 2500) : (diag.f - (diag.lf || 0) >= 3 && ((fdt < Math.max(70, (diag.base ?? fdt) * 1.6) && now - (diag.lt || 0) > 100) || now - (diag.lt || 0) > 1500));
+  const ready = DIAG ? diag.i < Math.floor((now - diag.t) / 2500) : (diag.f - (diag.lf || 0) >= 3 && ((fdt < Math.max(70, (diag.base ?? fdt) * 1.6) && now - (diag.lt || 0) > 450) || now - (diag.lt || 0) > 2500));
   const want = Math.min(diag.steps.length - 1, ready ? diag.i + 1 : diag.i);
   if (diag.i < want) { diag.lf = diag.f; diag.lt = now; }
   while (diag.i < want) {
