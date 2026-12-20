@@ -57,6 +57,17 @@ catch (e) { if (DIAG) diagSay((diagBox.textContent ? diagBox.textContent + '\n\n
 // Every visit after the first one reset Chrome's 3D on the user's Mac (a fresh Chrome profile loaded fine, once):
 // what a later visit has and the first one has not is Chrome's saved copy of the compiled shaders. So each visit's
 // shaders carry a different tag, and Chrome builds them fresh every time, exactly as on that first visit.
+// ?log: big graphics-memory allocations, so a reset can be tied to what was being created just before it
+if (/[?&]log\b/.test(location.search)) { const gl = renderer.getContext(), t0 = performance.now(), MB = (b) => (b / 1048576).toFixed(1) + ' MB', note = (m) => console.warn('GPU ' + Math.round(performance.now() - t0) + 'ms ' + m);
+  let total = 0; const big = (what, bytes) => { total += bytes; if (bytes >= 4 * 1048576) note(what + ' ' + MB(bytes) + ' (total ' + MB(total) + ')'); };
+  const bpp = (f) => ({ 0x8814: 16, 0x881A: 8, 0x8C3A: 4, 0x822E: 4, 0x8230: 8, 0x8229: 1, 0x822B: 2, 0x8058: 4, 0x81A6: 3, 0x8CAC: 4, 0x88F0: 4, 0x8CAD: 8, 0x822D: 2, 0x822F: 4, 0x8051: 3, 0x8C43: 4 }[f] || 4);
+  const bd = gl.bufferData.bind(gl); gl.bufferData = (t, d, u, ...r) => { big('buffer', typeof d === 'number' ? d : (d?.byteLength || 0)); return bd(t, d, u, ...r); };
+  const ts2 = gl.texStorage2D.bind(gl); gl.texStorage2D = (t, lv, f, w, h) => { big(`texture ${w}x${h} x${lv} levels fmt 0x${f.toString(16)}`, w * h * bpp(f) * (lv > 1 ? 1.34 : 1)); return ts2(t, lv, f, w, h); };
+  const ts3 = gl.texStorage3D.bind(gl); gl.texStorage3D = (t, lv, f, w, h, dd) => { big(`3D texture ${w}x${h}x${dd} fmt 0x${f.toString(16)}`, w * h * dd * bpp(f)); return ts3(t, lv, f, w, h, dd); };
+  const rbm = gl.renderbufferStorageMultisample.bind(gl); gl.renderbufferStorageMultisample = (t, sm, f, w, h) => { big(`MSAA x${sm} ${w}x${h} fmt 0x${f.toString(16)}`, w * h * bpp(f) * sm); return rbm(t, sm, f, w, h); };
+  const rb = gl.renderbufferStorage.bind(gl); gl.renderbufferStorage = (t, f, w, h) => { big(`renderbuffer ${w}x${h} fmt 0x${f.toString(16)}`, w * h * bpp(f)); return rb(t, f, w, h); };
+  let calls = 0, frame = 0; for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = gl[k].bind(gl); gl[k] = (...a) => { calls++; if (k.includes('Instanced') && a[a.length - 1] > 50000) note(k + ' instances ' + a[a.length - 1]); return o(...a); }; }
+  const tick = () => { frame++; if (frame <= 12 || frame % 120 === 0) note(`frame ${frame}: ${calls} draws, GPU memory so far ${MB(total)}`); calls = 0; if (!gl.isContextLost()) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
 // a program that fails to link on this graphics card: say which one (its size and the uniforms it declares)
 renderer.debug.onShaderError = (gl, prog, vs, fs) => { try { const f = gl.getShaderSource(fs) || '', v = gl.getShaderSource(vs) || '';
   console.error('LINK FAIL fs ' + f.length + ' vs ' + v.length + ' chars | ' + (f.match(/uniform\s+\w+\s+\w+/g) || []).map((u) => u.split(/\s+/).pop()).slice(0, 60).join(',') + ' | fsLog ' + gl.getShaderInfoLog(fs) + ' | vsLog ' + gl.getShaderInfoLog(vs) + ' | progLog ' + gl.getProgramInfoLog(prog) + ' | err ' + gl.getError() + ' lost ' + gl.isContextLost()); } catch (e) { console.error('LINK FAIL (no details) ' + e.message); } };
@@ -472,7 +483,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z9';
+{ const BUILD = '20-Dec-z10';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
