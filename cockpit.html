@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <script>
+// The cockpit paints ~360 helper pictures at start (panel lettering, displays, ground masks, markings) on 2D canvases,
+// ~290 MB in all. Chrome on a Mac keeps every 2D canvas on the graphics card and reads many of them back; on top of
+// the 3D scene that ran the GPU out and Chrome shut the 3D down before the first frame. These helper canvases are
+// only painted once and copied, so they are kept in ordinary memory instead (software canvases), not on the GPU.
+(function () { var gc = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, opts) { if (type === '2d' && this.id !== 'view') { opts = Object.assign({ willReadFrequently: true }, opts || {}); } return gc.call(this, type, opts); }; })();
+</script>
+<script>
 // the old isolation helper (sw-coi.js) is retired: remove it if this browser still has it
 if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
 </script>
