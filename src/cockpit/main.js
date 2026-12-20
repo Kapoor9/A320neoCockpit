@@ -54,29 +54,7 @@ if (DIAG) { let last = null; try { last = JSON.parse(localStorage.getItem('a320d
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); }
 catch (e) { if (DIAG) diagSay((diagBox.textContent ? diagBox.textContent + '\n\n' : '') + 'Chrome has 3D switched off right now: quit Chrome (Cmd+Q), reopen, open this link again.'); throw e; }
-// Every visit after the first one reset Chrome's 3D on the user's Mac (a fresh Chrome profile loaded fine, once):
-// what a later visit has and the first one has not is Chrome's saved copy of the compiled shaders. So each visit's
-// shaders carry a different tag, and Chrome builds them fresh every time, exactly as on that first visit.
-// ?log: big graphics-memory allocations, so a reset can be tied to what was being created just before it
-if (/[?&]log\b/.test(location.search)) { const gl = renderer.getContext(), t0 = performance.now(), MB = (b) => (b / 1048576).toFixed(1) + ' MB', note = (m) => console.warn('GPU ' + Math.round(performance.now() - t0) + 'ms ' + m);
-  let total = 0; const big = (what, bytes) => { total += bytes; if (bytes >= 4 * 1048576) note(what + ' ' + MB(bytes) + ' (total ' + MB(total) + ')'); };
-  const bpp = (f) => ({ 0x8814: 16, 0x881A: 8, 0x8C3A: 4, 0x822E: 4, 0x8230: 8, 0x8229: 1, 0x822B: 2, 0x8058: 4, 0x81A6: 3, 0x8CAC: 4, 0x88F0: 4, 0x8CAD: 8, 0x822D: 2, 0x822F: 4, 0x8051: 3, 0x8C43: 4 }[f] || 4);
-  const bd = gl.bufferData.bind(gl); gl.bufferData = (t, d, u, ...r) => { big('buffer', typeof d === 'number' ? d : (d?.byteLength || 0)); return bd(t, d, u, ...r); };
-  const ts2 = gl.texStorage2D.bind(gl); gl.texStorage2D = (t, lv, f, w, h) => { big(`texture ${w}x${h} x${lv} levels fmt 0x${f.toString(16)}`, w * h * bpp(f) * (lv > 1 ? 1.34 : 1)); return ts2(t, lv, f, w, h); };
-  const ts3 = gl.texStorage3D.bind(gl); gl.texStorage3D = (t, lv, f, w, h, dd) => { big(`3D texture ${w}x${h}x${dd} fmt 0x${f.toString(16)}`, w * h * dd * bpp(f)); return ts3(t, lv, f, w, h, dd); };
-  const rbm = gl.renderbufferStorageMultisample.bind(gl); gl.renderbufferStorageMultisample = (t, sm, f, w, h) => { big(`MSAA x${sm} ${w}x${h} fmt 0x${f.toString(16)}`, w * h * bpp(f) * sm); return rbm(t, sm, f, w, h); };
-  const rb = gl.renderbufferStorage.bind(gl); gl.renderbufferStorage = (t, f, w, h) => { big(`renderbuffer ${w}x${h} fmt 0x${f.toString(16)}`, w * h * bpp(f)); return rb(t, f, w, h); };
-  let calls = 0, frame = 0; for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = gl[k].bind(gl); gl[k] = (...a) => { calls++; if (k.includes('Instanced') && a[a.length - 1] > 50000) note(k + ' instances ' + a[a.length - 1]); return o(...a); }; }
-  const tick = () => { frame++; if (frame <= 12 || frame % 120 === 0) note(`frame ${frame}: ${calls} draws, GPU memory so far ${MB(total)}`); calls = 0; if (!gl.isContextLost()) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-// Leaving the page hands its graphics memory straight back. A fresh Chrome loaded the cockpit every time; closing the
-// tab and opening it again (Chrome still running) gave the white screen: the old tab's several hundred MB of GPU
-// memory was still held when the new one asked for its own, and Chrome reset the GPU. So: release it on the way out.
-addEventListener('pagehide', () => { try { world?.reflections?.rt?.dispose?.(); composer?.dispose?.(); renderer.renderLists.dispose(); renderer.dispose(); renderer.forceContextLoss(); } catch (e) { /* leaving anyway */ } });
-// a program that fails to link on this graphics card: say which one (its size and the uniforms it declares)
-renderer.debug.onShaderError = (gl, prog, vs, fs) => { try { const f = gl.getShaderSource(fs) || '', v = gl.getShaderSource(vs) || '';
-  console.error('LINK FAIL fs ' + f.length + ' vs ' + v.length + ' chars | ' + (f.match(/uniform\s+\w+\s+\w+/g) || []).map((u) => u.split(/\s+/).pop()).slice(0, 60).join(',') + ' | fsLog ' + gl.getShaderInfoLog(fs) + ' | vsLog ' + gl.getShaderInfoLog(vs) + ' | progLog ' + gl.getProgramInfoLog(prog) + ' | err ' + gl.getError() + ' lost ' + gl.isContextLost()); } catch (e) { console.error('LINK FAIL (no details) ' + e.message); } };
-{ const gl = renderer.getContext(), src = gl.shaderSource.bind(gl), tag = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  gl.shaderSource = (sh, code) => src(sh, code + '\n// visit ' + tag + '\n'); }
+
 if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try { d = JSON.parse(localStorage.getItem('a320diag') || 'null'); if (d) { d.lost = true; localStorage.setItem('a320diag', JSON.stringify(d)); } } catch (e) { /* none */ }
   diagSay(d ? `GRAPHICS CARD RESET at step ${d.i}: ${d.name}\n\nPlease send me a screenshot of this.` : 'GRAPHICS CARD RESET before the self-test started.\nPlease send me a screenshot of this.'); });
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
@@ -138,7 +116,12 @@ if (window.__world) window.__cam = controls;   // test hook
 let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, slowGpu = false;
 if (!LITE) {
   const OFF = (k) => new RegExp('[?&]no' + k + '\\b').test(location.search);   // ?nomsaa ?nogtao ?nobloom ?noair ?noshadow: switch one thing off (to find what a graphics card can't take)
-  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: OFF('msaa') ? 0 : 4 });
+  // Chrome (ANGLE on Metal) on Apple-chip Macs shuts the 3D down in the first second when the multisampled half-float
+  // screen buffers come in (the user's logs: every reset lands exactly there; Safari takes them fine). Chrome gets
+  // plain buffers; the edges are smoothed by an FXAA pass at the end instead.
+  const CHROME_MAC = /[?&]fxaa\b/.test(location.search) || /Mac/.test(navigator.platform || navigator.userAgent) && /Chrome\//.test(navigator.userAgent) && !/[?&]msaa\b/.test(location.search);
+  const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: OFF('msaa') || CHROME_MAC ? 0 : 4 });
+  if (CHROME_MAC) console.info('Chrome on a Mac: no MSAA buffers, FXAA instead');
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(world.scene, world.camera));
   // the cabin window frame, in its own depth range (world.nearCam): drawn over the view out, never fighting it
@@ -235,6 +218,26 @@ if (!LITE) {
         float gn = fract(sin(dot(vUv * 1000.0 + seed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5; c += gn * 0.018 * nightG * (1.0 - l);
         gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
       }` }));
+  if (CHROME_MAC) {   // FXAA: smooths the stair-steps on edges, in place of the multisampled buffers
+    const fxaa = new ShaderPass({ uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2(1 / 1024, 1 / 768) } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 px; varying vec2 vUv;
+        float L(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+        void main() {
+          vec3 m = texture2D(tDiffuse, vUv).rgb, nw = texture2D(tDiffuse, vUv + vec2(-1.0, -1.0) * px).rgb, ne = texture2D(tDiffuse, vUv + vec2(1.0, -1.0) * px).rgb,
+               sw = texture2D(tDiffuse, vUv + vec2(-1.0, 1.0) * px).rgb, se = texture2D(tDiffuse, vUv + vec2(1.0, 1.0) * px).rgb;
+          float lm = L(m), lnw = L(nw), lne = L(ne), lsw = L(sw), lse = L(se);
+          float lo = min(lm, min(min(lnw, lne), min(lsw, lse))), hi = max(lm, max(max(lnw, lne), max(lsw, lse)));
+          if (hi - lo < max(0.0312, hi * 0.125)) { gl_FragColor = vec4(m, 1.0); return; }
+          vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), (lnw + lsw) - (lne + lse));
+          float rd = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((lnw + lne + lsw + lse) * 0.03125, 0.0078125));
+          dir = clamp(dir * rd, -8.0, 8.0) * px;
+          vec3 a = 0.5 * (texture2D(tDiffuse, vUv - dir / 6.0).rgb + texture2D(tDiffuse, vUv + dir / 6.0).rgb);
+          vec3 b = a * 0.5 + 0.25 * (texture2D(tDiffuse, vUv - dir * 0.5).rgb + texture2D(tDiffuse, vUv + dir * 0.5).rgb);
+          float lb = L(b); gl_FragColor = vec4((lb < lo || lb > hi) ? a : b, 1.0);
+        }` });
+    composer.addPass(fxaa); window.__fxaa = fxaa;
+  }
 }
 
 // view buttons
@@ -345,7 +348,7 @@ let dirty = 3; let sim = null, lighting = null, systems = null, own = null;
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); }
+  if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); window.__fxaa?.uniforms.px.value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio())); }
   dirty = 3;
 }
 window.addEventListener('resize', resize); resize();
@@ -488,7 +491,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z16';
+{ const BUILD = '20-Dec-z17';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
