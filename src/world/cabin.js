@@ -101,9 +101,11 @@ function paneMaterials(kind, thick, w, h, r) {
         // through the thickness: where the ray leaves the far face; past the pane's outline it runs into the edge
         vec3 rr = refract(-v, n, 1.0 / 1.49); vec2 ex = vL.xy + rr.xy / max(abs(rr.z), 0.05) * thick;
         float edge = smoothstep(-0.0008, 0.0012, sdRR(ex, paneHalf, rad));
-        vec3 daylight = (skyCol * 1.6 + fogCol * 0.8) * (1.0 - night * 0.9);
+        // the panes look the same at every hour, as at night: clear, with only a faint neutral sheen - no wash of
+        // sky colour or sunlight over the view (by day it fogged the window milky white, at dawn orange)
+        vec3 daylight = vec3(0.045);
         // reflections: the lit cabin wall and bevel round the window, faint, more at a slant; two surfaces
-        vec3 refl = (vec3(0.55, 0.56, 0.57) * daylight * 0.45 + vec3(0.05, 0.045, 0.04) * night) * F * 2.0;
+        vec3 refl = vec3(0.03) * F * 2.0;
         vec3 col = refl, scat = vec3(0.0); float a = F * 1.6 + 0.012 + thick * 1.5;
         // the edge: light travelling the long way through acrylic - a clear, faintly blue-green, glossy band
         col += edge * daylight * vec3(0.12, 0.15, 0.15); a += edge * 0.12;
@@ -111,7 +113,7 @@ function paneMaterials(kind, thick, w, h, r) {
         float toward = max(dot(normalize(winC - cameraPosition), sunDir), 0.0);
         if (kind < 0.5) {   // scratch pane: scuffs and fine scratches that light up against the bright view
           vec4 sc = texture2D(scratches, uv); float s = dot(sc.rgb, vec3(0.33)) * sc.a * 9.0;
-          scat += s * (daylight * 0.6 + sunCol * pow(toward, 4.0) * 1.2) * (1.0 - night * 0.8); a += s * 0.05;
+          scat += s * daylight * 0.5; a += s * 0.02;
         } else if (kind < 1.5) {   // middle pane: the breather hole (~2 mm) near the bottom, frost creeping in from the edge
           float d = length(vL.xy - vec2(0.0, -paneHalf.y * 0.8));
           float ring = smoothstep(0.0022, 0.0016, d) * (1.0 - smoothstep(0.0009, 0.0013, d));
@@ -121,11 +123,11 @@ function paneMaterials(kind, thick, w, h, r) {
             float fr = n21(vL.xy * 900.0) * 0.5 + n21(vL.xy * 260.0) * 0.35 + n21(vL.xy * 60.0) * 0.15;
             float grow = smoothstep(0.03 * frost + 0.003, 0.0, e - fr * 0.02 * frost);
             float cry = grow * (0.4 + 0.6 * abs(fract(fr * 6.0) - 0.5) * 2.0);
-            col += cry * (daylight * 0.55 + sunCol * pow(toward, 3.0) * 0.4); a += cry * 0.45;
+            col += cry * daylight * 0.8; a += cry * 0.45;
           }
         } else {   // outer pane: weathered outside - fine crazing that only shows against the sun
           float cz = smoothstep(0.82, 1.0, n21(vL.xy * vec2(300.0, 40.0)));
-          scat += cz * sunCol * pow(toward, 6.0) * 0.25;
+          scat += cz * daylight * 0.1;
         }
         col += scat;
         gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
@@ -133,7 +135,7 @@ function paneMaterials(kind, thick, w, h, r) {
   });
   const side = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { skyCol: U.skyCol, fogCol: U.fogCol, night: U.night },
     vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 skyCol, fogCol; uniform float night; void main(){ gl_FragColor = vec4((skyCol * 1.6 + fogCol * 0.8) * (1.0 - night * 0.9) * vec3(0.05, 0.065, 0.065), 0.1); }' });
+    fragmentShader: 'uniform vec3 skyCol, fogCol; uniform float night; void main(){ gl_FragColor = vec4(vec3(0.004, 0.005, 0.005), 0.1); }' });
   return [face, side];
 }
 export function buildWindowFrame() {
