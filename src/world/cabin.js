@@ -9,7 +9,7 @@ export const SEATS = [
   // the eye sits in the window opening itself, at the A320's window height (no cabin drawn, just the view out); look: yaw from straight ahead (90 = left)
   // your face right at the window, as when you press close to look out: the window fills the view and its frame only
   // curves in round the edges; ahead of the engine you look back at its intake, behind the wing along the wing
-  { name: 'Window seat, ahead of the engine', pos: [-1.79, 4.215, 4.05], yaw: 110, pitch: -13, win: 4.05 },
+  { name: 'Window seat, ahead of the engine', pos: [-1.79, 4.215, 4.05], yaw: 122, pitch: -13, win: 4.05 },
   { name: 'Window seat, behind the wing', pos: [-1.79, 4.215, 17.89], yaw: 100, pitch: -11, win: 17.89 },
 ];
 const CY = 3.86, R = 1.86, Z0 = -0.5, Z1 = 22.5, PITCH = 0.533, WIN_Y = 4.24;
