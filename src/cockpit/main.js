@@ -68,10 +68,6 @@ if (/[?&]log\b/.test(location.search)) { const gl = renderer.getContext(), t0 = 
   const rb = gl.renderbufferStorage.bind(gl); gl.renderbufferStorage = (t, f, w, h) => { big(`renderbuffer ${w}x${h} fmt 0x${f.toString(16)}`, w * h * bpp(f)); return rb(t, f, w, h); };
   let calls = 0, frame = 0; for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) { const o = gl[k].bind(gl); gl[k] = (...a) => { calls++; if (k.includes('Instanced') && a[a.length - 1] > 50000) note(k + ' instances ' + a[a.length - 1]); return o(...a); }; }
   const tick = () => { frame++; if (frame <= 12 || frame % 120 === 0) note(`frame ${frame}: ${calls} draws, GPU memory so far ${MB(total)}`); calls = 0; if (!gl.isContextLost()) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
-// If Chrome does reset the graphics while the cockpit runs, it hands back a fresh context, but the panel lettering,
-// the displays and the ground markings (all drawn into textures once, at start) come back blank. So after such a
-// reset the page reloads itself, once per tab, to draw everything again.
-canvas.addEventListener('webglcontextrestored', () => { try { if (sessionStorage.getItem('a320-restored')) return; sessionStorage.setItem('a320-restored', '1'); } catch (e) { return; } setTimeout(() => location.reload(), 300); });
 // Leaving the page hands its graphics memory straight back. A fresh Chrome loaded the cockpit every time; closing the
 // tab and opening it again (Chrome still running) gave the white screen: the old tab's several hundred MB of GPU
 // memory was still held when the new one asked for its own, and Chrome reset the GPU. So: release it on the way out.
@@ -492,7 +488,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '20-Dec-z15';
+{ const BUILD = '20-Dec-z16';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
