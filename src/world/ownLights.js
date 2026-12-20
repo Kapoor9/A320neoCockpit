@@ -93,7 +93,7 @@ export class OwnLights {
     g.setAttribute('aSize', new THREE.Float32BufferAttribute(this.names.map((k) => SIZE[k]), 1));
     g.setAttribute('aStar', new THREE.Float32BufferAttribute(this.names.map(() => 0), 1));   // no star flare: a real lamp is a bright core with a soft round glow
     this.on = new THREE.Float32BufferAttribute(new Float32Array(n), 1); g.setAttribute('aOn', this.on);
-    this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.night }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.dusk }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.points.frustumCulled = false; this.points.renderOrder = 6;
     world.own.add(this.points);
     // pools of light on the ground (world space)
@@ -108,17 +108,17 @@ export class OwnLights {
   }
   // ext: switch states; t: seconds
   update(ext = {}, t = 0) {
-    const W = this.world, M = W.own.matrixWorld, night = U.night.value > 0.5, f = flashes(t), A = this.on.array;
+    const W = this.world, M = W.own.matrixWorld, dk = U.dusk.value, night = dk > 0.04, f = flashes(t), A = this.on.array;
     const st = { navL: ext.nav, navR: ext.nav, tail: ext.nav, strobeL: ext.strobe && f.strobe, strobeR: ext.strobe && f.strobe, strobeT: ext.strobe && f.strobe, beaconT: ext.beacon && f.beacon, beaconB: ext.beacon && f.beacon,
       landL: ext.land?.[0], landR: ext.land?.[1], taxi: ext.nose === 'taxi' || ext.nose === 'to', turnL: ext.turnoff, turnR: ext.turnoff, wingL: ext.wing, wingR: ext.wing };
     STROBE.value = st.strobeL ? 1 : 0; NAVON.value = ext.nav ? 1 : 0;   // the bulb glass on the sharklets lights with the flash
     // with the detailed aircraft loaded, the wing strobes and nav lights have real bulbs (the white, red and green glass
     // on each wingtip glows, ownModel.js) - no separate glow blob is drawn for them
     const bulbs = !!W.ownModel;
-    this.names.forEach((k, i) => { A[i] = st[k] && !(bulbs && (k === 'strobeL' || k === 'strobeR' || k === 'navL' || k === 'navR')) ? (k.startsWith('beacon') ? f.beacon : 1) : 0; });
+    this.names.forEach((k, i) => { A[i] = st[k] && !(bulbs && (k === 'strobeL' || k === 'strobeR')) ? (k.startsWith('beacon') ? f.beacon : 1) : 0; });
     this.on.needsUpdate = true;
     // skin lighting (8 slots): strobes, beacons, nav
-    const P = OWN_LIGHTS.pos.value, C = OWN_LIGHTS.col.value, k = night ? 1 : 0.15;
+    const P = OWN_LIGHTS.pos.value, C = OWN_LIGHTS.col.value, k = 0.15 + 0.85 * dk;
     const put = (i, name, col, s) => { P[i].set(...LAMPS[name]).applyMatrix4(M); C[i].set(col[0] * s * k, col[1] * s * k, col[2] * s * k); };
     put(0, 'strobeL', [1, 1, 1], st.strobeL ? 5 : 0); put(1, 'strobeR', [1, 1, 1], st.strobeR ? 5 : 0); put(2, 'strobeT', [1, 1, 1], st.strobeT ? 4 : 0);
     put(3, 'beaconT', [1, 0.08, 0.03], st.beaconT ? 7 * f.beacon : 0); put(4, 'beaconB', [1, 0.08, 0.03], st.beaconB ? 7 * f.beacon : 0);
@@ -158,7 +158,7 @@ export class OwnLights {
     gput(8, 'wingL', [1, 0.97, 0.9], ext.wing ? 16 : 0); gput(9, 'wingR', [1, 0.97, 0.9], ext.wing ? 16 : 0);
     // the lit ground: 140 m round the aircraft, stretched ~1 km ahead when a forward beam is on
     const fwd = lnd(0) || lnd(1) || nose === 'to' ? 1 : nose === 'taxi' || ext.turnoff ? 0.25 : 0;
-    const gl = this.ground, gv = night && agl < (fwd ? 450 : 120);
+    const gl = this.ground, gv = agl < (fwd ? 450 : 120);   // always on: the shader scales it with the dusk
     if (gv) { const L = 140 + fwd * 900, o = this.v.set(0, 0, 70 - L / 2).applyMatrix4(M); gl.position.set(o.x, 0.07, o.z); gl.rotation.order = 'YXZ'; gl.rotation.set(-Math.PI / 2, hdg, 0); gl.scale.set(140 + fwd * 260, L, 1); }
     gl.visible = false; this.pools.flash.visible = false; U.olOn.value = gv ? 1 : 0;   // the lamps light the real surfaces now (the old additive ground sheet stays off)
   }

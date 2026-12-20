@@ -13,6 +13,7 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   fogCol: { value: new THREE.Color(0.66, 0.69, 0.72) },
   fogDen: { value: 0.00019 },
   night: { value: 0 },
+  dusk: { value: 0 },   // 0 in daylight -> 1 from just after sunset: lamps fade in with the dusk (sun 12 deg up -> 2 deg down)
   time: { value: 0 },
   camPos: { value: new THREE.Vector3() },
   // your aircraft's lamps, lighting the real surfaces round it at night (set by ownLights.js): point lamps (strobes,
@@ -46,7 +47,7 @@ float cloudShadowAt(vec3 wp, vec3 sd, float tm, float fallback){
 `;
 export const COMMON = /* glsl */`
 uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time, wet, rain;
-uniform float olOn, cloudSh; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
+uniform float olOn, cloudSh, dusk; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
 uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
 ${ATMO_GLSL}
 ${CLOUD_SH_GLSL}
@@ -101,13 +102,13 @@ vec3 ownLight(vec3 alb, vec3 n, float rough, vec3 wp){
     vec3 E = spCol[i] * prof * nl / d2; e += E;
     vec3 h = normalize(l + v); sp += E * pow(max(dot(n, h), 0.0), mix(8.0, 90.0, 1.0 - rough)) * (1.0 - rough) * 0.5;
   }
-  return alb * e + sp;
+  return (alb * e + sp) * mix(0.12, 1.0, dusk);   // the same lamps, but the brighter the day the less they show
 }
 // apron floodlights (floods.js): the few masts round this point, each a bright lamp cluster 28 m up - real light
 // pooling on the concrete and lighting aircraft and vehicles from above, glinting on wet or shiny surfaces
 uniform sampler2D fMap;
 vec3 floodLight(vec3 alb, vec3 n, float rough, vec3 wp){
-  if (night < 0.03) return vec3(0.0);
+  if (dusk < 0.03) return vec3(0.0);
   vec2 g = (wp.xz + 6050.0) / 110.0, ci = floor(g); vec3 e = vec3(0.0), sp = vec3(0.0), v = normalize(camPos - wp);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 c = ci + vec2(float(i), float(j)); if (c.x < 0.0 || c.y < 0.0 || c.x > 109.0 || c.y > 109.0) continue;
@@ -116,7 +117,7 @@ vec3 floodLight(vec3 alb, vec3 n, float rough, vec3 wp){
     vec3 E = (t.b > 0.75 ? vec3(0.85, 0.92, 1.0) : vec3(1.0, 0.6, 0.26)) * 520.0 * max(dot(n, l), 0.0) / (d2 + 60.0) * smoothstep(0.15, 0.55, l.y);
     e += E; vec3 h = normalize(l + v); sp += E * pow(max(dot(n, h), 0.0), mix(8.0, 220.0, 1.0 - rough)) * (1.0 - rough) * 0.8;
   }
-  return (alb * e + sp) * night;
+  return (alb * e + sp) * dusk;   // photocell floods: on as the light goes, their throw growing as the sky dims
 }
 // lit colour: sun (shadowed) with a GGX glint, sky light from above, ground bounce from below, sky reflection
 // rain on the ground: porous surfaces (concrete, asphalt, grass) darken as they soak, everything gets glossier,

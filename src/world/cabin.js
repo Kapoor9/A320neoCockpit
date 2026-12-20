@@ -9,7 +9,7 @@ export const SEATS = [
   // the eye sits in the window opening itself, at the A320's window height (no cabin drawn, just the view out); look: yaw from straight ahead (90 = left)
   // your face right at the window, as when you press close to look out: the window fills the view and its frame only
   // curves in round the edges; ahead of the engine you look back at its intake, behind the wing along the wing
-  { name: 'Window seat, ahead of the engine', pos: [-1.79, 4.215, 4.05], yaw: 122, pitch: -13, win: 4.05 },
+  { name: 'Window seat, ahead of the engine', pos: [-1.86, 4.215, 4.05], yaw: 134, pitch: -12, win: 4.05 },
   { name: 'Window seat, behind the wing', pos: [-1.79, 4.215, 17.89], yaw: 100, pitch: -11, win: 17.89 },
 ];
 const CY = 3.86, R = 1.86, Z0 = -0.5, Z1 = 22.5, PITCH = 0.533, WIN_Y = 4.24;
@@ -108,7 +108,7 @@ function paneMaterials(kind, thick, w, h, r) {
         vec3 refl = vec3(0.03) * F * 2.0;
         vec3 col = refl, scat = vec3(0.0); float a = F * 1.6 + 0.012 + thick * 1.5;
         // the edge: light travelling the long way through acrylic - a clear, faintly blue-green, glossy band
-        col += edge * daylight * vec3(0.12, 0.15, 0.15); a += edge * 0.12;
+        // (no visible edge band: seen at a slant the pane edges drew dark double lines across the view)
         vec2 uv = vL.xy / (paneHalf * 2.0) + 0.5;
         float toward = max(dot(normalize(winC - cameraPosition), sunDir), 0.0);
         if (kind < 0.5) {   // scratch pane: scuffs and fine scratches that light up against the bright view
@@ -130,10 +130,12 @@ function paneMaterials(kind, thick, w, h, r) {
           scat += cz * daylight * 0.1;
         }
         col += scat;
-        gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
+        // each pane fades out over its last 3 cm, so seen at a slant the panes' outlines never draw lines over the view
+        float inEdge = smoothstep(0.0, 0.03, -sdRR(vL.xy, paneHalf, rad));
+        gl_FragColor = vec4(col, clamp(a, 0.0, 0.95) * inEdge);
       }`,
   });
-  const side = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { skyCol: U.skyCol, fogCol: U.fogCol, night: U.night },
+  const side = new THREE.ShaderMaterial({ visible: false, transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { skyCol: U.skyCol, fogCol: U.fogCol, night: U.night },
     vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform vec3 skyCol, fogCol; uniform float night; void main(){ gl_FragColor = vec4(vec3(0.004, 0.005, 0.005), 0.1); }' });
   return [face, side];

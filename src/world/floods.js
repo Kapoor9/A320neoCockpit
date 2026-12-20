@@ -40,7 +40,7 @@ export function buildFloods() {
   merged.setAttribute('position', new THREE.BufferAttribute(P, 3)); merged.setAttribute('normal', new THREE.BufferAttribute(N, 3));
   merged.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); merged.setAttribute('lamp', new THREE.Float32BufferAttribute(gr, 1)); merged.setIndex(I);
   const m = worldMaterial({ name: 'flood masts', attributes: 'attribute vec3 color; attribute float lamp;', varyings: 'varying vec3 vC; varying float vLamp;', vert: 'vC = color; vLamp = lamp;',
-    frag: `alb = vC * 0.6; rough = 0.5; if (vLamp > 0.5) { emis = (vLamp > 1.5 ? vec3(0.9, 0.95, 1.0) : vec3(1.0, 0.62, 0.25)) * 9.0 * night * step(nrm.y, -0.5); alb *= 1.0 - night * 0.5; }` });
+    frag: `alb = vC * 0.6; rough = 0.5; if (vLamp > 0.5) { emis = (vLamp > 1.5 ? vec3(0.9, 0.95, 1.0) : vec3(1.0, 0.62, 0.25)) * 9.0 * dusk * step(nrm.y, -0.5); alb *= 1.0 - dusk * 0.5; }` });
   const mesh = new THREE.Mesh(merged, m); mesh.name = 'flood masts';
   return mesh;
 }

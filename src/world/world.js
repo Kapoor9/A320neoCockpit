@@ -201,7 +201,7 @@ export class World {
       n.matrix.copy(c.matrix); n.matrixWorld.copy(c.matrixWorld); n.matrixWorldInverse.copy(c.matrixWorldInverse); }
     if (this.cabinView) CABIN_CUT.inv.value.copy(this.own.matrixWorld).invert().multiply(c.matrixWorld);   // eye space -> aircraft, in double precision
     U.camPos.value.setFromMatrixPosition(c.matrixWorld); U.time.value = t;
-    updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night;
+    updateAtmosphere(U, U.sunDir.value, Math.max(0, U.camPos.value.y) / 1000); U.night.value = LIGHT.night; { const y = U.sunDir.value.y, k = Math.min(1, Math.max(0, (0.208 - y) / 0.243)); U.dusk.value = k * k * (3 - 2 * k); }
     this.props?.update(t); this.contrails?.update(this.weather?.mode === 'clear');
     if (this.apronTraffic) for (const v of this.apronTraffic) {   // drive the road behind the stand: 160 m, wrapping out of sight
       const L = 160, x = ((v.off + t * v.speed) % L) - L / 2, dir = v.lane ? -1 : 1;
