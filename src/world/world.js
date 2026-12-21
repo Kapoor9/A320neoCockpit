@@ -8,7 +8,7 @@ import { LIGHT_PX, buildAirfieldLights, LightSet } from './lights.js';
 import { buildPavement } from './pavement.js';
 import { buildSky, buildGround, buildRoads, buildBuildings, buildTrees, buildFence, buildSigns, buildParked } from './scenery.js';
 import { airlinerGeometry, airlinerMaterial } from './models.js';
-import { loadOwnModel, CABIN_CUT } from './ownModel.js';
+import { loadOwnModel, CABIN_CUT, FLEX } from './ownModel.js';
 import { Clouds } from './clouds.js';
 import { OwnLights } from './ownLights.js';
 import { buildCabin, buildWindowFrame, SEATS, WIN_C, FROST } from './cabin.js';
@@ -166,6 +166,10 @@ export class World {
   placeOwn() {
     const p = this.pose; this.ownGear.value = p.gear ?? 1; this.ownModel?.userData.setGear(this.ownGear.value); this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
     this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ'); this.own.updateMatrixWorld();
+    // the skin shader works in aircraft coordinates (wing bend, engine lip, wear, cabin window): its matrix must be this
+    // frame's pose - set before the aircraft moved, it lagged by speed x frame time (a metre at approach speed), so in
+    // flight the engine lip, streaks and wing bend slid about on the model every frame
+    FLEX.inv.value.copy(this.own.matrixWorld).invert(); FLEX.up.value.setFromMatrixColumn(this.own.matrixWorld, 1).normalize();
   }
   // the time of day at the airport (local clock hours): the sun goes where it really is today, and the physical
   // atmosphere (atmosphere.js) gives the light, sky and haze for it - day, golden hour, dusk, blue hour, night

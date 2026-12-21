@@ -23,7 +23,10 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
   return worldMaterial({
     name: 'own-' + m.name + (lens ? '-lens' : ''), varyings: 'varying vec2 vUv; varying vec3 vLp;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
     vert: `vUv = uv;
-      { vec3 lp = (flexInv * w).xyz; vLp = lp; float sx = max(abs(lp.x) - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
+      { vec3 lp = (flexInv * w).xyz; vLp = lp; float ax = abs(lp.x);
+        // the engine and its pylon ride the wing as one rigid piece (bent as at the pylon, x 5.6): they never bend themselves
+        if (lp.y < 3.15 && abs(ax - 5.6) < 1.35 && lp.z < 12.0) ax = 5.6;
+        float sx = max(ax - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
     uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, navOn: NAVON, brakeT: BRAKE_T, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win },
     decl: 'uniform float strobe, navOn, brakeT; uniform float cabOn, cabWin; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
