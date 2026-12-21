@@ -11,7 +11,7 @@ import { worldMaterial } from './shade.js';
 export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() }, win: { value: 0 } };   // + the window you look out of: a hole through the skin   // hide the model's parts that poke into the cabin while you sit there
 // the strobe flash (0/1), set by ownLights: the white light glass on each sharklet - the little triangle - IS the
 // strobe bulb and lights up with every flash
-export const STROBE = { value: 0 }, NAVON = { value: 0 }, BRAKE_T = { value: 0 };
+export const STROBE = { value: 0 }, NAVON = { value: 0 }, BEACON = { value: 0 }, BRAKE_T = { value: 0 };
 export const OWN_LIGHTS = { pos: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -1e4, 0)) }, col: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) } };
 
 function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the sharklet (the triangle) - it IS the strobe light
@@ -28,8 +28,8 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
         if (lp.y < 3.15 && abs(ax - 5.6) < 1.35 && lp.z < 12.0) ax = 5.6;
         float sx = max(ax - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
-    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, navOn: NAVON, brakeT: BRAKE_T, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win },
-    decl: 'uniform float strobe, navOn, brakeT; uniform float cabOn, cabWin; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
+    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, beacon: BEACON, navOn: NAVON, brakeT: BRAKE_T, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win },
+    decl: 'uniform float strobe, navOn, beacon, brakeT; uniform float cabOn, cabWin; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
     defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5, NO_OWNLIGHT: 1 },   // shadows on the curved skin: offset further so they never break into facets
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vV, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard;
@@ -68,7 +68,8 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
         if (abs(hb.x) < 0.7 && rr2 < 0.42) { float hot = smoothstep(0.3, 1.2, brakeT) * (1.0 - smoothstep(0.22, 0.42, rr2)); emis += vec3(1.0, 0.22, 0.04) * hot * 3.0 * (0.4 + 0.6 * night); } }
       ${lens ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 22.0; alb *= 1.0 - strobe * 0.9;' : ''}
       ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 60.0;   // the strobe bulb: brighter than anything else on the aircraft, the bloom spreads its glare' : ''}
-      ${/^glass\.red/.test(m.name) ? 'emis += vec3(1.0, 0.05, 0.03) * navOn * 9.0;' : ''}
+      ${/^glass\.red/.test(m.name) ? `if (vLp.z < 12.0) emis += vec3(1.0, 0.05, 0.03) * beacon * 40.0;   // the beacons on the fuselage, top and belly: they flash
+      else emis += vec3(1.0, 0.05, 0.03) * navOn * 9.0;   // the red nav light on the left sharklet: steady` : ''}
       ${/^glass\.green/.test(m.name) ? 'emis += vec3(0.05, 1.0, 0.3) * navOn * 9.0;' : ''}
       // clear coat, as on a real polished airliner: the world mirrored in the paint - sky above, a bright horizon, the
       // dark ground below - Fresnel-weighted (strong at grazing angles, faint face-on), darker where the skin faces

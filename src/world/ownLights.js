@@ -8,14 +8,14 @@
 //  - light on the aircraft itself: flashes and nav lights light up its skin (OWN_LIGHTS in ownModel.js)
 import * as THREE from 'three';
 import { U } from './shade.js';
-import { STROBE, NAVON } from './ownModel.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
+import { STROBE, NAVON, BEACON, FLEX } from './ownModel.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
 import { OWN_LIGHTS } from './ownModel.js';
 
 // positions on the aircraft (x right, y up, z aft; metres; the same frame as the model)
 const LAMPS = {
-  navL: [-16.35, 4.72, 15.3], navR: [16.35, 4.72, 15.3], tail: [0, 5.24, 32.6],
+  navL: [-16.365, 4.69, 15.2], navR: [16.365, 4.69, 15.2], tail: [0, 5.24, 32.6],
   strobeL: [-16.9, 4.96, 15.72], strobeR: [16.9, 4.96, 15.72], strobeT: [0, 5.3, 32.62],
-  beaconT: [0, 6.42, 12.4], beaconB: [0, 1.76, 13.4],
+  beaconT: [0, 6.42, 9.88], beaconB: [0, 1.8, 9.88],   // on the model's own beacon lenses (top of the fuselage over the wing box, and the belly)
   landL: [-4.7, 2.72, 10.3], landR: [4.7, 2.72, 10.3], taxi: [0, 1.5, -0.25], turnL: [-0.25, 1.62, -0.2], turnR: [0.25, 1.62, -0.2],
   wingL: [-1.95, 4.75, 7.6], wingR: [1.95, 4.75, 7.6],
 };
@@ -24,9 +24,12 @@ export const flashes = (t) => { const c = t % CYCLE; return { beacon: c < 0.09 ?
 
 const VS = /* glsl */`
   attribute vec3 aCol; attribute float aSize; attribute float aOn; attribute float aStar;
-  uniform float pxScale, night; varying vec3 vCol; varying float vStar, vOn;
+  uniform float pxScale, night, flexTip; varying vec3 vCol; varying float vStar, vOn;
   void main(){
-    vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = -mv.z;
+    // lamps on the wing ride its bend, exactly as the skin does (ownModel's vertex flex)
+    vec3 q = position; float sx = max(abs(q.x) - 2.0, 0.0) / 15.0, inW = smoothstep(3.0, 4.5, q.z) * (1.0 - smoothstep(20.5, 22.0, q.z));
+    q.y += flexTip * sx * sx * inW;
+    vec4 mv = modelViewMatrix * vec4(q, 1.0); float d = -mv.z;
     vCol = aCol; vStar = aStar; vOn = aOn;
     float k = mix(0.45, 1.0, night);
     gl_PointSize = aOn <= 0.0 ? 0.0 : clamp(aSize * pxScale / max(d, 1.0) * k, 3.0 * aOn, 160.0) * (1.0 + aStar * 1.6);
@@ -86,14 +89,14 @@ export class OwnLights {
   constructor(world) {
     this.world = world; this.names = Object.keys(LAMPS);
     const COL = { navL: [0.55, 0.04, 0.03], navR: [0.05, 0.55, 0.17], tail: [0.6, 0.6, 0.6], strobeL: [1, 1, 1], strobeR: [1, 1, 1], strobeT: [1, 1, 1], beaconT: [1, 0.06, 0.02], beaconB: [1, 0.06, 0.02], landL: [1, 0.96, 0.88], landR: [1, 0.96, 0.88], taxi: [1, 0.95, 0.85], turnL: [1, 0.95, 0.85], turnR: [1, 0.95, 0.85], wingL: [1, 0.97, 0.9], wingR: [1, 0.97, 0.9] };
-    const SIZE = { navL: 0.7, navR: 0.7, tail: 0.65, strobeL: 1.3, strobeR: 1.3, strobeT: 1.1, beaconT: 1.8, beaconB: 1.8, landL: 1.3, landR: 1.3, taxi: 0.9, turnL: 0.8, turnR: 0.8, wingL: 1.0, wingR: 1.0 };
+    const SIZE = { navL: 0.3, navR: 0.3, tail: 0.4, strobeL: 1.3, strobeR: 1.3, strobeT: 1.1, beaconT: 1.8, beaconB: 1.8, landL: 1.3, landR: 1.3, taxi: 0.9, turnL: 0.8, turnR: 0.8, wingL: 1.0, wingR: 1.0 };
     const g = new THREE.BufferGeometry(), n = this.names.length;
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.names.flatMap((k) => LAMPS[k]), 3));
     g.setAttribute('aCol', new THREE.Float32BufferAttribute(this.names.flatMap((k) => COL[k]), 3));
     g.setAttribute('aSize', new THREE.Float32BufferAttribute(this.names.map((k) => SIZE[k]), 1));
     g.setAttribute('aStar', new THREE.Float32BufferAttribute(this.names.map(() => 0), 1));   // no star flare: a real lamp is a bright core with a soft round glow
     this.on = new THREE.Float32BufferAttribute(new Float32Array(n), 1); g.setAttribute('aOn', this.on);
-    this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.dusk }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.dusk, flexTip: FLEX.tip }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.points.frustumCulled = false; this.points.renderOrder = 6;
     world.own.add(this.points);
     // pools of light on the ground (world space)
@@ -111,7 +114,7 @@ export class OwnLights {
     const W = this.world, M = W.own.matrixWorld, dk = U.dusk.value, night = dk > 0.04, f = flashes(t), A = this.on.array;
     const st = { navL: ext.nav, navR: ext.nav, tail: ext.nav, strobeL: ext.strobe && f.strobe, strobeR: ext.strobe && f.strobe, strobeT: ext.strobe && f.strobe, beaconT: ext.beacon && f.beacon, beaconB: ext.beacon && f.beacon,
       landL: ext.land?.[0], landR: ext.land?.[1], taxi: ext.nose === 'taxi' || ext.nose === 'to', turnL: ext.turnoff, turnR: ext.turnoff, wingL: ext.wing, wingR: ext.wing };
-    STROBE.value = st.strobeL ? 1 : 0; NAVON.value = ext.nav ? 1 : 0;   // the bulb glass on the sharklets lights with the flash
+    STROBE.value = st.strobeL ? 1 : 0; NAVON.value = ext.nav ? 1 : 0; BEACON.value = ext.beacon ? f.beacon : 0;   // the bulb glass on the sharklets lights with the flash
     // with the detailed aircraft loaded, the wing strobes and nav lights have real bulbs (the white, red and green glass
     // on each wingtip glows, ownModel.js) - no separate glow blob is drawn for them
     const bulbs = !!W.ownModel;
