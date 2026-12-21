@@ -1,6 +1,6 @@
-// CFM LEAP-1A engine sound, synthesised in the browser (no recordings): the sound model the owner tuned version by
-// version in leap1a-sound.html - this file is that model, copied unchanged from version 37 (BASE = version 25).
-// buildEngines(ctx) makes the engine pair; .set(n1, t, tc, rate, dt, rev, fuel) drives it; .setPosition(seat).
+// CFM LEAP-1A engine sound, synthesised in the browser (no recordings): the sound model from the owner's BASE file
+// (leap1a-sound-BASE.html = version 25), copied unchanged. buildEngines(ctx) makes the engine pair;
+// .set(n1, t, tc, rate, dt, rev, fuel) drives it; .setPosition(seat); .out is its output, .input its pre-seat input.
 // spoolStep() is the engine's own spool (used by the systems model so gauges and sound agree).
 const FAN_HZ_100 = 3894 / 60, BLADES = 18;
 const n2Of = (n1) => 58 + 0.42 * n1;                    // the core turns ~ 66 % at idle, ~100 % at take-off
@@ -103,10 +103,6 @@ function buildEngines(ctx) {
     { const m = src(pinkBuf, 2.2 + e * 1.9); const mLP = filt('lowpass', 32, 0.5), mHP = filt('highpass', 6, 0.5); const mG = gain(1.6); m.connect(mHP).connect(mLP).connect(mG).connect(flAM.gain); }
     const dimLP = filt('lowpass', Math.min(20000, ctx.sampleRate * 0.45), 0.5), dimG = gain(1); dimLP.connect(dimG).connect(bus);
     const mix = gain(1); mix.connect(dimLP);
-    // OUTSIDE ONLY: the raw jet air - broadband hiss and roar of the exhaust and inlet, gusting, painful at high power
-    const jaHP = filt('highpass', 500, 0.6), jaLP = filt('lowpass', 9000, 0.5), jaAM = gain(0.7), jaG = gain(0);
-    { const jn = src(pinkBuf, 6.6 + e * 0.9); jn.connect(jaHP).connect(jaLP).connect(jaAM).connect(jaG).connect(dimLP);
-      const m = src(pinkBuf, 1.1 + e * 2.7), mLP = filt('lowpass', 5, 0.5), mG = gain(1.1); m.connect(mLP).connect(mG).connect(jaAM.gain); }
     let clkO, clkG;
     { const NH = 160, re = new Float32Array(NH), im = new Float32Array(NH); for (let k = 1; k < NH; k++) re[k] = 1;   // a click train
       clkO = ctx.createOscillator(); clkO.setPeriodicWave(ctx.createPeriodicWave(re, im)); clkO.frequency.value = 1;
@@ -136,40 +132,28 @@ function buildEngines(ctx) {
       const wBP = filt('bandpass', 520, 3); RV.whirG = gain(0); pB.connect(wBP).connect(RV.whirG).connect(bus);
       const tLP = filt('lowpass', 140, 0.7); RV.thudG = gain(0); bA.connect(tLP).connect(RV.thudG).connect(bus);
       RV.dimLP = dimLP; RV.dimG = dimG; RV.last = 0; }
-    // the sound above spool-up, built TWICE: two identical layers playing together (each reads its own stretch of the
-    // same noise, so they stack into a fuller, louder sound instead of cancelling)
-    const makeV5 = (o) => { const v5 = {};
-    { const pA = src(pinkBuf, 0.7 + e * 2.9 + o), pB = src(pinkBuf, 2.6 + e * 1.1 + o), bR = src(brownBuf, 1.9 + e * 2.2 + o);
+    const v5 = {};
+    { const pA = src(pinkBuf, 0.7 + e * 2.9), pB = src(pinkBuf, 2.6 + e * 1.1), bR = src(brownBuf, 1.9 + e * 2.2);
       v5.roarLP = filt('lowpass', 100, 0.5); v5.roarLP2 = filt('lowpass', 120, 0.5); v5.roarG = gain(0); bR.connect(v5.roarLP).connect(v5.roarLP2).connect(v5.roarG).connect(hiMix);
       const mLP = filt('lowpass', 380, 0.6), mHP = filt('highpass', 60, 0.5); v5.midG = gain(0); pA.connect(mHP).connect(mLP).connect(v5.midG).connect(hiMix);
       v5.t1 = filt('bandpass', 500, 28); v5.t1b = filt('bandpass', 500, 28); v5.t1G = gain(0); pA.connect(v5.t1).connect(v5.t1b).connect(v5.t1G).connect(hiMix);
       v5.t2 = filt('bandpass', 1000, 30); v5.t2G = gain(0); pB.connect(v5.t2).connect(v5.t2G).connect(hiMix);
       v5.cDel = ctx.createDelay(0.2); v5.cFb = gain(0.5); v5.cDamp = filt('lowpass', 900, -6); const cHP = filt('highpass', 45, 0.6); v5.cG = gain(0);
       const cIn = gain(1); pB.connect(cIn).connect(v5.cDel); v5.cDel.connect(v5.cDamp).connect(v5.cFb).connect(v5.cDel); v5.cDamp.connect(cHP).connect(v5.cG).connect(hiMix); }
-      return v5; };
-    const v5 = makeV5(0), v5b = makeV5(3.7);
-    // the second layer without its air: its second-harmonic band gets a second filter stage (the tone stays, the hiss
-    // around it goes) and its air parts - the soft mid wash and the noisy rasp - are not used (their gains stay 0)
-    { const t2b2 = filt('bandpass', 1000, 30); v5b.t2.disconnect(); v5b.t2.connect(t2b2).connect(v5b.t2G); v5b.t2c = t2b2; v5b.noAir = true; }
-    // first layer: its air at 25 % - the second-harmonic band is 25 % the wide (hissy) single stage + 75 % a clean
-    // two-stage copy, so the tone keeps its level while the hiss around it drops to a quarter
-    { const clean = filt('bandpass', 1000, 30), wide = gain(0.25), cl = gain(0.75); v5.t2.disconnect(); v5.t2.connect(wide).connect(v5.t2G); v5.t2.connect(clean).connect(cl).connect(v5.t2G); v5.t2c = clean; v5.air25 = true; }
     rvG.connect(mix); [t3G, t4G, t6G].forEach((n) => n.connect(mix));
     [flG, rbG, roarG, midG, fanG, t1G, t2G, cG].forEach((n) => n.connect(mix));
     [hissG, cwG].forEach((n) => n.connect(dimLP));   // outside only: the raw inlet hiss and core whine at every power
-    return { jaG, jaLP, clkO, clkG, RV, mix, hiMix, v5, v5b, t3, t3G, t4, t4G, t6, t6G, rough, rvG, flG, flLP, rbG, rbLP, rbPk, shaftO, vibG, roarLP, roarLP2, roarG, midLP, midG, fanBP, fanG, t1, t1b, t1G, t2, t2G, cDel, cFb, cDamp, cG, tlG, tl, hissG, cw, cwG, mismatch: e ? 1.003 : 1, dN1: e ? 1 : 0, t1lvl: e ? 0.5 : 1 };
+    return { clkO, clkG, RV, mix, hiMix, v5, t3, t3G, t4, t4G, t6, t6G, rough, rvG, flG, flLP, rbG, rbLP, rbPk, shaftO, vibG, roarLP, roarLP2, roarG, midLP, midG, fanBP, fanG, t1, t1b, t1G, t2, t2G, cDel, cFb, cDamp, cG, tlG, tl, hissG, cw, cwG, mismatch: e ? 1.003 : 1, dN1: e ? 1 : 0, t1lvl: e ? 0.5 : 1 };
   });
 
   // where you sit: the fuselage strips the highs; in the cockpit you are far forward of the engines
   const posLP = filt('lowpass', 3000, 0.5), posLP2 = filt('lowpass', 3000, 0.5), body = filt('peaking', 120, 0.7);
   const master = gain(0.25), comp = ctx.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 2.5; comp.attack.value = 0.03; comp.release.value = 0.4;
-  // a fast peak limiter at the very end, so the louder sound above spool-up never clips the speakers (it only acts on peaks)
-  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 2; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
-  out.connect(posLP).connect(posLP2).connect(body).connect(master).connect(comp).connect(lim);
+  out.connect(posLP).connect(posLP2).connect(body).connect(master).connect(comp);
   const POS = {
-    cockpit: { lp: 5000, body: 2, tone: 0.8, roar: 1.1, sub: 10, all: 0.8 },   // the cabin sound below, heard ~10 m further forward behind the flight-deck wall: a little duller and quieter, nothing added
-    cabin:   { lp: 11000, body: 0, tone: 1.2, roar: 1.4, sub: 18, all: 1.1 },   // exactly the BASE file's 'outside, by the wing' sound, copied unchanged
-    outside: { lp: 18000, body: -2, tone: 1.5, roar: 1.8, sub: 22, all: 1.8, harsh: 1 },   // standing by the engine: louder, raw, full of air - the only seat with the 'harsh' layers
+    cockpit: { lp: 5000, body: 4, tone: 0.35, roar: 1.0, sub: 0, all: 0.7 },
+    cabin:   { lp: 2600, body: 6, tone: 1.0, roar: 1.0, sub: 47, all: 1.0 },   // by the wing: the deep rumble comes through the floor and wall
+    outside: { lp: 11000, body: 0, tone: 1.2, roar: 1.4, sub: 18, all: 1.1 },
   };
   const POS_REV = { cockpit: { rush: 0.45, shake: 0.6, mech: 0.25 }, cabin: { rush: 1.0, shake: 1.0, mech: 0.6 }, outside: { rush: 2.0, shake: 0.3, mech: 0.4 } };
   let pos = POS.cabin, posName = 'cabin';
@@ -202,17 +186,13 @@ function buildEngines(ctx) {
       const N1 = n1 + E.dN1 * Math.max(0.12 + 1.45 * res * s(19.4, 21, n1) * (1 - s(30, 37, n1)), 0.12 + 0.55 * s(36, 45, n1) + 0.6 * s(48, 64, n1) - 0.3 * s(75, 95, n1)), fan = FAN_HZ_100 * N1 / 100, bpf = fan * BLADES, N2 = N1 >= 19.6 ? n2Of(N1) : n2Of(19.6) * N1 / 19.6, x = s(19, 102, N1);
       const r = (p, v) => p.setTargetAtTime(v, t, tc);
       { // version-5 layer above the spool-up (its own settings, unchanged from v5)
-        const xx = s(19, 102, N1), buzz5 = s(76, 98, N1), w = s(32, 44, N1);
-        r(E.mix.gain, Math.cos(w * Math.PI / 2)); r(E.hiMix.gain, HI_K * dB(2) * Math.sin(w * Math.PI / 2));   // two layers (+3 dB) and +2 dB more: louder
-        for (const V of [E.v5, E.v5b]) {
+        const V = E.v5, xx = s(19, 102, N1), buzz5 = s(76, 98, N1), w = s(32, 44, N1);
+        r(E.mix.gain, Math.cos(w * Math.PI / 2)); r(E.hiMix.gain, HI_K * Math.sin(w * Math.PI / 2));
         r(V.roarLP.frequency, 75 + 55 * xx); r(V.roarLP2.frequency, 95 + 70 * xx); r(V.roarG.gain, FU * dB(-30 + 14 * xx));
         r(V.midG.gain, FU * dB(-46 + 4 * xx));
         const tone5 = pos.tone * dB(-2 + 6 * s(19, 60, N1) - 6 * s(85, 102, N1));
         r(V.t1.frequency, bpf); r(V.t1b.frequency, bpf); r(V.t2.frequency, bpf * 2); r(V.t1G.gain, TK * tone5); r(V.t2G.gain, TK * tone5 * 0.25 * (0.5 + xx));
-        if (V.air25) { V.t2c.frequency.setTargetAtTime(bpf * 2, t, tc); r(V.midG.gain, 0.25 * FU * dB(-46 + 4 * xx)); }
-        if (V.noAir) { V.t2c.frequency.setTargetAtTime(bpf * 2, t, tc); r(V.midG.gain, 0); r(V.cG.gain, 0); continue; }
-        r(V.cDel.delayTime, 1 / Math.max(fan, 10)); r(V.cFb.gain, 0.5 + 0.38 * buzz5 * 0.9); r(V.cDamp.frequency, 500 + 900 * buzz5); r(V.cG.gain, (V.air25 ? 0.25 : 1) * FU * pos.tone * dB(-34 + 20 * buzz5));
-        }
+        r(V.cDel.delayTime, 1 / Math.max(fan, 10)); r(V.cFb.gain, 0.5 + 0.38 * buzz5 * 0.9); r(V.cDamp.frequency, 500 + 900 * buzz5); r(V.cG.gain, FU * pos.tone * dB(-34 + 20 * buzz5));
       }
       const hump = s(19.4, 21, N1) * (1 - s(30, 37, N1)) * res;
       // roar
@@ -247,14 +227,13 @@ function buildEngines(ctx) {
       r(E.cG.gain, (0.3 + 0.7 * FU) * TK * pos.tone * dB(-34 + 25 * growl + 12 * buzz + 9 * hump));
       r(E.tlG.gain, 0.5 * growl); r(E.tl.frequency, 2.6 + 0.09 * N1);
       r(E.hissG.gain, pos.harsh ? dB(-40 + 16 * x) : 0);
-      r(E.jaG.gain, pos.harsh ? FU * dB(-30 + 26 * Math.pow(s(19, 102, N1), 1.3)) : 0); r(E.jaLP.frequency, 6000 + 6000 * x);
       r(E.cw.frequency, 16645 / 60 * N2 / 100 * 22); r(E.cwG.gain, (pos.harsh ? dB(-30 + 10 * x) : 0) + (1 - FU) * pos.tone * dB(-40) * s(3, 19, N1));
       // fan-blade rattle at the very end: below ~4 % N1 the blades sit loose in their dovetail slots and clack as they
       // come over the top - a soft ratchet at 18 clicks per fan turn, dying away as the fan stops
       r(E.clkO.frequency, Math.max(0.5, fan * BLADES)); r(E.clkG.gain, 0);   // (blade rattle removed: below 60 Hz the run-down fades to silence instead)
     }
   }
-  return { set, setPosition, out: lim, master, input: out, _E: engines };
+  return { set, setPosition, out: comp, master, input: out, _E: engines };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

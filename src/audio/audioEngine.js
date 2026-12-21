@@ -29,7 +29,7 @@ export class CockpitAudio {
   async init(onProgress) {
     if (this.ctx) return;
     const AC = window.AudioContext || window.webkitAudioContext;
-    this.ctx = new AC({ latencyHint: 'interactive' });
+    this.ctx = new AC({ latencyHint: 'playback' });   // larger audio buffers: no crackle while the 3D view is busy
     const c = this.ctx;
     this.out = c.createGain(); this.out.gain.value = 0.9;
     const comp = c.createDynamicsCompressor();
@@ -49,7 +49,7 @@ export class CockpitAudio {
 
     const names = [
       'ambience_loop', 'ac_air_loop', 'bat_power_up', 'ext_pwr_on', 'apu_start', 'apu_run_loop', 'apu_stop',
-      'eng_start', 'eng_idle_loop',   // the idle loop only for level-matching the synthesised engine to the old one
+      'eng_start',
       'master_warning_loop', 'master_caution', 'fire_test_full',
       'ap_disconnect', 'ap_disconnect_cycle', 'chime_signs',
       ...CLICK_TYPES.flatMap((t) => [1, 2, 3].map((v) => `click_${t}_${v}`)),
@@ -72,7 +72,7 @@ export class CockpitAudio {
     await Promise.all(names.filter((n) => !first(n)).map(load));
 
     // Level-match the end of the start sequence to the idle loop.
-    this.startGain = this.buffers.has('eng_idle_loop') && this.buffers.has('eng_start') ? this._rms('eng_idle_loop') / this._rms('eng_start', -3) : 1;
+    this.startGain = 1;   // (the start recording is level-matched to the synthesised idle in LeapSound.playStart)
     this.ready = true;
     this.thrust = new LeapSound(this);
     this.emit('ready');
@@ -181,16 +181,10 @@ export class CockpitAudio {
   engineStart(n) {
     this.eng ??= { 1: 'off', 2: 'off' };
     if (this.eng[n] !== 'off') return;
-    const c = this.ctx; const buf = this.buffers.get('eng_start');
+    const buf = this.buffers.get('eng_start');
     this.eng[n] = 'starting'; this.emit('engine', { n, state: 'starting' });
-    // Engine 1 is on the far side from the recording position: slightly quieter/duller.
-    const side = n === 2 ? 1 : 0.8, k = this.startGain * side * 1.15;
-    const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(); g.gain.value = 0; src.connect(g).connect(this.bus.engines);
-    const t0 = c.currentTime + 0.02, IN = 4.0; src.start(t0, START_SILENCE);
-    for (let i = 0; i <= 48; i++) { const u = i / 48, e = u * u * (3 - 2 * u); g.gain.setValueAtTime(k * Math.sin(e * Math.PI / 2), t0 + u * IN); }
-    const run = buf.duration - START_SILENCE, xf = 5.0, tX = t0 + run - xf;
-    for (let i = 0; i <= 40; i++) { const u = i / 40; g.gain.setValueAtTime(k * Math.cos(u * Math.PI / 2), tX + u * xf); }
-    this[`engStartVoice${n}`] = { src, gain: g };
+    const side = n === 2 ? 1 : 0.8, run = buf.duration - START_SILENCE, xf = 5.0;
+    this[`engStartVoice${n}`] = this.thrust.playStart(buf, side, START_SILENCE, xf);
     this[`engTimer${n}`] = setTimeout(() => {
       this.eng[n] = 'running';
       this.thrust.setRunning(this.runningCount(), xf);
@@ -218,47 +212,60 @@ export class CockpitAudio {
 // start recording hands over at the same loudness. The listening position follows the view: cockpit, a cabin window
 // seat, or outside (the drone camera).
 class LeapSound {
+  // Exactly as in the sound page (leap1a-sound-BASE.html): the engine pair's own output (its seat filter, master 0.25
+  // and compressor) goes straight to the speakers - no extra gain, bus or compressor of the cockpit in between. The
+  // start recording plays into the same input (so it gets the same seat sound) at the level of the synth's idle.
   constructor(audio) {
     this.a = audio; this.c = audio.ctx;
-    this.out = this.c.createGain(); this.out.gain.value = 0;   // running-engines level (2 = 1, 1 = 0.72)
-    this.cal = this.c.createGain(); this.cal.gain.value = 1;
-    this.out.connect(this.cal).connect(audio.bus.engines);
-    this.running = 0; this.eng = null; this.fuel = 0; this.seat = null;
-    this.n1In = 0; this.n1 = 0; this.n1Prev = 0; this.revIn = 0; this.rev = 0;
-    this._calibrate();
+    this.running = 0; this.eng = null; this.fuel = 0; this.seat = 'cockpit';
+    this.n1In = 0; this.n1 = 0; this.n1Prev = 0; this.revIn = 0; this.rev = 0; this.idle = {};
   }
   levelGain() { return 1; }
   setN1(n1, rev = 0) { if (Number.isFinite(n1)) this.n1In = n1; this.revIn = rev; }
-  // the synth's idle at the cockpit seat, rendered offline (~0.1 s of work), against the old idle loop's level
-  async _calibrate() {
-    try {
-      const SR = 22050, oc = new OfflineAudioContext(1, SR * 3, SR), e = buildEngines(oc); e.setPosition('cockpit', 0); e.out.connect(oc.destination);
-      for (let t = 0; t < 3; t += 0.05) e.set(19.6, t, 0.02, 0, 0.05);
-      const b = await oc.startRendering(), d = b.getChannelData(0); let q = 0; for (let i = SR; i < d.length; i++) q += d[i] * d[i];
-      const synth = Math.sqrt(q / (d.length - SR)), old = this.a.buffers.has('eng_idle_loop') ? this.a._rms('eng_idle_loop') : synth;
-      this.cal.gain.value = old / Math.max(1e-6, synth);
-    } catch (err) { console.warn('engine sound calibration', err); }
-  }
-  setRunning(count, fade = 1.0, stopping = false) {
-    if (count > 0 && !this.eng) this._start();
-    this.running = count;
-    if (count > 0) this.fuel = 1; else if (stopping) this.fuel = 0;
-    const g = count === 2 ? 1 : count === 1 ? 0.72 : this.out.gain.value;   // all off: keep the level, the run-down fades itself
-    const t = this.c.currentTime, p = this.out.gain;
-    p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
-    // the start hand-over: equal-power rise under the recording's equal-power fall
-    if (fade >= 3) { for (let i = 0; i <= 40; i++) { const u = i / 40; p.setValueAtTime(p.value + (g - p.value) * Math.sin(u * Math.PI / 2), t + u * fade); } }
-    else p.linearRampToValueAtTime(g, t + fade);
-  }
-  _start() {
-    this.eng = buildEngines(this.c);
-    this.eng.out.connect(this.out);
+  _build() {
+    if (this.eng) return;
+    const c = this.c; this.eng = buildEngines(c); this.eng.setPosition(this.seat, c.currentTime);
+    this.synthG = c.createGain(); this.synthG.gain.value = 0;   // the engines' own sound, faded under the start recording
+    this.eng._E.forEach((E) => { E.RV.dimG.disconnect(); E.RV.dimG.connect(this.synthG); });
+    this.synthG.connect(this.eng.input);
+    this.eng.out.connect(c.destination);
     this.n1 = this.n1Prev = this.n1In; this.last = performance.now();
     this.timer = setInterval(() => this._tick(), 40);
   }
+  async _idleRms(seat) {   // the synth's idle at its input for this seat, rendered offline (as the sound page does)
+    if (this.idle[seat]) return this.idle[seat];
+    const SR = 22050, oc = new OfflineAudioContext(1, SR * 3, SR), e = buildEngines(oc), g = oc.createGain(); e.setPosition(seat, 0);
+    e.input.disconnect(); e.input.gain.cancelScheduledValues(0); e.input.gain.value = 1; e.input.connect(g); g.connect(oc.destination);
+    for (let t = 0; t < 3; t += 0.05) e.set(19.6, t, 0.02, 0, 0.05);
+    const b = await oc.startRendering(), d = b.getChannelData(0); let q = 0; for (let i = SR; i < d.length; i++) q += d[i] * d[i];
+    return (this.idle[seat] = Math.sqrt(q / (d.length - SR)));
+  }
+  playStart(buf, side, skip, xf) {
+    this._build(); const c = this.c, g = c.createGain(); g.gain.value = 0;
+    const src = c.createBufferSource(); src.buffer = buf; src.connect(g).connect(this.eng.input);
+    const t0 = c.currentTime + 0.02, run = buf.duration - skip; src.start(t0, skip);
+    const d = buf.getChannelData(0), i0 = Math.floor((buf.duration - 3) * buf.sampleRate); let q = 0; for (let i = i0; i < d.length; i++) q += d[i] * d[i];
+    const tail = Math.sqrt(q / (d.length - i0));
+    this._idleRms(this.seat).then((idle) => {
+      const k = side * idle / tail, IN = 4.0, tX = t0 + run - xf;
+      for (let i = 0; i <= 48; i++) { const u = i / 48, e = u * u * (3 - 2 * u); g.gain.setValueAtTime(k * Math.sin(e * Math.PI / 2), t0 + u * IN); }
+      for (let i = 0; i <= 40; i++) { const u = i / 40; g.gain.setValueAtTime(k * Math.cos(u * Math.PI / 2), tX + u * xf); }
+    });
+    return { src, gain: g };
+  }
+  setRunning(count, fade = 1.0, stopping = false) {
+    if (count > 0) this._build();
+    this.running = count;
+    if (count > 0) this.fuel = 1; else if (stopping) this.fuel = 0;
+    if (!this.synthG) return;
+    const g = count === 2 ? 1 : count === 1 ? 0.72 : this.synthG.gain.value;   // all off: the run-down fades itself
+    const t = this.c.currentTime, p = this.synthG.gain;
+    p.cancelScheduledValues(t); p.setValueAtTime(p.value, t);
+    if (fade >= 3) { const v0 = p.value; for (let i = 0; i <= 40; i++) { const u = i / 40; p.setValueAtTime(v0 + (g - v0) * Math.sin(u * Math.PI / 2), t + u * fade); } }
+    else p.linearRampToValueAtTime(g, t + fade);
+  }
   _tick() {
     const now = performance.now(), dt = Math.min(0.2, (now - this.last) / 1000); this.last = now;
-    // the sim updates N1 at 10 Hz: smoothed here so no step ever arrives as a jump
     this.n1 += (this.n1In - this.n1) * (1 - Math.exp(-dt / 0.12));
     this.rev += (this.revIn - this.rev) * (1 - Math.exp(-dt / 0.1));
     const rate = (this.n1 - this.n1Prev) / Math.max(dt, 1e-3); this.n1Prev = this.n1;
