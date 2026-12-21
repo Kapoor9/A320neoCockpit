@@ -1,4 +1,5 @@
 import { PLACE } from '../../world/airport.js';
+import { spoolStep } from '../../audio/leapEngine.js';
 // A320 aircraft systems, on the ground, engines stopped (engines, autopilot and flight model come in phase 5).
 // Reads controls by their fixed ids, works out what is powered / pressurised / running, and sets every light,
 // display and cockpit lighting level. Nothing here refers to 3D geometry; the cockpit only *shows* the results.
@@ -165,11 +166,19 @@ export class Systems {
           if (E.t >= 60.4) { E.starting = false; E.running = true; E.startValve = false; E.ign = false; S.engStartedT = this.t; (S.engStartedAt ||= [])[k] = this.t; } }
       }
       if (E.running) {   // thrust lever sets N1 (static, on the ground); reverse below idle
-        const tla = S.tla[k]; E.rev = tla < -2;
-        let n1t = tla >= 0 ? 19.6 + (tla <= 22 ? tla / 22 * 61 : tla <= 33 ? 80.6 + (tla - 22) / 11 * 6.4 : 87 + (tla - 33) / 12 * 6) : 19.6 + (-tla / 14) * 52;
+        // thrust reversers: the sleeves only travel with the engine near idle (~1.6 s); reverse thrust only builds once
+        // they are fully open (the FADEC holds idle until then). E.rev = sleeves unlocked (REV on the EWD)
+        const tla = S.tla[k], wantRev = tla < -2; E.revPos ??= 0;
+        if (E.n1 < 26) E.revPos = clamp(E.revPos + (wantRev ? 1 : -1) * dt / 1.6, 0, 1);
+        E.rev = E.revPos > 0.02;
+        let n1t = tla >= 0 ? 19.6 + (tla <= 22 ? tla / 22 * 61 : tla <= 33 ? 80.6 + (tla - 22) / 11 * 6.4 : 87 + (tla - 33) / 12 * 6) : (E.revPos >= 0.99 ? 19.6 + (-tla / 14) * 52 : 19.6);
         // A/THR active (levers between IDLE and the CL detent): it sets N1 between idle and the lever's own N1
         if (S.athrCmd != null && tla >= 0 && tla <= 25) n1t = 19.6 + Math.min(1, Math.max(0, S.athrCmd)) * (Math.min(tla, 22) / 22) * 61 + (tla > 22 ? Math.min(1, Math.max(0, S.athrCmd)) * (tla - 22) / 11 * 6.4 : 0);
-        const up = n1t > E.n1, mid = Math.max(0, Math.min(1, (E.n1 - 25) / 30)); E.n1 = approach(E.n1, n1t, up ? 0.2 + 0.45 * mid * mid * (3 - 2 * mid) : 0.25, dt);   // a turbofan spools slowly off idle, then fast through the mid range (idle to go-around thrust in ~6-8 s)
+        // the engine's own pace (the same spool the engine sound was tuned with, src/audio/leapEngine.js): slow and singing
+        // from idle up to ~25 %, quick above; 'fast' (reverse, or a double-tap of Q on the ground) skips the slow band
+        E.sp ??= { v: 0 }; const fast = !!E.fast || E.revPos > 0;
+        for (let i = 0; i < 4; i++) E.n1 = spoolStep(E.sp, E.n1, n1t, dt / 4, fast);
+        if (E.fast && E.n1 >= n1t - 0.3) E.fast = false;
         E.n2 = 60.2 + (E.n1 - 19.6) * 0.47; E.egt = approach(E.egt, 460 + (E.n1 - 19.6) * 4.5, 0.4, dt); E.ff = 240 + Math.pow(Math.max(0, E.n1 - 19.6) / 74, 1.7) * 5200;
       }
       E.oilP = approach(E.oilP, E.n2 > 5 ? 20 + E.n2 * 0.9 : 0, 0.5, dt); E.oilT = approach(E.oilT, E.running ? 75 : 20, 0.01, dt);

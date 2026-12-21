@@ -4,7 +4,7 @@
 // keys are paused meanwhile (so nothing in the cockpit is clicked by accident).
 export class Drone {
   constructor(world, canvas, { onToggle } = {}) {
-    this.world = world; this.canvas = canvas; this.onToggle = onToggle; this.active = false;
+    this.world = world; this.canvas = canvas; this.onToggle = onToggle; this.active = false; globalThis.__a320drone = this;   // the engine sound reads the view from it (cockpit / window seat / outside)
     this.p = { e: 0, n: 0, y: 30, yaw: 0, pitch: -15 }; this.speed = 25; this.keys = new Set(); this.drag = null;
     const pass = () => this.cab && this.passPointer?.();   // window seat flying with the mouse sidestick: the stick takes the pointer
     const block = (e) => { if (!this.active || !this.onCanvas(e) || pass()) return; e.stopImmediatePropagation(); };

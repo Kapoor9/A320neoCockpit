@@ -2,7 +2,7 @@
 // Thrust from each engine's real N1, brakes and parking brake, nose-wheel steering (tiller up to 75 degrees at low
 // speed, rudder pedals +/-6 degrees at speed; needs the yellow hydraulic system and the A/SKID & N/W STRG switch ON),
 // the sidestick (mouse or arrow keys, stick.js), flaps, gear and speed brake levers, and a push-back tug.
-// Keyboard: Q / A thrust levers up / down (A stops at idle; Shift+A for reverse) · B brakes (hold) · Shift+B parking
+// Keyboard: Q / A thrust levers (on the ground Q steps 25 % -> 45 % -> FLX, double-tap: 45 % / TOGA; R hold = max reverse) · B brakes (hold) · Shift+B parking
 // brake · Z / X tiller on the ground, rudder pedals in the air (hold) · F / Shift+F flaps down / up · G gear ·
 // / speed brake · P push-back · V mouse sidestick · arrow keys sidestick.
 // It also gives the cockpit its feel: the ride through the oleos, a shake that grows with speed on the ground,
@@ -14,6 +14,8 @@ import { Autopilot } from './autopilot.js';
 import { applyPreset } from '../cockpit/sim/presets.js';
 
 const WB = 12.64, TMAX = 110000, KT = 1.94384;
+// lever angles that give 25 % and 45 % N1 (systems.js: N1 = 19.6 + TLA / 22 x 61 below the CL detent); FLX/MCT = 33
+const TLA25 = (25 - 19.6) / 61 * 22, TLA45 = (45 - 19.6) / 61 * 22, GROUND_STOPS = [TLA25, TLA45, 33];
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fwd = (h) => [Math.sin(rad(h)), Math.cos(rad(h))];   // unit vector (E, N) for a true heading
 
@@ -40,7 +42,8 @@ export class Ownship {
     // Shift used with another key (Shift+B park brake, Shift+F, Shift+A ...) is just a modifier and doesn't brake
     if (k === 'shift') { if (down && !e.repeat) { this.shiftDown = true; this.shiftUsed = false; this.shiftHold = 0; } if (!down) this.shiftDown = false; return; }
     if (down && e.shiftKey) this.shiftUsed = true;
-    if (!['q', 'a', 'b', 'z', 'x', 'p', 'f', 'g', 's', '/', '?'].includes(k)) return;
+    if (!['q', 'a', 'r', 'b', 'z', 'x', 'p', 'f', 'g', 's', '/', '?'].includes(k)) return;
+    if (k === 'r' && e.shiftKey) return;   // Shift+R is 'back to the gate' (handled elsewhere)
     e.preventDefault();
     if (down && !e.repeat) {
       if (k === 'r' && e.shiftKey) return;
@@ -51,11 +54,41 @@ export class Ownship {
         const v = this.sim.val('speedbrake.lever') ?? 0, n = Math.max(0, Math.min(2, v + (e.shiftKey ? -1 : 1))); this.sim.set('speedbrake.lever', n); this.say(`Speed brake ${['RETRACTED', '1/2', 'FULL'][n]}.`); return; }
       if (k === 'b' && e.shiftKey) { this.sim.set('parkBrake.handle', this.sim.val('parkBrake.handle') ? 0 : 1); return; }
       if (k === 'p') { this.tug ? this.stopTug('Push-back stopped.') : this.startPush(); return; }
-      if (k === 'q' || k === 'a') { this.lev = { dir: k === 'q' ? 1 : -1, rev: k === 'a' && e.shiftKey, held: 0, pause: 0 }; this.leverMove(this.lev, 1.5); }
+      if (k === 'q' || k === 'a') this.leverKey(k);
+      if (k === 'r') this.reverseKey(true);
     }
     if (!down && (k === 'q' || k === 'a')) this.lev = null;
+    if (!down && k === 'r') this.reverseKey(false);
     if (down) this.keys.add(k); else this.keys.delete(k);
   }
+  // ---------------- thrust levers from the keyboard
+  // ON THE GROUND (Q): hold Q and the levers run up to the spool-up setting (25 % N1) and stop; release and hold again:
+  // 45 % N1; again: FLX/MCT (CL is skipped). Double-tap Q below 45 %: straight to 45 %, the engines spooling at their
+  // quick (25-45 %) pace the whole way; double-tap at 45 % or above: TOGA. A brings the levers down smoothly to idle.
+  // IN THE AIR: hold A at FLX/MCT or TOGA and the levers come back to CL and stop; between idle and CL, Q and A move
+  // them up and down smoothly (as before).
+  // R (on the ground): hold for maximum reverse - the levers go to max reverse, the reversers open, then the engines
+  // spool up; release R and the levers return to idle by themselves (the reversers stow once the engines are near idle).
+  leverKey(k) {
+    const onG = this.fm.info().onGround, v = this.sim.val('thrust.lever1') ?? 0, now = performance.now();
+    if (k === 'q' && onG) {
+      const dbl = this._qT && now - this._qT < 350; this._qT = dbl ? 0 : now;
+      if (dbl) {
+        const to45 = v < TLA45 - 0.05;
+        if (to45 && ((this.sys.s?.eng || []).some((E) => E.running && E.n1 < 25.5))) (this.sys.s.eng || []).forEach((E) => { if (E.running) E.fast = true; });
+        this.lev = null; this.setLevers(to45 ? TLA45 : 45); return;
+      }
+      const stop = GROUND_STOPS.find((d) => d > v + 0.05); if (stop == null) return;
+      this.lev = { dir: 1, to: stop, held: 0, pause: 0 }; return;
+    }
+    if (k === 'a' && !onG && v > 22.05) { this.lev = { dir: -1, to: 22, held: 0, pause: 0 }; return; }   // FLX/TOGA -> CL, then stop
+    this.lev = { dir: k === 'q' ? 1 : -1, rev: false, held: 0, pause: 0 }; this.leverMove(this.lev, 1.5);
+  }
+  reverseKey(on) {
+    if (on) { if (!this.fm.info().onGround) return; this.lev = null; this.revHeld = true; this.setLevers(-14); }
+    else if (this.revHeld) { this.revHeld = false; this.setLevers(0); }
+  }
+  setLevers(v) { for (const id of ['thrust.lever1', 'thrust.lever2']) this.sim.set(id, v); }
   // thrust levers (degrees: REV -14 ... IDLE 0, CL 22, FLX 33, TOGA 45). A tap moves 1.5 degrees; held, they move at
   // 30 degrees a second after a short delay and rest a moment at each detent. A stops at IDLE: reverse only with
   // Shift+A (the reverse latches), and Q brings reverse back to IDLE.
@@ -71,7 +104,7 @@ export class Ownship {
   }
   engineThrust() {   // newtons per engine at rest at sea level, from its N1 (negative in reverse)
     return [0, 1].map((i) => { const E = this.sys.s?.eng?.[i]; if (!E || (!E.running && E.n1 < 15)) return 0;
-      const f = 0.035 + 0.965 * Math.pow(Math.max(0, (E.n1 - 19.6) / 80.4), 1.75); return (E.rev ? -0.35 : 1) * TMAX * f; });
+      const f = 0.035 + 0.965 * Math.pow(Math.max(0, (E.n1 - 19.6) / 80.4), 1.75); return ((E.revPos ?? 0) >= 0.99 ? -0.35 : 1) * TMAX * f; });
   }
   thrust() { const t = this.engineThrust(); return t[0] + t[1]; }
   steeringAvailable() {
@@ -100,7 +133,11 @@ export class Ownship {
   // ------------------------------------------------------------------ one step
   step(dt) {
     this.t += dt;
-    if (this.lev) { const L = this.lev; L.held += dt; if (L.pause > 0) L.pause -= dt; else if (L.held > 0.3) this.leverMove(L, 30 * dt); }
+    if (this.lev) { const L = this.lev; L.held += dt;
+      if (L.to != null) {   // a run to a stop (ground Q, air A to CL): moves while held, rests there
+        const v = this.sim.val('thrust.lever1') ?? 0, n = L.dir > 0 ? Math.min(L.to, v + 24 * dt) : Math.max(L.to, v - 24 * dt);
+        this.setLevers(Math.round(n * 100) / 100); if (n === L.to) this.lev = null;
+      } else if (L.pause > 0) L.pause -= dt; else if (L.held > 0.3) this.leverMove(L, 30 * dt); }
     const park = !!this.sim.val('parkBrake.handle');
     const pedal = (this.shiftDown && !this.shiftUsed) || this.keys.has('brake');
     if (pedal) this.shiftHold = (this.shiftHold || 0) + dt; else this.shiftHold = 0;
@@ -300,7 +337,7 @@ export class Ownship {
   makeHud() {
     const d = document.createElement('div'); d.id = 'gnd-hud';
     d.style.cssText = 'position:fixed;right:12px;top:64px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
-    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers (A stops at idle) · Shift+A reverse<br>F / Shift+F flaps down / up · G gear · S / Shift+S speed brake out / in · / ground spoilers arm<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r3" style="font:11px system-ui">On runway</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
+    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers · on the ground hold Q: 25 % → 45 % → FLX (release between), double-tap Q: 45 % / TOGA · in the air hold A: back to CL · hold R: max reverse (release: idle)<br>F / Shift+F flaps down / up · G gear · S / Shift+S speed brake out / in · / ground spoilers arm<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r3" style="font:11px system-ui">On runway</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
     document.body.appendChild(d);
     // out of the way of the bottom bar: top right, below the aircraft-state buttons; drag the grip to move it anywhere
     // (remembered), click the grip's arrow to fold it down to one line

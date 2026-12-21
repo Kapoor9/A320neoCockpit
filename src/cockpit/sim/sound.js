@@ -5,7 +5,7 @@
 //   ventilation) builds up over ~1.5 s and holds - recorded ramp, then a seamless loop of the same air.
 // - APU start: the recorded start fades over its last 2 s into the same air (no separate APU running roar).
 // - Engine start: the air dies away within ~1.5 s (packs and ventilation give way to the start), the start
-//   recording takes over and blends into the engine running sound. AC lost: the air runs down.
+//   recording takes over (no delay) on the same 4 s S-curve and blends into the synthesised engine. AC lost: the air runs down.
 // Every control makes its own click (Korry pushbuttons use the recorded click); APU, engines, master warning /
 // caution and the signs chime follow the systems. Sound starts on the first click anywhere (browser rule).
 import { CockpitAudio } from '../../audio/audioEngine.js';
@@ -85,7 +85,10 @@ export class CockpitSound {
     }
     if (!want && this.airOn) {
       g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); f.cancelScheduledValues(t); f.setValueAtTime(f.value, t);
-      if (engOn) { g.setTargetAtTime(0, t, 0.4); f.setTargetAtTime(600, t, 0.5); }   // engine start: gone within ~1.5 s
+      if (engOn) {   // engine start: the air gives way on the same 4 s S-curve the start recording swells in on (audioEngine.engineStart)
+        const a0 = g.value, f0 = f.value;
+        for (let i = 0; i <= 48; i++) { const u = i / 48, e = u * u * (3 - 2 * u), tt = t + 0.02 + u * 4.0; g.setValueAtTime(a0 * Math.cos(e * Math.PI / 2), tt); f.setValueAtTime(f0 * Math.pow(600 / f0, e), tt); }
+      }
       else { g.setTargetAtTime(0, t, 1.0); f.setTargetAtTime(400, t, 0.8); }          // power lost: fans run down
       this.airSettle = t + 4;
     }
@@ -119,7 +122,8 @@ export class CockpitSound {
       P.eng[i] = on;
     });
     // engine sound follows N1 (the running engines' highest), not the lever: the blend does the rest
-    if (S.eng) { const run = S.eng.filter((E) => E.running); if (run.length) a.setN1(Math.max(...run.map((E) => E.n1))); }
+    // (with none running, the N1 still running down after a shutdown, which the run-down sound follows); reverser position too
+    if (S.eng) { const run = S.eng.filter((E) => E.running), src = run.length ? run : S.eng; a.setN1(Math.max(...src.map((E) => E.n1)), Math.max(0, ...run.map((E) => E.revPos || 0))); }
     // master warning (continuous repetitive chime) and master caution (single chime)
     a.masterWarning(!!S.crc && !!S.elec.dcEss);
     if (S.masterCaut && !P.mc && S.elec.dcEss) a.masterCaution();

@@ -92,7 +92,7 @@ export function makeFlyPanel({ sim, systems, own, stick, drone }) {
   btn(r, 'NOSE: OFF', () => sim.set('extLt.nose', ((v('extLt.nose') ?? 2) + 2) % 3), () => v('extLt.nose') !== 2).id = 'fp-nose';
   tog('RWY TURN OFF', 'extLt.rwyTurnOff', 0, 1);
   const keys = document.createElement('div'); keys.style.cssText = 'color:#8fa3b8;font-size:10.5px;margin-top:10px';
-  keys.innerHTML = 'Keys still work here: Q / A thrust · F / Shift+F flaps · G gear · S / Shift+S speed brake · hold Shift brakes (harder the longer) · Shift+B park brake · B window seats · Z / X steer · arrows or V stick · K this panel';
+  keys.innerHTML = 'Keys still work here: Q / A thrust (ground: hold Q 25 % → 45 % → FLX, double-tap 45 % / TOGA) · hold R max reverse · F / Shift+F flaps · G gear · S / Shift+S speed brake · hold Shift brakes (harder the longer) · Shift+B park brake · B window seats · Z / X steer · arrows or V stick · K this panel';
   p.appendChild(keys);
 
   // live state, a few times a second
