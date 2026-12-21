@@ -114,7 +114,7 @@ export class Ownship {
     const I = this.fm.info(), run = (this.sys.s?.eng || []).filter((E) => E.running && (E.revPos ?? 0) < 0.02);
     if (I.onGround && run.length) {
       const fade = 1 - Math.max(0, Math.min(1, (I.gs - 30) / 10)), n = run.length;
-      const hold = Math.max(0, ROLL_DRAG - T[0] - T[1]) * (Math.abs(I.gs) > 1 ? 1 : 0);   // idle neutral when rolling
+      const hold = Math.max(0, ROLL_DRAG - T[0] - T[1]) * Math.max(0, Math.min(1, (I.gs - 0.5) / 1.5));   // idle neutral when rolling (eased in, no on/off step)
       const n1 = Math.max(...run.map((E) => E.n1)), g = Math.max(0, Math.min(1, I.gs / 8)), soft = 0.5 + 0.5 * g * g * (3 - 2 * g),   // gentle at first, building over the first ~8 kt
         push = TAXI_PUSH * (n === 2 ? 1 : 1.05) * Math.max(0, Math.min(1, (n1 - 19.6) / 5.4)) * soft;
       const add = (hold + push) * fade;

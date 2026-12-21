@@ -26,6 +26,9 @@ function noiseBuffer(ctx, seconds, kind) {
 
 // Builds the engine pair on ctx; returns { set(n1, t), out }
 let HI_K = 7.76, FL0 = -42, FL1 = 20, RB0 = -12, RB1 = 12, SUB0 = -58;
+// parameter updates only when the value really changes: every call adds an event to the audio parameter's timeline,
+// and in the cockpit (25 updates a second, hundreds of parameters) the timelines grew without end and slowed the page
+const SET = (t, tc) => (p, v) => { const o = p._lv; if (o !== undefined && Math.abs(v - o) <= 1e-4 * Math.max(1e-3, Math.abs(o))) return; p._lv = v; p.cancelScheduledValues(t); p.setTargetAtTime(v, t, tc); };
 function buildEngines(ctx) {
   // Real engine noise is almost all broadband: air. The "tones" are not pure notes but narrow bands of noise that
   // wander, so here every tone is noise squeezed through a resonant filter - never an oscillator - and the fan's
@@ -171,7 +174,7 @@ function buildEngines(ctx) {
     { const drive = s(0.1, 1.3, rate); res += (drive - res) * (1 - Math.exp(-dt / (drive > res ? 0.8 : 1.4))); }
     gAcc += (s(0.15, 2.5, rate) - gAcc) * (1 - Math.exp(-dt / (rate > 0.6 ? 0.3 : 1.2)));
     for (const E of engines) {
-      { const R = E.RV, d = rev, x = s(19, 80, n1), r = (p, v) => p.setTargetAtTime(v, t, tc), REVP = POS_REV[posName] || POS_REV.cabin;
+      { const R = E.RV, d = rev, x = s(19, 80, n1), r = SET(t, tc), REVP = POS_REV[posName] || POS_REV.cabin;
         // the engine dims behind the reverser: up to ~9 dB down and its top muffled
         // shutdown: once the fan tone falls below ~60 Hz (N1 ~5 %) the sound fades out to silence - nothing crackles at the bottom
         r(R.dimG.gain, dB(-9 * d) * (FU < 0.5 ? s(5.1, 6.8, n1) : 1)); r(R.dimLP.frequency, Math.min(20000, ctx.sampleRate * 0.45) * (1 - 0.94 * Math.pow(d, 0.6)));
@@ -184,7 +187,7 @@ function buildEngines(ctx) {
         if (ends) { R.thudG.gain.cancelScheduledValues(t); R.thudG.gain.setValueAtTime(REVP.mech * dB(-6), t); R.thudG.gain.setTargetAtTime(0, t + 0.02, 0.09); }
         R.last = d; }
       const N1 = n1 + E.dN1 * Math.max(0.12 + 1.45 * res * s(19.4, 21, n1) * (1 - s(30, 37, n1)), 0.12 + 0.55 * s(36, 45, n1) + 0.6 * s(48, 64, n1) - 0.3 * s(75, 95, n1)), fan = FAN_HZ_100 * N1 / 100, bpf = fan * BLADES, N2 = N1 >= 19.6 ? n2Of(N1) : n2Of(19.6) * N1 / 19.6, x = s(19, 102, N1);
-      const r = (p, v) => p.setTargetAtTime(v, t, tc);
+      const r = SET(t, tc);
       { // version-5 layer above the spool-up (its own settings, unchanged from v5)
         const V = E.v5, xx = s(19, 102, N1), buzz5 = s(76, 98, N1), w = s(32, 44, N1);
         r(E.mix.gain, Math.cos(w * Math.PI / 2)); r(E.hiMix.gain, HI_K * Math.sin(w * Math.PI / 2));
