@@ -29,6 +29,7 @@ let HI_K = 7.76, FL0 = -42, FL1 = 20, RB0 = -12, RB1 = 12, SUB0 = -58;
 // parameter updates only when the value really changes: every call adds an event to the audio parameter's timeline,
 // and in the cockpit (25 updates a second, hundreds of parameters) the timelines grew without end and slowed the page
 const SET = (t, tc) => (p, v) => { const o = p._lv; if (o !== undefined && Math.abs(v - o) <= 1e-4 * Math.max(1e-3, Math.abs(o))) return; p._lv = v; p.cancelScheduledValues(t); p.setTargetAtTime(v, t, tc); };
+const GATE = (node, dest, on, st) => { if (on && !st.on) { node.connect(dest); st.on = true; } else if (!on && st.on) { node.disconnect(dest); st.on = false; } };
 function buildEngines(ctx) {
   // Real engine noise is almost all broadband: air. The "tones" are not pure notes but narrow bands of noise that
   // wander, so here every tone is noise squeezed through a resonant filter - never an oscillator - and the fan's
@@ -105,7 +106,7 @@ function buildEngines(ctx) {
     pink2.connect(flHP).connect(flLP).connect(flAM).connect(flG);
     { const m = src(pinkBuf, 2.2 + e * 1.9); const mLP = filt('lowpass', 32, 0.5), mHP = filt('highpass', 6, 0.5); const mG = gain(1.6); m.connect(mHP).connect(mLP).connect(mG).connect(flAM.gain); }
     const dimLP = filt('lowpass', Math.min(20000, ctx.sampleRate * 0.45), 0.5), dimG = gain(1); dimLP.connect(dimG).connect(bus);
-    const mix = gain(1); mix.connect(dimLP);
+    const mix = gain(1); mix.connect(dimLP); const gMix = { on: true };
     let clkO, clkG;
     { const NH = 160, re = new Float32Array(NH), im = new Float32Array(NH); for (let k = 1; k < NH; k++) re[k] = 1;   // a click train
       clkO = ctx.createOscillator(); clkO.setPeriodicWave(ctx.createPeriodicWave(re, im)); clkO.frequency.value = 1;
@@ -115,7 +116,7 @@ function buildEngines(ctx) {
     // ---- above the spool-up: the engine sound of versions 2-5 (the one that sounded like a LEAP): every tone is noise
     //      squeezed through narrow resonances, the buzz-saw is noise through a fan-turn comb, under a low roar.
     //      It takes over from ~32 % N1, once the spool-up resonance has passed, with an equal-power crossfade
-    const hiMix = gain(0); hiMix.connect(dimLP);
+    const hiMix = gain(0); const gHi = { on: false };
     // ---- thrust reverser. With the cascades open the fan's air is thrown forward and outward into the oncoming
     //      air: from inside that is (1) gusting, rushing air - broad, 150 Hz-2 kHz, swelling and falling irregularly
     //      every second or so; (2) a deep shake through the floor (20-60 Hz) and a coarser buffet (60-150 Hz)
@@ -125,15 +126,15 @@ function buildEngines(ctx) {
     { const pA = src(pinkBuf, 3.3 + e * 1.4), pB = src(pinkBuf, 5.1 + e * 0.8), bA = src(brownBuf, 3.7 + e * 1.6);
       const rHP = filt('highpass', 150, 0.6), rLP = filt('lowpass', 1800, 0.5), rPk = filt('peaking', 450, 0.8); rPk.gain.value = 4;
       const gustAM = gain(0.55); RV.rushG = gain(0);
-      pA.connect(rHP).connect(rLP).connect(rPk).connect(gustAM).connect(RV.rushG).connect(bus);
+      pA.connect(rHP).connect(rLP).connect(rPk).connect(gustAM).connect(RV.rushG);
       { const m = src(brownBuf, 6.1 + e * 2.3), mLP = filt('lowpass', 2.2, 0.5), mG = gain(1.1); m.connect(mLP).connect(mG).connect(gustAM.gain); }
       const sLP = filt('lowpass', 60, 0.7), sLP2 = filt('lowpass', 70, 0.7), sHP = filt('highpass', 18, 0.6); RV.shakeG = gain(0);
-      bA.connect(sHP).connect(sLP).connect(sLP2).connect(RV.shakeG).connect(bus);
+      bA.connect(sHP).connect(sLP).connect(sLP2).connect(RV.shakeG);
       const bBP = filt('bandpass', 95, 1.2), bAM = gain(0.5); RV.buffG = gain(0);
-      pB.connect(bBP).connect(bAM).connect(RV.buffG).connect(bus);
+      pB.connect(bBP).connect(bAM).connect(RV.buffG);
       { const m = src(pinkBuf, 0.4 + e * 3.7), mBP = filt('bandpass', 11, 1.5), mG = gain(2.2); m.connect(mBP).connect(mG).connect(bAM.gain); }
-      const wBP = filt('bandpass', 520, 3); RV.whirG = gain(0); pB.connect(wBP).connect(RV.whirG).connect(bus);
-      const tLP = filt('lowpass', 140, 0.7); RV.thudG = gain(0); bA.connect(tLP).connect(RV.thudG).connect(bus);
+      const wBP = filt('bandpass', 520, 3); RV.whirG = gain(0); pB.connect(wBP).connect(RV.whirG);
+      const tLP = filt('lowpass', 140, 0.7); RV.thudG = gain(0); bA.connect(tLP).connect(RV.thudG); RV.out = gain(1); [RV.rushG, RV.shakeG, RV.buffG, RV.whirG, RV.thudG].forEach((n) => n.connect(RV.out)); RV.g = { on: false }; RV.bus = bus;
       RV.dimLP = dimLP; RV.dimG = dimG; RV.last = 0; }
     const v5 = {};
     { const pA = src(pinkBuf, 0.7 + e * 2.9), pB = src(pinkBuf, 2.6 + e * 1.1), bR = src(brownBuf, 1.9 + e * 2.2);
@@ -146,7 +147,7 @@ function buildEngines(ctx) {
     rvG.connect(mix); [t3G, t4G, t6G].forEach((n) => n.connect(mix));
     [flG, rbG, roarG, midG, fanG, t1G, t2G, cG].forEach((n) => n.connect(mix));
     [hissG, cwG].forEach((n) => n.connect(dimLP));   // outside only: the raw inlet hiss and core whine at every power
-    return { clkO, clkG, RV, mix, hiMix, v5, t3, t3G, t4, t4G, t6, t6G, rough, rvG, flG, flLP, rbG, rbLP, rbPk, shaftO, vibG, roarLP, roarLP2, roarG, midLP, midG, fanBP, fanG, t1, t1b, t1G, t2, t2G, cDel, cFb, cDamp, cG, tlG, tl, hissG, cw, cwG, mismatch: e ? 1.003 : 1, dN1: e ? 1 : 0, t1lvl: e ? 0.5 : 1 };
+    return { gMix, gHi, clkO, clkG, RV, mix, hiMix, v5, t3, t3G, t4, t4G, t6, t6G, rough, rvG, flG, flLP, rbG, rbLP, rbPk, shaftO, vibG, roarLP, roarLP2, roarG, midLP, midG, fanBP, fanG, t1, t1b, t1G, t2, t2G, cDel, cFb, cDamp, cG, tlG, tl, hissG, cw, cwG, mismatch: e ? 1.003 : 1, dN1: e ? 1 : 0, t1lvl: e ? 0.5 : 1 };
   });
 
   // where you sit: the fuselage strips the highs; in the cockpit you are far forward of the engines
@@ -175,6 +176,7 @@ function buildEngines(ctx) {
     gAcc += (s(0.15, 2.5, rate) - gAcc) * (1 - Math.exp(-dt / (rate > 0.6 ? 0.3 : 1.2)));
     for (const E of engines) {
       { const R = E.RV, d = rev, x = s(19, 80, n1), r = SET(t, tc), REVP = POS_REV[posName] || POS_REV.cabin;
+        GATE(R.out, R.bus, d > 0.001 || R.last > 0.001, R.g);   // reverser sounds only computed while the reversers are out
         // the engine dims behind the reverser: up to ~9 dB down and its top muffled
         // shutdown: once the fan tone falls below ~60 Hz (N1 ~5 %) the sound fades out to silence - nothing crackles at the bottom
         r(R.dimG.gain, dB(-9 * d) * (FU < 0.5 ? s(5.1, 6.8, n1) : 1)); r(R.dimLP.frequency, Math.min(20000, ctx.sampleRate * 0.45) * (1 - 0.94 * Math.pow(d, 0.6)));
@@ -191,6 +193,8 @@ function buildEngines(ctx) {
       { // version-5 layer above the spool-up (its own settings, unchanged from v5)
         const V = E.v5, xx = s(19, 102, N1), buzz5 = s(76, 98, N1), w = s(32, 44, N1);
         r(E.mix.gain, Math.cos(w * Math.PI / 2)); r(E.hiMix.gain, HI_K * Math.sin(w * Math.PI / 2));
+        // only the layer(s) being heard are computed: below ~32 % N1 the upper layer is unplugged, above ~44 % the lower
+        GATE(E.hiMix, E.RV.dimLP, w > 0.0005, E.gHi); GATE(E.mix, E.RV.dimLP, w < 0.9995, E.gMix);
         r(V.roarLP.frequency, 75 + 55 * xx); r(V.roarLP2.frequency, 95 + 70 * xx); r(V.roarG.gain, FU * dB(-30 + 14 * xx));
         r(V.midG.gain, FU * dB(-46 + 4 * xx));
         const tone5 = pos.tone * dB(-2 + 6 * s(19, 60, N1) - 6 * s(85, 102, N1));

@@ -319,12 +319,13 @@ export function buildTrees() {
   for (let i = 0; i < BOUNDARY.length; i++) { const a = BOUNDARY[i], b = BOUNDARY[(i + 1) % BOUNDARY.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let s = 0; s < l; s += rr(10, 22)) { const t = s / l, o = rr(1.06, 1.1); tryAdd((a[0] + (b[0] - a[0]) * t) * o, (a[1] + (b[1] - a[1]) * t) * o); } }
   for (let i = 0; i < 9000; i++) { const r = Math.sqrt(rnd()) * EXT, a = rnd() * 7; tryAdd(Math.cos(a) * r, Math.sin(a) * r); }
   for (let i = 0; i < 1600; i++) { const e = 6500 + rr(-1400, 1400), n = 1500 + rr(-3000, 3000); tryAdd(e, n); }   // the Ridge forest
-  const canopy = (() => {   // a crown of three overlapping lobes, roughened
-    const parts = [[0, 0, 0, 1], [0.45, -0.15, 0.2, 0.75], [-0.35, -0.1, -0.3, 0.7], [0.05, 0.45, -0.1, 0.6]].map(([x, y, z, r]) => { const g = new THREE.IcosahedronGeometry(r, 2); g.translate(x, y, z); return g; });
+  const crown = (det) => {   // a crown of three overlapping lobes, roughened
+    const parts = [[0, 0, 0, 1], [0.45, -0.15, 0.2, 0.75], [-0.35, -0.1, -0.3, 0.7], [0.05, 0.45, -0.1, 0.6]].map(([x, y, z, r]) => { const g = new THREE.IcosahedronGeometry(r, det); g.translate(x, y, z); return g; });
     const pos = [], nor = []; for (const g of parts) { const ng = g.toNonIndexed(); pos.push(...ng.attributes.position.array); nor.push(...ng.attributes.normal.array); }
     for (let i = 0; i < pos.length; i += 3) { const k = 1 + 0.12 * Math.sin(pos[i] * 9.1 + pos[i + 1] * 7.3 + pos[i + 2] * 5.7); pos[i] *= k; pos[i + 1] *= k; pos[i + 2] *= k; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g;
-  })();
+  };
+  const canopy = crown(2), canopyFar = crown(0);
   const trunk = new THREE.CylinderGeometry(0.12, 0.2, 1, 6); trunk.translate(0, 0.5, 0);
   const cm = worldMaterial({ name: 'tree crowns', varyings: 'varying vec3 vC;', vert: `
       #ifdef USE_INSTANCING_COLOR
@@ -335,15 +336,26 @@ export function buildTrees() {
       alb = vC * (0.6 + 0.6 * leaf); ao = 0.45 + 0.55 * clamp(nrm.y * 0.5 + 0.5, 0.0, 1.0); rough = 0.9;
       emis = vC * 0.25 * pow(max(dot(normalize(camPos - vW), -sunDir), 0.0), 3.0) * sunCol * (1.0 - night);` });
   const tm = worldMaterial({ name: 'tree trunks', frag: 'alb = vec3(0.3, 0.24, 0.18);' });
-  const C = new THREE.InstancedMesh(canopy, cm, pts.length), T = new THREE.InstancedMesh(trunk, tm, pts.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
-  pts.forEach(([e, n], i) => {
-    const h = rr(5, 13), r = h * rr(0.28, 0.42);
-    m4.compose(new THREE.Vector3(e, h - r * 0.7, -n), q, new THREE.Vector3(r * rr(0.9, 1.2), r * rr(0.8, 1.05), r * rr(0.9, 1.2))); C.setMatrixAt(i, m4);
-    m4.compose(new THREE.Vector3(e, 0, -n), q, new THREE.Vector3(r * 0.9, h - r, r * 0.9)); T.setMatrixAt(i, m4);
-    C.setColorAt(i, col.setRGB(rr(0.17, 0.3), rr(0.26, 0.36), rr(0.11, 0.18)));
-  });
-  C.frustumCulled = T.frustumCulled = false;
-  const g = new THREE.Group(); g.add(C, T); console.info('trees', pts.length); return g;
+  // PERFORMANCE: 11,000+ trees at 720 triangles each (8 million) were all drawn every frame, in every pass, wherever you
+  // looked - the graphics card fell behind and the picture froze for 50-150 ms every second (take-off roll stutter).
+  // Now in 1.2 km squares: squares out of view are skipped, and beyond ~900 m a square uses a 60-triangle crown, no trunks.
+  const CELL = 1200, cells = new Map(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), col = new THREE.Color();
+  pts.forEach((p) => { const k = Math.floor(p[0] / CELL) + ',' + Math.floor(p[1] / CELL); (cells.get(k) || cells.set(k, []).get(k)).push(p); });
+  const g = new THREE.Group();
+  for (const list of cells.values()) {
+    const ce = list.reduce((s, p) => s + p[0], 0) / list.length, cn = list.reduce((s, p) => s + p[1], 0) / list.length, N = list.length;
+    const C = new THREE.InstancedMesh(canopy, cm, N), T = new THREE.InstancedMesh(trunk, tm, N), F = new THREE.InstancedMesh(canopyFar, cm, N);
+    list.forEach(([e, n], i) => {
+      const h = rr(5, 13), r = h * rr(0.28, 0.42);
+      m4.compose(new THREE.Vector3(e - ce, h - r * 0.7, -(n - cn)), q, new THREE.Vector3(r * rr(0.9, 1.2), r * rr(0.8, 1.05), r * rr(0.9, 1.2))); C.setMatrixAt(i, m4); F.setMatrixAt(i, m4);
+      m4.compose(new THREE.Vector3(e - ce, 0, -(n - cn)), q, new THREE.Vector3(r * 0.9, h - r, r * 0.9)); T.setMatrixAt(i, m4);
+      col.setRGB(rr(0.17, 0.3), rr(0.26, 0.36), rr(0.11, 0.18)); C.setColorAt(i, col); F.setColorAt(i, col);
+    });
+    for (const M of [C, T, F]) M.computeBoundingSphere();
+    const near = new THREE.Group(); near.add(C, T);
+    const lod = new THREE.LOD(); lod.position.set(ce, 0, -cn); lod.addLevel(near, 0); lod.addLevel(F, 900 + CELL * 0.7); g.add(lod);
+  }
+  console.info('trees', pts.length, 'in', cells.size, 'squares'); return g;
 }
 
 // ------------------------------------------------------------------ perimeter fence
