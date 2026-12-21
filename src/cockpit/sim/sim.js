@@ -148,7 +148,9 @@ export class Sim {
     let changed = false;
     for (const c of this.controls.values()) {
       const key = c.lights.top + '|' + c.lights.bot + '|' + this.annLt + '|' + this.night + '|' + (c.text || ''); if (c._lk === key) continue; c._lk = key; changed = true;
-      const f = c.obj.userData.face; if (f && f.material) setFaceLights(f.material, c.lights.top * this.annLt, c.lights.bot * this.annLt, this.night);
+      // MASTER WARN / CAUT: much brighter than the other legends (they must catch the eye in daylight; the bloom gives the glow)
+      const G = /master(Warn|Caut)$/.test(c.id) ? 4.5 : 1;
+      const f = c.obj.userData.face; if (f && f.material) setFaceLights(f.material, c.lights.top * this.annLt * G, c.lights.bot * this.annLt * G, this.night);
       if (c.obj.userData.bar) for (const s of c.obj.userData.bar) { const k = c.lights.top * this.annLt; s.material.emissive.setRGB(0.25 * k, 1.5 * k, 0.4 * k); }
       if (c.obj.userData.setText) c.obj.userData.setText(c.text || '');
     }

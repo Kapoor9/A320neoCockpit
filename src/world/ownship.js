@@ -14,6 +14,8 @@ import { Autopilot } from './autopilot.js';
 import { applyPreset } from '../cockpit/sim/presets.js';
 
 const WB = 12.64, TMAX = 110000, KT = 1.94384;
+const ROLL_DRAG = 0.012 * 64000 * 9.81;   // the flight model's rolling friction once moving (flight.js)
+let TAXI_PUSH = 78000;                    // extra push at 25 % N1 on the ground (both engines), see engineThrust
 // lever angles that give 25 % and 45 % N1 (systems.js: N1 = 19.6 + TLA / 22 x 61 below the CL detent); FLX/MCT = 33
 const TLA25 = (25 - 19.6) / 61 * 22, TLA45 = (45 - 19.6) / 61 * 22, GROUND_STOPS = [TLA25, TLA45, 33];
 const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -103,8 +105,21 @@ export class Ownship {
     }
   }
   engineThrust() {   // newtons per engine at rest at sea level, from its N1 (negative in reverse)
-    return [0, 1].map((i) => { const E = this.sys.s?.eng?.[i]; if (!E || (!E.running && E.n1 < 15)) return 0;
+    const T = [0, 1].map((i) => { const E = this.sys.s?.eng?.[i]; if (!E || (!E.running && E.n1 < 15)) return 0;
       const f = 0.035 + 0.965 * Math.pow(Math.max(0, (E.n1 - 19.6) / 80.4), 1.75); return ((E.revPos ?? 0) >= 0.99 ? -0.35 : 1) * TMAX * f; });
+    // TAXI (on the ground, below ~40 kt, forward thrust): (1) idle holds the taxi speed - whatever runs, one engine or
+    // two, idle just balances the tyres' rolling drag once moving; (2) a push to the spool-up setting (25 % N1) takes the
+    // aircraft from rest to ~35 kt in ~17-18 s on both engines (a little longer on one). Fades out by 40 kt, so take-off,
+    // flight and landing thrust are untouched. (Tuned for feel: a real A320 at 25 % takes about a minute.)
+    const I = this.fm.info(), run = (this.sys.s?.eng || []).filter((E) => E.running && (E.revPos ?? 0) < 0.02);
+    if (I.onGround && run.length) {
+      const fade = 1 - Math.max(0, Math.min(1, (I.gs - 30) / 10)), n = run.length;
+      const hold = Math.max(0, ROLL_DRAG - T[0] - T[1]) * (Math.abs(I.gs) > 1 ? 1 : 0);   // idle neutral when rolling
+      const n1 = Math.max(...run.map((E) => E.n1)), push = TAXI_PUSH * (n === 2 ? 1 : 0.85) * Math.max(0, Math.min(1, (n1 - 19.6) / 5.4));
+      const add = (hold + push) * fade;
+      (this.sys.s.eng || []).forEach((E, i) => { if (E.running && (E.revPos ?? 0) < 0.02) T[i] += add / n; });
+    }
+    return T;
   }
   thrust() { const t = this.engineThrust(); return t[0] + t[1]; }
   steeringAvailable() {
