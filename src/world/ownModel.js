@@ -74,12 +74,15 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
       vec3 envc = rr.y > 0.0 ? skyRad(rr) * (0.45 + 0.55 * cloudSh) * 0.85 : mix(fogCol * 0.5, gndCol * 0.3, smoothstep(0.0, 0.25, -rr.y));   // the real sky (sunset colours too) mirrored in the paint
       float occ = mix(0.3, 1.0, smoothstep(-0.6, 0.4, nrm.y));
       float shc = (1.0 - night) > 0.0 ? sunShadow(vW, nrm) : 1.0;
+      // satin paint (rough) blurs and dims its mirror: only glass and bare metal turn into a full mirror at a glancing
+      // angle - the painted nacelles and wings had become blue chrome that shimmered with every small move of the view
+      fres *= 1.0 - 0.65 * smoothstep(0.12, 0.45, rough);
       emis += envc * fres * coat * occ * mix(0.55, 1.0, shc) * (1.0 - 0.85 * night);
       // energy kept: what the coat reflects, the paint underneath no longer shows - so glancing surfaces turn into a
       // mirror of the sky or the dark ground instead of getting brighter (gloss, not glow)
       alb *= 1.0 - fres * coat * 0.9;
       { vec3 hs = normalize(sunDir + vv); float nhs = max(dot(nrm, hs), 0.0), nls = max(dot(nrm, sunDir), 0.0);
-        float a = 0.0022, d = nhs * nhs * (a - 1.0) + 1.0, D = a / (3.14159 * d * d);
+        float a = mix(0.0022, 0.02, smoothstep(0.12, 0.45, rough)), d = nhs * nhs * (a - 1.0) + 1.0, D = a / (3.14159 * d * d);   // a wider, softer glint on paint: a pin-sharp one sparkled on and off between frames
         emis += sunCol * min(D * (0.04 + 0.96 * pow(1.0 - max(dot(hs, vv), 0.0), 5.0)) * 0.2, 2.5) * nls * shc * coat * (1.0 - night); }
       // the aircraft's own lights on its skin
       for (int i = 0; i < 8; i++) {
