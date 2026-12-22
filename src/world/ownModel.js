@@ -12,6 +12,7 @@ export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() }
 // the strobe flash (0/1), set by ownLights: the white light glass on each sharklet - the little triangle - IS the
 // strobe bulb and lights up with every flash
 export const STROBE = { value: 0 }, NAVON = { value: 0 }, BEACON = { value: 0 }, BRAKE_T = { value: 0 }, CABIN_LT = { value: 1 };   // CABIN_LT: cabin and cockpit lights on (needs electrical power)
+export const LAMP_ON = { taxi: { value: 0 }, to: { value: 0 }, turn: { value: 0 }, landL: { value: 0 }, landR: { value: 0 } };   // the white LED lamp units (ownLights.js)
 export const OWN_LIGHTS = { pos: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -1e4, 0)) }, col: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) } };
 
 // what a part is made of, by its name in the model (the paint shader treats each differently)
@@ -99,7 +100,7 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
         alb = mix(alb, vec3(0.16, 0.165, 0.17), walk * 0.85); rough = mix(rough, 0.85, walk);
         rough = mix(rough, 0.7, max(belly * streak * 0.5, apu));
         nrm = normalize(nrm + vec3(0.0, (n21(q.zy * vec2(1.9, 1.1)) - 0.5) * 0.02, (n21(q.zy * vec2(1.9, 1.1) + 7.0) - 0.5) * 0.02)); } }` : ''}
-      ${glow ? 'emis = emCol * 2.5;' : ''}
+      ${glow && !/^glass/.test(m.name) ? 'emis = emCol * 2.5;' : ''}
       ${/engine-LEAP@/.test(m.name) ? `{ // the nacelle's inlet lip: bare polished aluminium (anti-ice), a bright mirror ring - real metal, so it
         // takes its colour from what it reflects (the sky above, the ground below) instead of from paint
         float lip = kind > 3.5 && kind < 4.5 ? 1.0 : 0.0; if (lip > 0.0) alb = vec3(0.6, 0.61, 0.63);   // the whole lip ring is its own part of the model
@@ -129,7 +130,14 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
         emis += strobe * sPart * mix(vec3(1.0, 1.0, 1.05) * 46.0, lit, near);   // far away the unit is a single point: just its flash
       }` : ''}
       ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 40.0;   // the lamp body at the end of the LED strip' : ''}
-      ${/^glass\.red/.test(m.name) ? `if (vLp.z < 12.0) emis += vec3(1.0, 0.05, 0.03) * beacon * 40.0;   // the beacons on the fuselage, top and belly: they flash
+      ${/^glass\.red/.test(m.name) ? `if (vLp.z < 12.0) {   // THE BEACONS, top and belly: red LEDs in an oval under a red glass dome. You see through the
+        // glass to the single LEDs; they switch hard on and off together
+        vec3 rd = normalize(vRd), P0 = vLp.y > 4.0 ? vec3(0.0, 6.342, 10.074) : vec3(0.0, 1.886, 9.690); float px = max(length(fwidth(vLp)) * 0.7, 1e-5), cr = max(0.0052, px * 0.8), chip = 0.0, md = 1e3;
+        for (int k = 0; k < 12; k++) { float a = float(k) * 0.5236; vec3 c = P0 + vec3(sin(a) * 0.022, (vLp.y > 4.0 ? 1.0 : -1.0) * 0.004, cos(a) * 0.078); float dl = length(cross(c - vLp, rd)); chip = max(chip, exp(-dl * dl / (cr * cr))); md = min(md, dl); }
+        float near = 1.0 - smoothstep(0.022, 0.07, px), refl = exp(-md / 0.02);
+        alb = mix(vec3(0.16, 0.012, 0.010), vec3(0.42, 0.05, 0.035), refl); alb = mix(alb, vec3(0.75, 0.24, 0.12), chip * near); rough = 0.07; glassy = 1.0;
+        emis += beacon * mix(vec3(1.0, 0.05, 0.03) * 40.0, vec3(1.0, 0.045, 0.025) * (chip * 44.0 + exp(-md / 0.012) * 4.0 + 0.9) + vec3(1.0, 0.5, 0.4) * chip * chip * 9.0, near);
+      }
       else emis += vec3(1.0, 0.05, 0.03) * navOn * 14.0;   // the red nav light on the left sharklet: steady` : ''}
       ${/^glass\.green/.test(m.name) ? 'emis += vec3(0.05, 1.0, 0.3) * navOn * 14.0;' : ''}
       // clear coat, as on a real polished airliner: the world mirrored in the paint - sky above, a bright horizon, the
@@ -183,6 +191,41 @@ async function cachedBytes(url) {
     const net = await fetch(key); return await net.arrayBuffer();
   }
 }
+// The white lamps at the front, each a round LED unit: a honeycomb of LEDs, every one in its own little reflector cup,
+// behind clear glass. On the nose leg: taxi and take-off side by side at the top, the two runway turn-off lamps below,
+// angled outward; one landing lamp under each wing root that swings down out of the wing. You see the single LEDs up
+// close and one white lamp from further off; brightest looking straight into them, as their optics throw it forward
+function ledMaterial(on, rows) {
+  return worldMaterial({
+    name: 'own-led', varyings: 'varying vec2 vUv;', vert: 'vUv = uv;', uniforms: { on, rows: { value: rows } }, decl: 'uniform float on, rows;', defines: { NO_OWNLIGHT: 1 },
+    frag: `
+      vec2 p = (vUv - 0.5) * 2.0; float r = length(p), px = max(length(fwidth(p)) * 0.7, 1e-4), s = 2.0 / rows;
+      vec2 q = p / s, h = vec2(1.0, 1.7320508), a = mod(q + h * 0.5, h) - h * 0.5, b = mod(q, h) - h * 0.5, g = dot(a, a) < dot(b, b) ? a : b;   // nearest LED of the honeycomb
+      float inn = step(length((q - g) * s), 0.86), d = length(g) * s, face = 1.0 - smoothstep(0.93 - px, 0.93 + px, r);
+      float cup = inn * (1.0 - smoothstep(s * 0.46 - px, s * 0.46 + px, d)), chip = inn * (1.0 - smoothstep(s * 0.15 - px, s * 0.15 + px, d));
+      vec3 ld = normalize(camPos - vW); float ax = max(dot(ld, nrm), 0.0), beam = 0.10 + 0.90 * ax * ax * ax, near = 1.0 - smoothstep(s * 0.3, s * 0.9, px);
+      alb = mix(vec3(0.05), vec3(0.55, 0.57, 0.60) * (0.55 + 0.45 * d / s * 2.0), cup * face); alb = mix(alb, vec3(0.78, 0.68, 0.28), chip * face * near); rough = 0.12; ao = 1.0;
+      emis += vec3(0.94, 0.97, 1.0) * on * face * beam * mix(20.0, chip * 60.0 + cup * (3.0 + 7.0 * (1.0 - d / s * 2.0)) + 0.5, near);`,
+  });
+}
+function lampUnits(root) {
+  root.updateMatrixWorld(true);
+  const disc = (on, rad, rows, pos, dir, parent) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(rad, 28), ledMaterial(on, rows)); m.position.set(...pos); m.lookAt(pos[0] + dir[0], pos[1] + dir[1], pos[2] + dir[2]);
+    m.layers.set(1); root.add(m); m.updateMatrixWorld(true); if (parent) parent.attach(m); return m;
+  };
+  const nose = root.getObjectByName('gear_N');
+  disc(LAMP_ON.taxi, 0.1, 6, [-0.185, 2.06, 0.135], [0, 0, -1], nose); disc(LAMP_ON.to, 0.1, 6, [0.2, 2.06, 0.17], [0, 0, -1], nose);
+  for (const s of [-1, 1]) disc(LAMP_ON.turn, 0.07, 5, [s * 0.213, 1.55, 0.143], [s * 0.498, 0, -0.867], nose);
+  // landing lamps: hinged at the front edge, the lens faces down when folded into the wing and swings to face ahead
+  const arms = ['L', 'R'].map((k, i) => {
+    const s = i ? 1 : -1, o = root.getObjectByName('LightWing' + k); if (!o) return null;
+    const P = new THREE.Group(); P.position.set(s * 2.24, 2.84, 11.53); root.add(P); P.updateMatrixWorld(true); P.attach(o);
+    disc(LAMP_ON['land' + k], 0.135, 7, [s * 2.236, 2.806, 11.69], [s * 0.15, -0.98, 0.11], P);
+    return { P, a: 0 };
+  });
+  root.userData.setLanding = (out, dt) => arms.forEach((A, i) => { if (!A) return; const t = out?.[i] ? 1 : 0; A.a += Math.sign(t - A.a) * Math.min(Math.abs(t - A.a), dt / 4); A.P.rotation.x = A.a * 1.5; });
+}
 export function loadOwnModel(url) {
   return cachedBytes(url).then((buf) => new Promise((resolve, reject) => new GLTFLoader().parse(buf, '', (gl) => {
     const root = gl.scene, mats = new Map();
@@ -234,7 +277,7 @@ export function loadOwnModel(url) {
       }
     };
     root.userData.setFans(0, 0, 0);
-    root.userData.setSurfaces = surfaces(root);
+    root.userData.setSurfaces = surfaces(root); lampUnits(root);
     resolve(root);
   }, reject)));
 }

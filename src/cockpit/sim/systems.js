@@ -386,6 +386,7 @@ export class Systems {
     env.setExterior?.({
       nose: E.ac ? ['to', 'taxi', 'off'][this.v('extLt.nose')] : 'off',
       land: E.ac ? [this.v('extLt.landL') === 0, this.v('extLt.landR') === 0] : [false, false],
+      landOut: [this.v('extLt.landL') !== 2, this.v('extLt.landR') !== 2],   // out of the wing in ON and OFF, folded away in RETRACT
       turnoff: E.ac && this.v('extLt.rwyTurnOff') === 0,
       beacon: E.dcEss && this.v('extLt.beacon') === 0, strobe: E.ac && this.v('extLt.strobe') === 0, nav: E.ac && this.v('extLt.navLogo') !== 2, wing: E.ac && this.v('extLt.wingLt') === 0,
     });
