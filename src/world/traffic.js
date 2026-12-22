@@ -7,6 +7,8 @@
 // Cars: drive the highways and roads in their lanes at road speeds, keeping a gap to the car in front.
 // Lights at night: navigation lights, red beacons, white strobes on the runway, taxi and landing lights, car lights.
 import * as THREE from 'three';
+import { Fleet } from './fleet.js';
+const A320L = { x: 17.7, y: 4.2, z: 17.9, tz: 32.4, ty: 5.1, top: 5.95, topz: 12.5 }, _col = new THREE.Color();
 import { NET, STANDS, OWN_STAND, ROADS, route, pathPoints, nearestNode, nearestTaxiNode, departureHold, runwayEnd, DEP, ARR, FLOW, TAXI_RULES, APT } from './airport.js';
 import { LIVERIES } from './models.js';
 import { LightSet } from './lights.js';
@@ -23,8 +25,8 @@ export class Traffic {
   constructor(world, parked) {
     this.world = world; this.t = 0;
     this.busy = new Set([OWN_STAND, ...(parked.userData.stands || [])]);
-    this.mesh = new THREE.InstancedMesh(world.airliner.geo, world.airliner.mat, N_AC); this.mesh.count = 0; this.mesh.frustumCulled = false;
-    for (let i = 0; i < N_AC; i++) this.mesh.setColorAt(i, new THREE.Color(...pick(LIVERIES)));
+    // moving traffic: A320s and 737 MAXs (they use any stand; wide-bodies stay on the big stands, see buildParked)
+    this.fleet = new Fleet(world, { a320: N_AC, b737: N_AC }); this.mesh = this.fleet.group;
     world.scene.add(this.mesh);
     this.ac = []; this.runwayBusy = {};   // runway id -> aircraft using it
     // aircraft lights: 7 per aircraft (nav L/R, tail, beacon, strobe L/R, landing/taxi)
@@ -192,14 +194,15 @@ export class Traffic {
   draw() {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
     const lp = this.acLights.geometry.attributes.position, lc = this.acLights.geometry.attributes.aCol, ld = this.acLights.geometry.attributes.aDir, lm = this.acLights.geometry.attributes.aMode, lk = this.acLights.geometry.attributes.aKind;
-    let n = 0;
+    let n = 0; this.fleet.begin();
     for (let i = 0; i < N_AC * 7; i++) lp.setXYZ(i, 0, -1000, 0);
     for (const a of this.ac) {
       if (a.slot < 0) continue;
       const f = fwd(a.hdg), nose = [a.m[0] + f[0] * 12.64, a.m[1] + f[1] * 12.64];
       e.set((a.pitch * Math.PI) / 180, (-a.hdg * Math.PI) / 180, 0, 'YXZ'); q.setFromEuler(e);
-      pos.set(nose[0], a.alt, -nose[1]); m4.compose(pos, q, one); this.mesh.setMatrixAt(n, m4);
-      if (this.mesh.instanceColor) { const c = new THREE.Color(...LIVERIES[a.id % LIVERIES.length]); this.mesh.setColorAt(n, c); }
+      pos.set(nose[0], a.alt + Math.sin((a.pitch * Math.PI) / 180) * 12.64, -nose[1]);   // pitching about the main wheels
+      m4.compose(pos, q, one); const type = a.id % 2 ? 'a320' : 'b737', TL = this.fleet.info[type]?.li || A320L;
+      this.fleet.put(type, m4, _col.setRGB(...LIVERIES[a.id % LIVERIES.length]));
       // lights, in aircraft axes: right, up, back
       const L = (k, x, y, z, col, flash = 0, phase = 0, dir = null) => {
         const v = new THREE.Vector3(x, y, z).applyQuaternion(q).add(pos), i = n * 7 + k;
@@ -207,13 +210,13 @@ export class Traffic {
         if (dir) { const d = new THREE.Vector3(...dir).applyQuaternion(q); ld.setXYZ(i, d.x, d.y, d.z); lm.setX(i, 0.85); } else ld.setXYZ(i, 0, 0, 0);
       };
       const moving = a.v > 0.5 || a.state === 'final', onRwy = ['takeoff', 'final', 'rollout', 'lineup'].includes(a.state);
-      L(0, -17.6, 3.9, 16.5, [3.6, 0.1, 0.05]); L(1, 17.6, 3.9, 16.5, [0.2, 3.4, 0.6]); L(2, 0, 4.6, 32.4, [3, 3, 3]);
-      L(3, 0, 5.8, 12, a.state === 'parked' ? [0, 0, 0] : [4, 0.15, 0.05], 1.0, a.id * 0.37);
-      L(4, -17.7, 3.9, 16.5, onRwy ? [8, 8, 8] : [0, 0, 0], 1.0, a.id * 0.21); L(5, 17.7, 3.9, 16.5, onRwy ? [8, 8, 8] : [0, 0, 0], 1.0, a.id * 0.21 + 0.05);
+      L(0, -TL.x, TL.y, TL.z, [3.6, 0.1, 0.05]); L(1, TL.x, TL.y, TL.z, [0.2, 3.4, 0.6]); L(2, 0, TL.ty, TL.tz, [3, 3, 3]);
+      L(3, 0, TL.top, TL.topz, a.state === 'parked' ? [0, 0, 0] : [4, 0.15, 0.05], 1.0, a.id * 0.37);
+      L(4, -TL.x - 0.1, TL.y, TL.z, onRwy ? [8, 8, 8] : [0, 0, 0], 1.0, a.id * 0.21); L(5, TL.x + 0.1, TL.y, TL.z, onRwy ? [8, 8, 8] : [0, 0, 0], 1.0, a.id * 0.21 + 0.05);
       L(6, 0, 2.0, -0.5, moving ? (onRwy ? [12, 11, 9] : [5, 4.6, 4]) : [0, 0, 0], 0, 0, [0, -0.1, -1]);
       n++;
     }
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.fleet.end();
     lp.needsUpdate = lc.needsUpdate = ld.needsUpdate = lm.needsUpdate = lk.needsUpdate = true;
   }
 }

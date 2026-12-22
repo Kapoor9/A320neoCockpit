@@ -1,0 +1,12 @@
+<!doctype html><body style="margin:0"><script type="importmap">{ "imports": { "three": "../../vendor/three/three.module.min.js" } }</script>
+<script type="module">
+// quick look at the traffic aircraft: view.html?t=b737&az=-60&el=8&d=1.1&z=0.5   (served from the repo root)
+import * as THREE from 'three'; import { fleetMaterial } from '../../src/world/fleet.js'; import { U } from '../../src/world/shade.js'; import { LIVERIES } from '../../src/world/models.js';
+const f0 = window.fetch; window.fetch = (u, o) => f0(String(u).replace('./assets', '../../assets'), o);
+const { loadFleet } = await import('../../src/world/fleet.js'), D = await loadFleet();
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); r.setSize(innerWidth, innerHeight); r.toneMapping = THREE.ACESFilmicToneMapping; document.body.append(r.domElement);
+const S = new THREE.Scene(); S.background = new THREE.Color(0.35, 0.5, 0.68); const g = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshBasicMaterial({ color: 0x55585c })); g.rotation.x = -Math.PI / 2; S.add(g);
+window.shot = (t, az, el, k, tx, ty, tz, far, liv, fov = 30) => { S.children.slice(1).forEach((c) => S.remove(c)); const d = D[t], m = new THREE.InstancedMesh(far ? d.far : d.near, fleetMaterial(d.info), 1); m.setMatrixAt(0, new THREE.Matrix4()); m.setColorAt(0, new THREE.Color(...LIVERIES[liv || 0])); m.frustumCulled = false; S.add(m);
+  const c = new THREE.PerspectiveCamera(fov, innerWidth / innerHeight, 0.5, 5000), a = az * Math.PI / 180, e = el * Math.PI / 180, T = new THREE.Vector3(tx, ty, tz); c.position.set(T.x + Math.sin(a) * Math.cos(e) * k, T.y + Math.sin(e) * k, T.z - Math.cos(a) * Math.cos(e) * k); c.lookAt(T); c.updateMatrixWorld(); U.camPos.value.copy(c.position); r.render(S, c); return r.info.render.triangles; };
+window.ready = 1;
+</script>

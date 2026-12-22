@@ -99,7 +99,7 @@ export class World {
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
     const bld = buildBuildings(); this.buildings = bld; this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
-    this.parked = buildParked(this.airliner.geo, this.airliner.mat); this.scene.add(this.parked);
+    this.parked = buildParked(this); this.scene.add(this.parked);
     this.lights = buildAirfieldLights(); this.scene.add(this.lights);
     this.traffic = new Traffic(this, this.parked);
     // your own aircraft, seen from outside (drone view); it always casts its shadow
@@ -137,7 +137,7 @@ export class World {
     return out.copy(U.sunDir.value).applyQuaternion(this._qs);
   }
   // moving things: other aircraft and cars (`ownNose`: your nose wheel position, so taxiing traffic keeps clear)
-  step(dt, ownNose) { this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); this.placeOwn(); }
+  step(dt, ownNose) { this.parked.userData.fleet?.refresh(); this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); this.placeOwn(); }
   showOwn(on) {
     this.ownShown = on; this.own.traverse((o) => { if (o.isMesh) on ? o.layers.enable(0) : o.layers.disable(0); });
     if (on) this.loadOwn();
