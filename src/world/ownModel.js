@@ -11,25 +11,28 @@ import { worldMaterial } from './shade.js';
 export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() }, win: { value: 0 } };   // + the window you look out of: a hole through the skin   // hide the model's parts that poke into the cabin while you sit there
 // the strobe flash (0/1), set by ownLights: the white light glass on each sharklet - the little triangle - IS the
 // strobe bulb and lights up with every flash
-export const STROBE = { value: 0 }, NAVON = { value: 0 }, BEACON = { value: 0 }, BRAKE_T = { value: 0 };
+export const STROBE = { value: 0 }, NAVON = { value: 0 }, BEACON = { value: 0 }, BRAKE_T = { value: 0 }, CABIN_LT = { value: 1 };   // CABIN_LT: cabin and cockpit lights on (needs electrical power)
 export const OWN_LIGHTS = { pos: { value: Array.from({ length: 8 }, () => new THREE.Vector3(0, -1e4, 0)) }, col: { value: Array.from({ length: 8 }, () => new THREE.Vector3()) } };
 
-function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the sharklet (the triangle) - it IS the strobe light
+// what a part is made of, by its name in the model (the paint shader treats each differently)
+const KINDS = [[/^Fuselage/, 1], [/^(Wings|Flap[LR]|Spoiler[LR]|Aileron|Fairing|Hstabs|Elevator)/, 2], [/^Slat/, 3], [/^IntakeLEAP/, 4], [/^(Exhaust3LEAP|EngineLEAP[LR][._]?Inner)/, 5], [/^Fan/, 6], [/^Windsheild/, 7]];
+const kindOf = (o) => { for (const n of [o.name, o.parent?.name || '']) for (const [re, k] of KINDS) if (re.test(n)) return k; return 0; };
+function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cover on the sharklet (the triangle) - it IS the strobe light
   const map = m.map || null, col = (m.color || new THREE.Color(1, 1, 1)).clone(), em = m.emissive || new THREE.Color(0, 0, 0);
   const glow = (m.emissiveIntensity || 0) * Math.max(em.r, em.g, em.b) > 0.01;
   const glass = /^glass/.test(m.name), paint = !!map && !glass;
   if (glass) col.setRGB(0.03, 0.04, 0.055);
   const rough = glass ? 0.06 : paint ? 0.4 : m.roughness ?? 0.5;   // the paint's base is satin; the gloss comes from the clear coat below
   return worldMaterial({
-    name: 'own-' + m.name + (lens ? '-lens' : ''), varyings: 'varying vec2 vUv; varying vec3 vLp;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
-    vert: `vUv = uv;
-      { vec3 lp = (flexInv * w).xyz; vLp = lp; float ax = abs(lp.x);
+    name: 'own-' + m.name + (lens ? '-lens' : ''), varyings: 'varying vec2 vUv; varying vec3 vLp; varying vec3 vPl; varying vec3 vRd;', attributes: 'uniform mat4 flexInv; uniform vec3 flexUp; uniform float flexTip;',
+    vert: `vUv = uv; vPl = position;
+      { vec3 lp = (flexInv * w).xyz; vLp = lp; vRd = mat3(flexInv) * (w.xyz - camPos); float ax = abs(lp.x);
         // the engine and its pylon ride the wing as one rigid piece (bent as at the pylon, x 5.6): they never bend themselves
         if (lp.y < 3.15 && abs(ax - 5.6) < 1.35 && lp.z < 12.0) ax = 5.6;
         float sx = max(ax - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
-    uniforms: { map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, beacon: BEACON, navOn: NAVON, brakeT: BRAKE_T, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win },
-    decl: 'uniform float strobe, navOn, beacon, brakeT; uniform float cabOn, cabWin; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
+    uniforms: { kind: { value: kind }, cabinLt: CABIN_LT, map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, beacon: BEACON, navOn: NAVON, brakeT: BRAKE_T, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win },
+    decl: 'uniform float kind, cabinLt, strobe, navOn, beacon, brakeT; uniform float cabOn, cabWin; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
     defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5, NO_OWNLIGHT: 1 },   // shadows on the curved skin: offset further so they never break into facets
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vV, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard;
@@ -40,11 +43,51 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
         cc *= texture2D(map, vUv).rgb;
       #endif
       alb = cc * (1.0 - 0.35 * mtl) * (coat > 0.5 && coat < 0.9 ? 0.84 : 1.0); rough = rgh; ao = 1.0;   // real white paint isn't a 100 % white
+      float glassy = 0.0;   // 1 where this pixel is window glass
+      ${paint ? `{ vec3 q = vLp; float ax = abs(q.x), px = max(length(fwidth(q)) * 0.7, 1e-4), thin = min(1.0, 0.008 / px);
+        if (kind > 0.5 && kind < 1.5) {
+          // ---- cabin windows: real glass over the picture's painted-on ones. Rows as on the skin: 15, two at the
+          // overwing exits, 22. A dark pane set in a rubber edge, some blinds part-way or right down, warm light at night
+          if (ax > 1.55 && abs(q.y - 4.806) < 0.3 && q.z > 0.6 && q.z < 22.9) {
+            float i, zc; if (q.z < 8.87) { i = clamp(floor((q.z - 0.927) / 0.5377 + 0.5), 0.0, 14.0); zc = 0.927 + 0.5377 * i; }
+            else if (q.z < 9.7) { i = 20.0; zc = 9.279; } else if (q.z < 10.43) { i = 21.0; zc = 10.129; }
+            else { i = clamp(floor((q.z - 10.739) / 0.5615 + 0.5), 0.0, 21.0); zc = 10.739 + 0.5615 * i; i += 30.0; }
+            vec2 w2 = vec2(q.z - zc, q.y - 4.806), e = abs(w2) - vec2(0.132, 0.17) + 0.105; float d = length(max(e, 0.0)) + min(max(e.x, e.y), 0.0) - 0.105;
+            float open = 1.0 - smoothstep(-px, px, d), pane = 1.0 - smoothstep(-px, px, d + 0.02), rnd2 = fract(sin(i * 12.989 + sign(q.x) * 4.7) * 437.58);
+            float bl = rnd2 > 0.82 ? 1.0 : rnd2 > 0.62 ? 0.45 : rnd2 > 0.5 ? 0.18 : 0.0, blind = smoothstep(-px, px, w2.y - (0.17 - 0.34 * bl)) * step(0.01, bl);
+            alb = mix(alb, vec3(0.86, 0.87, 0.88) * 0.84, 1.0 - smoothstep(0.0, 0.03 + px, d));                 // clean skin round the opening
+            alb = mix(alb, vec3(0.13), open);                                                                   // the rubber edge
+            vec3 inside = mix(vec3(0.018, 0.02, 0.024) + 0.02 * smoothstep(-0.05, 0.17, w2.y), vec3(0.46, 0.45, 0.43), blind);
+            alb = mix(alb, inside, pane); rough = mix(rough, 0.07, pane); glassy = pane;
+            emis += vec3(1.0, 0.8, 0.52) * night * cabinLt * pane * mix(0.95, 0.12, blind) * (0.75 + 0.25 * smoothstep(-0.17, 0.17, w2.y));
+          }
+          // ---- skin joints between the body sections, and the radome's edge: hairlines, gone from far away
+          float sj = 9.0; const float ZJ[10] = float[10](-4.02, 1.2, 3.34, 5.50, 8.87, 11.576, 14.39, 17.19, 19.99, 23.4);
+          for (int k = 0; k < 10; k++) sj = min(sj, abs(q.z - ZJ[k]));
+          sj = min(sj, abs(q.y - 5.62) + step(ax, 0.9) * 9.0 + step(q.z, 1.2) * 9.0 + step(27.0, q.z) * 9.0);
+          alb *= 1.0 - 0.3 * thin * (1.0 - smoothstep(0.003, 0.004 + px, sj)) * (1.0 - glassy);
+        } else if (kind > 1.5 && kind < 2.5) {   // wings and tailplane: Airbus grey, with rib and spar lines on the skin
+          alb *= vec3(0.70, 0.72, 0.745);
+          float le = 7.7 + (ax - 4.0) * 0.47, ch = mix(6.0, 1.6, clamp((ax - 2.0) / 14.5, 0.0, 1.0)), rb = abs(fract(ax / 1.32) - 0.5) * 1.32, sp = min(abs(q.z - le - ch * 0.2), abs(q.z - le - ch * 0.62));
+          float ln = min(rb, sp); if (q.z < 20.0) alb *= 1.0 - 0.16 * thin * (1.0 - smoothstep(0.003, 0.004 + px, ln)) * smoothstep(0.35, 0.7, abs(nrm.y));
+        } else if (kind > 2.5 && kind < 3.5) { alb = vec3(0.56, 0.57, 0.585); rough = 0.27; }   // slats: bare metal leading edges
+        else if (kind > 4.5 && kind < 5.5 && q.z > 9.7) {   // hot section: heat-stained nickel alloy, straw to blue-brown in rings
+          float hz = q.z * 5.0 + 0.35 * fbm(q.xz * 3.0), t1 = 0.5 + 0.5 * sin(hz * 2.1), t2 = 0.5 + 0.5 * sin(hz * 1.3 + 2.0);
+          alb = mix(mix(vec3(0.30, 0.245, 0.185), vec3(0.215, 0.19, 0.19), t1), vec3(0.17, 0.175, 0.215), t2 * 0.45) * (0.85 + 0.3 * n21(vec2(atan(q.y - 2.06, ax - 5.63) * 30.0, q.z * 2.0))); rough = 0.3; }
+        else if (kind > 5.5) {   // the spinner: black with the white swirl that shows ground crew the fan is turning
+          float rr = length(vec2(ax - 5.631, q.y - 2.06)); if (rr < 0.262) { float a = atan(vPl.y, vPl.x) / 6.28318 + 0.5, tgt = 0.05 + 0.17 * a, wd = 0.026 * smoothstep(0.0, 0.25, a) * (1.0 - 0.75 * a);
+            alb = mix(vec3(0.03), vec3(0.8), 1.0 - smoothstep(-px, px, abs(rr - tgt) - wd)); rough = 0.3; } }
+      }` : ''}
+      ${kind === 7 ? `{ // cockpit windows: tinted glass over a dim flight deck (glareshield below, lighter back wall above)
+        float h = clamp((vLp.y - 4.62) / 0.6, 0.0, 1.0), side = smoothstep(-3.0, -2.0, vLp.z);
+        alb = mix(vec3(0.010, 0.012, 0.014), vec3(0.055, 0.060, 0.066), smoothstep(0.18, 0.75, h) * (0.55 + 0.45 * side)); rough = 0.05; glassy = 1.0;
+        emis += vec3(0.30, 0.22, 0.13) * 0.30 * night * cabinLt * (0.35 + 0.65 * smoothstep(0.7, 0.1, h)); }` : ''}
       ${paint ? `{ // a working airliner's wear (own frame: x right, y up, z aft, nose gear at 0): belly streaks from the
         // drains and gear bays, running aft; soot round the APU exhaust in the tail cone; grime and bug strikes on the
         // wing leading edges; exhaust staining under the wings behind the engines; the darker walkways on the wings;
         // and the skin's slight waviness between frames ("oil-canning"), which breaks up the reflections
         vec3 q = vLp; float ax = abs(q.x);
+        if (glassy < 0.5) {
         float belly = smoothstep(2.7, 1.7, q.y) * step(ax, 2.2) * smoothstep(-2.0, 14.0, q.z);
         float streak = smoothstep(0.45, 0.9, fbm(vec2(q.x * 7.0, q.z * 0.12))) * (0.6 + 0.4 * fbm(vec2(q.x * 2.0, q.z * 0.6)));
         float apu = smoothstep(30.2, 32.4, q.z) * (0.55 + 0.45 * fbm(vec2(atan(q.x, q.y - 5.0) * 3.0, q.z * 2.0)));
@@ -55,19 +98,30 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
         alb *= 1.0 - 0.16 * belly * streak - 0.42 * apu - 0.2 * edge - 0.22 * exh * (0.6 + 0.4 * streak);
         alb = mix(alb, vec3(0.16, 0.165, 0.17), walk * 0.85); rough = mix(rough, 0.85, walk);
         rough = mix(rough, 0.7, max(belly * streak * 0.5, apu));
-        nrm = normalize(nrm + vec3(0.0, (n21(q.zy * vec2(1.9, 1.1)) - 0.5) * 0.02, (n21(q.zy * vec2(1.9, 1.1) + 7.0) - 0.5) * 0.02)); }` : ''}
+        nrm = normalize(nrm + vec3(0.0, (n21(q.zy * vec2(1.9, 1.1)) - 0.5) * 0.02, (n21(q.zy * vec2(1.9, 1.1) + 7.0) - 0.5) * 0.02)); } }` : ''}
       ${glow ? 'emis = emCol * 2.5;' : ''}
       ${/engine-LEAP@/.test(m.name) ? `{ // the nacelle's inlet lip: bare polished aluminium (anti-ice), a bright mirror ring - real metal, so it
         // takes its colour from what it reflects (the sky above, the ground below) instead of from paint
-        vec2 rc = vec2(abs(vLp.x) - 5.6, vLp.y - 2.1); float lip = (1.0 - smoothstep(6.62, 6.85, vLp.z)) * smoothstep(0.9, 1.02, length(rc));
+        float lip = kind > 3.5 && kind < 4.5 ? 1.0 : 0.0; if (lip > 0.0) alb = vec3(0.6, 0.61, 0.63);   // the whole lip ring is its own part of the model
         if (lip > 0.0) { vec3 vv2 = normalize(camPos - vW), r2 = reflect(-vv2, nrm);
-          vec3 refl = r2.y > 0.0 ? skyRad(r2) * (0.45 + 0.55 * cloudSh) : gndCol * 1.4;
+          vec3 refl = mix(gndCol * 1.2, skyRad(vec3(r2.x, max(r2.y, 0.02), r2.z)) * (0.45 + 0.55 * cloudSh), smoothstep(-0.22, 0.16, r2.y));   // a soft horizon, no hard edge
           alb = mix(alb, alb * 0.25, lip); rough = mix(rough, 0.18, lip); emis += refl * 0.75 * lip * (1.0 - 0.9 * night); } }` : ''}
       // hot brakes: the carbon stack inside each main wheel glows through the hub (own frame, main gear x 3.85, z 12.5)
       if (brakeT > 0.3 && !${glass}) { vec2 hb = vec2(abs(vLp.x) - 3.85, vLp.z - 12.55); float rr2 = length(vec2(hb.y, vLp.y - 0.55));
         if (abs(hb.x) < 0.7 && rr2 < 0.42) { float hot = smoothstep(0.3, 1.2, brakeT) * (1.0 - smoothstep(0.22, 0.42, rr2)); emis += vec3(1.0, 0.22, 0.04) * hot * 3.0 * (0.4 + 0.6 * night); } }
-      ${lens ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 22.0; alb *= 1.0 - strobe * 0.9;' : ''}
-      ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 60.0;   // the strobe bulb: brighter than anything else on the aircraft, the bloom spreads its glare' : ''}
+      ${lens ? `{ // THE STROBE: an LED unit behind the clear triangular cover - a strip of seven chips on a small bright
+        // reflector. You see the chips themselves (each by how close your line of sight passes to it, so they sit
+        // inside the cover): yellow phosphor dots when off; when it fires, the chips flare white one by one in a row and
+        // light up the reflector round them, fading towards the corners - not the whole triangle at once
+        vec3 rd = normalize(vRd), P0 = vec3(sign(vLp.x) * 17.085, 5.055, 15.985), dir = normalize(vec3(-sign(vLp.x) * 0.79, -0.49, -0.92)); float px = max(length(fwidth(vLp)) * 0.7, 1e-5);
+        float cr = max(0.0065, px * 0.8), chip = 0.0, bar = 1e3;
+        for (int k = 0; k < 7; k++) { float dl = length(cross(P0 + dir * (float(k) * 0.03 - 0.065) - vLp, rd)); chip = max(chip, exp(-dl * dl / (cr * cr))); bar = min(bar, dl); }
+        float near = 1.0 - smoothstep(0.022, 0.07, px), refl = exp(-bar / 0.04);
+        alb = mix(vec3(0.10, 0.105, 0.11), vec3(0.30, 0.31, 0.32), refl); alb = mix(alb, vec3(0.75, 0.62, 0.16), chip * near); rough = 0.08; glassy = 1.0;
+        vec3 lit = vec3(1.0, 1.0, 1.06) * (chip * 16.0 + exp(-bar * bar / max(0.00009, px * px)) * 0.9) + vec3(0.55, 0.72, 1.10) * exp(-bar / 0.03) * 0.16;
+        emis += strobe * mix(vec3(1.0, 1.0, 1.05) * 20.0, lit, near);   // far away the unit is a single point: just its flash
+      }` : ''}
+      ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 14.0;   // the lamp body at the end of the LED strip' : ''}
       ${/^glass\.red/.test(m.name) ? `if (vLp.z < 12.0) emis += vec3(1.0, 0.05, 0.03) * beacon * 40.0;   // the beacons on the fuselage, top and belly: they flash
       else emis += vec3(1.0, 0.05, 0.03) * navOn * 9.0;   // the red nav light on the left sharklet: steady` : ''}
       ${/^glass\.green/.test(m.name) ? 'emis += vec3(0.05, 1.0, 0.3) * navOn * 9.0;' : ''}
@@ -80,7 +134,7 @@ function shadeFrom(m, lens = false) {   // lens: the clear strobe cover on the s
       float shc = (1.0 - night) > 0.0 ? sunShadow(vW, nrm) : 1.0;
       // satin paint (rough) blurs and dims its mirror: only glass and bare metal turn into a full mirror at a glancing
       // angle - the painted nacelles and wings had become blue chrome that shimmered with every small move of the view
-      fres *= 1.0 - 0.65 * smoothstep(0.12, 0.45, rough);
+      fres *= 1.0 - 0.65 * smoothstep(0.12, 0.45, rough); fres = max(fres, glassy * 0.09);   // glass mirrors a little even seen square on
       emis += envc * fres * coat * occ * mix(0.55, 1.0, shc) * (1.0 - 0.85 * night);
       // energy kept: what the coat reflects, the paint underneath no longer shows - so glancing surfaces turn into a
       // mirror of the sky or the dark ground instead of getting brighter (gloss, not glow)
@@ -127,8 +181,8 @@ export function loadOwnModel(url) {
     const root = gl.scene, mats = new Map();
     root.traverse((o) => {
       if (!o.isMesh) return;
-      const m = o.material, lens = /^navglass[._]?sharklet/i.test(o.name) || /^navglass[._]?sharklet/i.test(o.parent?.name || ''), key = lens ? m.name + '#lens' : m;
-      if (!mats.has(key)) mats.set(key, shadeFrom(m, lens));
+      const m = o.material, lens = /^navglass[._]?sharklet/i.test(o.name) || /^navglass[._]?sharklet/i.test(o.parent?.name || ''), kind = lens ? 0 : kindOf(o), key = m.name + (lens ? '#lens' : '#' + kind);
+      if (!mats.has(key)) mats.set(key, shadeFrom(m, lens, kind));
       o.material = mats.get(key); o.frustumCulled = false; o.layers.set(1);
     });
     // gear: each leg hangs from a hinge node whose local X axis is the real hinge line; it swings about that axis

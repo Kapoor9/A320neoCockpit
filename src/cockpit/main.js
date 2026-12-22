@@ -28,7 +28,7 @@ import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
-import { FLEX, BRAKE_T } from '../world/ownModel.js';
+import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
 import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
 import { GLASS_U } from './glass.js';
 import { RAIN_U, WX } from '../world/weather.js';
@@ -418,7 +418,7 @@ renderer.setAnimationLoop(() => {
     const col = !pwr || (gp < 0.01 && !lev) ? 0x000000 : gp > 0.99 && lev ? 0x16e35a : 0xff2a1a;
     for (const m of refs.gearInd) if (m.emissive.getHex() !== col) { m.emissive.setHex(col); m.color.setHex(col ? 0x101010 : 0x0b0d0e); dirty = Math.max(dirty, 1); }
   }
-  world.extState = lighting?.ext || {};
+  world.extState = lighting?.ext || {}; CABIN_LT.value = systems?.s?.elec?.dcEss === false ? 0 : 1;   // dark aircraft: no light in its windows
   { const E = systems?.s?.eng, f = world.ownModel?.userData.setFans; if (E && f) f(E[0].n1, E[1].n1, dt); if (E) world.enginesRunning = Math.max(E[0].n1 || 0, E[1].n1 || 0) > 12; }   // engine fans turn with N1
   if (own && world.ownModel?.userData.setSurfaces) {   // control surfaces, flaps, slats, spoilers, wheels and wing flex follow the flight model
     const fm = own.fm, I = fm.info();
@@ -499,7 +499,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '22-Dec-a';
+{ const BUILD = '22-Dec-b';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
