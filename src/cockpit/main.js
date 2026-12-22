@@ -266,14 +266,16 @@ let night = false;
 // the cockpit's own night switch-over (panel lighting, sky behind the windows) when it gets dark outside
 // a sensible night set-up when it gets dark (as a crew sets it in flight, to keep their eyes used to the dark): dome
 // off, the floor lights DIM, a touch of flood, the amber lettering and the screens turned down. Only knobs still at their daytime settings are touched; anything you set yourself is kept.
-const SCREENS = ['lighting-1.pfdBrt', 'lighting-1.ndBrt', 'lighting1.pfdBrt', 'lighting1.ndBrt', 'ecamCP.upperBrt', 'ecamCP.lowerBrt'];
+const NIGHT_SET = [   // [control, night, day]
+  ['floodLt-1.floodMain', 0.24, 0], ['floodLt1.floodPed', 0.2, 0], ['floodLt-1.integMain', 0.6, 1], ['signsIntLt.ovhdInteg', 0.75, 1], ['lighting-1.console-1', 1, 2], ['lighting1.console1', 1, 2],
+  ...['lighting-1.pfdBrt', 'lighting-1.ndBrt', 'lighting1.pfdBrt', 'lighting1.ndBrt', 'ecamCP.upperBrt', 'ecamCP.lowerBrt'].map((id) => [id, 0.5, 0.8])];
 function nightLightsPreset(force) {
   if (!sim) return; const set = (id, v, day) => { const cur = sim.val(id); if (cur === undefined) return; if (force || cur === day) sim.set(id, v); };
-  set('floodLt-1.floodMain', 0.24, 0); set('floodLt1.floodPed', 0.2, 0); set('floodLt-1.integMain', 0.6, 1); set('signsIntLt.ovhdInteg', 0.75, 1);
-  set('lighting-1.console-1', 1, 2); set('lighting1.console1', 1, 2); for (const id of SCREENS) set(id, 0.5, 0.8); sim.dirty = true; dirty = 3;
+  for (const [id, v, day] of NIGHT_SET) set(id, v, day);
+  sim.dirty = true; dirty = 3;
 }
 function cockpitNight(on) {
-  night = on; if (on) nightLightsPreset(false); else if (sim) for (const id of SCREENS) if (sim.val(id) === 0.5) sim.set(id, 0.8);   // screens back up in the morning
+  night = on; if (on) nightLightsPreset(false); else if (sim) for (const [id, v, day] of NIGHT_SET) if (sim.val(id) === v) sim.set(id, day);   // back to the day settings in the morning, unless you changed them
   lighting?.setNight(on); if (sim) { sim.night = on ? 0.16 : 0; sim.dirty = true; }
   scene.traverse((o) => { if (o.userData.isSky) o.visible = !on; if (o.userData.nightOnly) o.visible = on; });
   if (scene.fog) scene.fog.color.set(on ? 0x06080c : 0xdbe3e8);
@@ -515,7 +517,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '23-Dec-d';
+{ const BUILD = '23-Dec-e';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

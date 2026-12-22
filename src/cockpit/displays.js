@@ -195,6 +195,12 @@ export function paintDisplays(scene, refs) {
     const px = cv.width;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uNightK = NIGHT_U; if (!/uNightK;/.test(sh.fragmentShader)) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n#ifndef NIGHT_K\n#define NIGHT_K\nuniform float uNightK;\n#endif');
+      // anti-glare coating: a lamp behind you leaves only a faint sheen on the glass, never a hot spot over the figures
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directSpecular *= 0.12;
+        #ifdef USE_CLEARCOAT
+          clearcoatSpecularDirect *= 0.06;
+        #endif`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { vec2 q = vEmissiveMapUv * ${px.toFixed(1)}; float sp = fract(q.x) * 3.0; vec3 sub = vec3(step(sp, 1.0), step(1.0, sp) * step(sp, 2.0), step(2.0, sp));
           float grid = smoothstep(0.0, 0.12, fract(q.y)) * smoothstep(0.0, 0.08, fract(q.x));
@@ -203,7 +209,7 @@ export function paintDisplays(scene, refs) {
           vec2 e = abs(vEmissiveMapUv - 0.5) * 2.0; totalEmissiveRadiance *= 1.0 - 0.12 * pow(max(e.x, e.y), 4.0);
           totalEmissiveRadiance += vec3(0.004, 0.005, 0.007) + vec3(${mesh.name === 'dcduScreen' ? '0.004, 0.003, 0.003' : '0.013, 0.019, 0.037'}) * emissive.r * (0.85 + 0.3 * vEmissiveMapUv.y) * uNightK; }`);
     };
-    m.customProgramCacheKey = () => 'lcd' + px + (mesh.name === 'dcduScreen' ? 'd' : '');
+    m.customProgramCacheKey = () => 'lcd2-' + px + (mesh.name === 'dcduScreen' ? 'd' : '');
     mesh.material = m; return { mesh, mat: m, tex: tx, bright, last: null };
   };
   const S = refs.screens || {};
