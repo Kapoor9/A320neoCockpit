@@ -118,13 +118,20 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
         for (int k = 0; k < 7; k++) { float dl = length(cross(P0 + dir * (float(k) * 0.03 - 0.065) - vLp, rd)); chip = max(chip, exp(-dl * dl / (cr * cr))); bar = min(bar, dl); }
         float near = 1.0 - smoothstep(0.022, 0.07, px), refl = exp(-bar / 0.04);
         alb = mix(vec3(0.10, 0.105, 0.11), vec3(0.30, 0.31, 0.32), refl); alb = mix(alb, vec3(0.75, 0.62, 0.16), chip * near); rough = 0.08; glassy = 1.0;
-        vec3 lit = vec3(1.0, 1.0, 1.06) * (chip * 16.0 + exp(-bar * bar / max(0.00009, px * px)) * 0.9) + vec3(0.55, 0.72, 1.10) * exp(-bar / 0.03) * 0.16;
-        emis += strobe * mix(vec3(1.0, 1.0, 1.05) * 20.0, lit, near);   // far away the unit is a single point: just its flash
+        vec3 lit = vec3(1.0, 1.0, 1.06) * (chip * 48.0 + exp(-bar * bar / max(0.00016, px * px)) * 3.4) + vec3(0.62, 0.78, 1.10) * exp(-bar / 0.045) * 0.34;
+        float sPart = smoothstep(15.62, 15.80, vLp.z);
+        // THE NAV LIGHT: at the front of the same wingtip, behind the clear cover at the sharklet's foot - a short row of
+        // LEDs, red on the left wing, green on the right, steady
+        vec3 N0 = vec3(sign(vLp.x) * 16.375, 4.694, 15.215), nd = normalize(vec3(sign(vLp.x) * 0.60, 0.05, 0.80)), nc = vLp.x < 0.0 ? vec3(1.0, 0.045, 0.025) : vec3(0.03, 1.0, 0.24); float nChip = 0.0, nBar = 1e3;
+        for (int k = 0; k < 5; k++) { float dl = length(cross(N0 + nd * (float(k) * 0.042) - vLp, rd)); nChip = max(nChip, exp(-dl * dl / (cr * cr * 1.4))); nBar = min(nBar, dl); }
+        alb = mix(alb, mix(alb, nc * 0.35, 0.7), nChip * near * (1.0 - sPart));
+        emis += navOn * (1.0 - sPart) * mix(nc * 9.0, nc * (nChip * 16.0 + exp(-nBar * nBar / max(0.0002, px * px)) * 2.6 + exp(-nBar / 0.05) * 0.4) + vec3(nChip * nChip * 2.2), near);
+        emis += strobe * sPart * mix(vec3(1.0, 1.0, 1.05) * 46.0, lit, near);   // far away the unit is a single point: just its flash
       }` : ''}
-      ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 14.0;   // the lamp body at the end of the LED strip' : ''}
+      ${/^glass\.white/.test(m.name) ? 'emis += vec3(1.0, 1.0, 1.05) * strobe * 40.0;   // the lamp body at the end of the LED strip' : ''}
       ${/^glass\.red/.test(m.name) ? `if (vLp.z < 12.0) emis += vec3(1.0, 0.05, 0.03) * beacon * 40.0;   // the beacons on the fuselage, top and belly: they flash
-      else emis += vec3(1.0, 0.05, 0.03) * navOn * 9.0;   // the red nav light on the left sharklet: steady` : ''}
-      ${/^glass\.green/.test(m.name) ? 'emis += vec3(0.05, 1.0, 0.3) * navOn * 9.0;' : ''}
+      else emis += vec3(1.0, 0.05, 0.03) * navOn * 14.0;   // the red nav light on the left sharklet: steady` : ''}
+      ${/^glass\.green/.test(m.name) ? 'emis += vec3(0.05, 1.0, 0.3) * navOn * 14.0;' : ''}
       // clear coat, as on a real polished airliner: the world mirrored in the paint - sky above, a bright horizon, the
       // dark ground below - Fresnel-weighted (strong at grazing angles, faint face-on), darker where the skin faces
       // down or is in shadow, plus the sun as a small, sharp glint
@@ -181,7 +188,8 @@ export function loadOwnModel(url) {
     const root = gl.scene, mats = new Map();
     root.traverse((o) => {
       if (!o.isMesh) return;
-      const m = o.material, lens = /^navglass[._]?sharklet/i.test(o.name) || /^navglass[._]?sharklet/i.test(o.parent?.name || ''), kind = lens ? 0 : kindOf(o), key = m.name + (lens ? '#lens' : '#' + kind);
+      const m = o.material, lens = /^navglass/i.test(o.name) || /^navglass/i.test(o.parent?.name || '')   // both clear covers on the wingtip
+       , kind = lens ? 0 : kindOf(o), key = m.name + (lens ? '#lens' : '#' + kind);
       if (!mats.has(key)) mats.set(key, shadeFrom(m, lens, kind));
       o.material = mats.get(key); o.frustumCulled = false; o.layers.set(1);
     });
