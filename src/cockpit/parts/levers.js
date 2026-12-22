@@ -226,8 +226,9 @@ export function makeTrimWheel(M, side = -1) {
   // A rounded rim (like a thick ring) with wide white bands; the web is set back inside the pedestal.
   const g = new THREE.Group();
   const R = 0.136, tube = 0.0115;   // sized against the reference model
-  const black = new THREE.MeshStandardMaterial({ color: 0x1b1e20, roughness: 0.6 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xe9ebe6, roughness: 0.55 });
+  // polished black plastic, the white marks lacquered over: both take a tight, bright highlight
+  const black = new THREE.MeshStandardMaterial({ color: 0x0e1012, roughness: 0.2 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xb9b5ab, roughness: 0.24 });
   const rim = shade(new THREE.Mesh(new THREE.TorusGeometry(R, tube, 20, 160).rotateY(Math.PI / 2), black)); g.add(rim);
   for (let k = 0; k < 12; k++) {   // short white marks, black between (about one third white)
     const band = shade(new THREE.Mesh(new THREE.TorusGeometry(R, tube + 0.0004, 20, 16, 0.17).rotateY(Math.PI / 2), white));

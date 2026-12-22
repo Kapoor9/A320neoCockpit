@@ -1,6 +1,7 @@
 // Static display content (aircraft parked, systems powered): PFD, ND, E/WD, SD (DOOR/OXY), ISIS, MCDU.
 // Drawn on canvases and applied as emissive screen textures. Phase 2 will animate these.
 import * as THREE from 'three';
+import { NIGHT_U } from './skyocc.js';
 import { ewd as ewdDraw, sd as sdDraw, selfTest, isisInit } from './ecam.js';
 import { PLACE } from '../world/airport.js';
 
@@ -186,22 +187,23 @@ function dcdu() {
 // Every display unit: power, self test, brightness and content are driven by the systems (sim/systems.js)
 // through set(name, state); content is redrawn only when what it shows changes.
 export function paintDisplays(scene, refs) {
-  const offMat = new THREE.MeshPhysicalMaterial({ color: 0x050607, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.22, envMapIntensity: 0.22 });
+  const offMat = new THREE.MeshPhysicalMaterial({ color: 0x050607, roughness: 0.4, specularIntensity: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.12, envMapIntensity: 0.3 });
   const make = (mesh, cv, bright = 1.0) => {
     if (!mesh) return null; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
-    const m = new THREE.MeshPhysicalMaterial({ color: 0x050607, map: tx, emissiveMap: tx, emissive: 0xffffff, emissiveIntensity: bright * 1.35, roughness: 0.4, clearcoat: 0.3, clearcoatRoughness: 0.22, envMapIntensity: 0.22 });   // anti-glare coated glass: soft reflections, no hot spot
+    const m = new THREE.MeshPhysicalMaterial({ color: 0x050607, map: tx, emissiveMap: tx, emissive: 0xffffff, emissiveIntensity: bright * 1.35, roughness: 0.4, specularIntensity: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.12, envMapIntensity: 0.3 });   // anti-glare coated glass: soft reflections, no hot spot
     // LCD: faint RGB sub-pixel stripes and pixel grid visible up close, slightly lifted blacks, a touch of edge falloff
     const px = cv.width;
     m.onBeforeCompile = (sh) => {
+      sh.uniforms.uNightK = NIGHT_U; if (!/uNightK;/.test(sh.fragmentShader)) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n#ifndef NIGHT_K\n#define NIGHT_K\nuniform float uNightK;\n#endif');
       sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         { vec2 q = vEmissiveMapUv * ${px.toFixed(1)}; float sp = fract(q.x) * 3.0; vec3 sub = vec3(step(sp, 1.0), step(1.0, sp) * step(sp, 2.0), step(2.0, sp));
           float grid = smoothstep(0.0, 0.12, fract(q.y)) * smoothstep(0.0, 0.08, fract(q.x));
           float near = 1.0 - smoothstep(0.25, 0.6, max(fwidth(q.x), fwidth(q.y)));   // pixel structure only when it is larger than a screen pixel (no moire)
           totalEmissiveRadiance *= mix(vec3(1.0), sub * 2.2, 0.18 * near) * mix(1.0, mix(0.82, 1.0, grid), near);
           vec2 e = abs(vEmissiveMapUv - 0.5) * 2.0; totalEmissiveRadiance *= 1.0 - 0.12 * pow(max(e.x, e.y), 4.0);
-          totalEmissiveRadiance += vec3(0.004, 0.005, 0.007); }`);
+          totalEmissiveRadiance += vec3(0.004, 0.005, 0.007) + vec3(${mesh.name === 'dcduScreen' ? '0.004, 0.003, 0.003' : '0.013, 0.019, 0.037'}) * emissive.r * (0.85 + 0.3 * vEmissiveMapUv.y) * uNightK; }`);
     };
-    m.customProgramCacheKey = () => 'lcd' + px;
+    m.customProgramCacheKey = () => 'lcd' + px + (mesh.name === 'dcduScreen' ? 'd' : '');
     mesh.material = m; return { mesh, mat: m, tex: tx, bright, last: null };
   };
   const S = refs.screens || {};

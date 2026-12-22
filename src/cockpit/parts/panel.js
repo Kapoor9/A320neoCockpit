@@ -70,7 +70,7 @@ function hw() {
   HW.bezel = new THREE.MeshStandardMaterial({ color: 0xaeb2b2, roughness: 0.38, metalness: 0.55 });      // satin silver Korry bezel
   HW.knob = new THREE.MeshStandardMaterial({ color: 0xd2d6d8, roughness: 0.42, metalness: 0.15 });   // white-grey Airbus selector knobs
   HW.fcuKnob = new THREE.MeshStandardMaterial({ color: 0xbcc0c3, roughness: 0.4, metalness: 0.3 });   // silver-white FCU knobs
-  HW.amber = new THREE.MeshStandardMaterial({ color: 0xe8963a, roughness: 0.4, emissive: 0xd0701c, emissiveIntensity: 0.9 });   // amber ring around each FCU knob         // light grey selector knobs
+  HW.amber = new THREE.MeshStandardMaterial({ color: 0xe8963a, roughness: 0.4, emissive: 0xd8923a, emissiveIntensity: 0.55 });   // amber ring around each FCU knob         // light grey selector knobs
   HW.knobDark = new THREE.MeshStandardMaterial({ color: 0x232628, roughness: 0.55 });
   HW.ringDark = new THREE.MeshStandardMaterial({ color: 0x3e4347, roughness: 0.35, metalness: 0.5 });
   HW.chrome = new THREE.MeshStandardMaterial({ color: 0xc4c7c8, roughness: 0.25, metalness: 0.85 });
@@ -79,7 +79,7 @@ function hw() {
   HW.red = new THREE.MeshStandardMaterial({ color: 0xa3261d, roughness: 0.45 });
   HW.cage = new THREE.MeshStandardMaterial({ color: 0x151719, roughness: 0.5 });
   HW.clear = new THREE.MeshPhysicalMaterial({ color: 0xc9cfd2, roughness: 0.15, transparent: true, opacity: 0.35, depthWrite: false });
-  HW.pointer = new THREE.MeshBasicMaterial({ color: 0xe6e8e4 });
+  HW.pointer = new THREE.MeshStandardMaterial({ color: 0xe6e8e4, roughness: 0.5 });
   HW.fireLid = new THREE.MeshPhysicalMaterial({ color: 0xb0302a, roughness: 0.2, transparent: true, opacity: 0.38, depthWrite: false });
   return HW;
 }
@@ -159,7 +159,7 @@ export function buildPanel(spec, M, atlas) {
   const emTex = new THREE.CanvasTexture(em); emTex.colorSpace = THREE.SRGBColorSpace;
   // the face plane is 6 mm smaller than the panel: crop the texture to match so painted lines sit exactly under the 3D parts
   for (const t of [tex, emTex]) { t.repeat.set((w - 0.006) / w, (h - 0.006) / h); t.offset.set(0.003 / w, 0.003 / h); }
-  const faceMat = addGrain(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, emissiveMap: emTex, emissive: 0x000000 }), 'paint');
+  const faceMat = addGrain(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissiveMap: emTex, emissive: 0x000000 }), 'paint');
   INTEGRAL.add(faceMat);
   const gap = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.004, h + 0.004), new THREE.MeshBasicMaterial({ color: 0x07080a })); gap.position.z = -0.0085; g.add(gap);
   const plate = rbox(w - 0.001, h - 0.001, 0.009, 0.0035, spec.plate || M.module); plate.position.z = -0.0045; g.add(plate);
@@ -193,7 +193,7 @@ export function buildPanel(spec, M, atlas) {
         const sk = new THREE.Shape(); for (let i = 0; i <= 64; i++) { const a = (i / 64) * Math.PI * 2; const rr = r * (1.2 + 0.08 * Math.cos(a * 8)); i ? sk.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : sk.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
         const skirt = new THREE.Mesh(new THREE.ExtrudeGeometry(sk, { depth: 0.004, bevelEnabled: true, bevelThickness: 0.0006, bevelSize: 0.0006, bevelSegments: 1 }), H.fcuKnob); skirt.position.z = 0.002; k.add(skirt);
         const tri = new THREE.Shape(); const tr = r * 0.62; tri.moveTo(-tr * 0.87, tr * 0.5); tri.lineTo(tr * 0.87, tr * 0.5); tri.lineTo(0, -tr); tri.closePath(); const hole = new THREE.Path(); const ti = tr * 0.72; hole.moveTo(-ti * 0.87, ti * 0.5); hole.lineTo(0, -ti); hole.lineTo(ti * 0.87, ti * 0.5); hole.closePath(); tri.holes.push(hole);
-        const tm = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshBasicMaterial({ color: 0x2f62c8 })); tm.position.z = 0.0207; k.add(tm);
+        const tm = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshStandardMaterial({ color: 0x2f62c8, roughness: 0.5 })); tm.position.z = 0.0207; k.add(tm);
       } else { const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.62, 0.00045, 6, 48), H.pointer); ring.position.z = 0.0205; k.add(ring); }
       k.position.set(it.x, it.y, 0); g.add(k); if (it.id) controls[it.id] = k; register(k, it);
     } else if (it.t === 'knob' && it.style === 'knurl') {
@@ -210,7 +210,7 @@ export function buildPanel(spec, M, atlas) {
       const body = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.04, 0.009, 32).rotateX(Math.PI / 2), H.knobDark); body.position.z = 0.0045; body.castShadow = true; k.add(body);
       for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; const rib = new THREE.Mesh(new THREE.BoxGeometry(r * 0.12, r * 0.12, 0.007), H.knobDark); rib.position.set(Math.cos(a) * r, Math.sin(a) * r, 0.0045); k.add(rib); }
       const top = new THREE.Mesh(new THREE.SphereGeometry(r * 0.98, 24, 8, 0, Math.PI * 2, 0, 0.6).rotateX(Math.PI / 2), H.knobDark); top.scale.z = 0.35; top.position.z = 0.009; k.add(top);
-      const line = new THREE.Mesh(new THREE.PlaneGeometry(r * 0.16, r * 0.85), new THREE.MeshBasicMaterial({ color: 0xeeeeea })); line.position.set(0, r * 0.45, 0.0118); k.add(line);
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(r * 0.16, r * 0.85), new THREE.MeshStandardMaterial({ color: 0xeeeeea, roughness: 0.5 })); line.position.set(0, r * 0.45, 0.0118); k.add(line);
       k.position.set(it.x, it.y, 0); k.rotation.z = THREE.MathUtils.degToRad(-(it.angle || 0)); g.add(k); if (it.id) controls[it.id] = k; register(k, it);
     } else if (it.t === 'knob' && it.style === 'bar') {
       // overhead bar selector: low round base, a long light-grey grip tapering toward the pointer end, black index stripe

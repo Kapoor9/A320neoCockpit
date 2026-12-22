@@ -66,18 +66,18 @@ export function makeMaterials() {
   const std = (color, roughness, metalness = 0, extra = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
   return {
-    panel: std(0x55636b, 0.74),          // instrument panel blue-grey
-    panelDark: std(0x272e38, 0.72),     // dark navy console tops, pedestal body      // panel frames and seams
-    module: std(0x5a6870, 0.72),         // individual 146 mm system panels
+    panel: std(0x55636b, 0.56),          // instrument panel blue-grey
+    panelDark: std(0x272e38, 0.5),     // dark navy console tops, pedestal body      // panel frames and seams
+    module: std(0x5a6870, 0.54),         // individual 146 mm system panels
     seam: std(0x2b3236, 0.8),
     glare: std(0x56585b, 0.95, 0, { envMapIntensity: 0.05 }),          // thin dark glareshield cap           // anti-glare finish
-    fcu: std(0x55636b, 0.72),
-    consoleTop: std(0x2c333d, 0.7),   // dark navy console tops (as photographed)
+    fcu: std(0x55636b, 0.55),
+    consoleTop: std(0x2c333d, 0.52),   // dark navy console tops (as photographed)
     lining: std(0x6a767d, 0.86),         // upper sidewall lining
     lowerWall: std(0x4c565d, 0.86),       // lower sidewall, blue-grey
     ceiling: std(0x7d868b, 0.9),
-    trim: std(0x666c70, 0.76),
-    frame: std(0x606e76, 0.72),     // window frames
+    trim: std(0x666c70, 0.6),
+    frame: std(0x606e76, 0.6),     // window frames
     carpet: std(0x283142, 0.98),
     seatFabric: std(0x6f8aa0, 0.95),   // light blue headrest fabric
     seatBlue: std(0x1e2a48, 0.95),     // navy pinstripe cushions

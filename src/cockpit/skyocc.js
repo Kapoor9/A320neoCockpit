@@ -7,7 +7,14 @@
 // glareshield and sills as occluders), and scales the ambient/environment light and reflections by it.
 import * as THREE from 'three';
 
+// 0 by day .. 1 at night. At night the reflections are of the cockpit's own lamps and screens (main.js nightEnv), which
+// reach everywhere, so the window-sky occlusion lets go of them
+export const NIGHT_U = { value: 0 };
 const GLSL = /* glsl */`
+#ifndef NIGHT_K
+#define NIGHT_K
+uniform float uNightK;
+#endif
 varying vec3 vSkyP;
 float aperture(vec3 p, vec3 n, vec3 c, vec3 m, float A) {
   vec3 d = c - p; float r2 = dot(d, d); d *= inversesqrt(r2);
@@ -41,7 +48,7 @@ export function applySkyOcclusion(root, { floor = 0.3, spec = 0.12 } = {}) {
       if (done.has(m) || !(m.isMeshStandardMaterial) || m.userData.skyocc) continue; done.add(m); m.userData.skyocc = true;
       const prev = m.onBeforeCompile; const prevKey = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
       m.onBeforeCompile = (sh, r) => {
-        if (prev) prev.call(m, sh, r);
+        if (prev) prev.call(m, sh, r); sh.uniforms.uNightK = NIGHT_U;
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkyP;')
           .replace('#include <project_vertex>', `#include <project_vertex>
             { vec4 sp = vec4(transformed, 1.0);
@@ -52,7 +59,7 @@ export function applySkyOcclusion(root, { floor = 0.3, spec = 0.12 } = {}) {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL)
           .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
             { float sv = skyVis(vSkyP, inverseTransformDirection(normal, viewMatrix));
-              irradiance *= mix(${floor.toFixed(3)}, 1.0, sv); iblIrradiance *= mix(${floor.toFixed(3)}, 1.0, sv); radiance *= mix(${spec.toFixed(3)}, 1.0, sv); }`);
+              irradiance *= mix(${floor.toFixed(3)}, 1.0, sv); iblIrradiance *= mix(${floor.toFixed(3)}, 1.0, sv); radiance *= mix(mix(${spec.toFixed(3)}, 1.0, sv), 1.0, uNightK * 0.85); }`);
       };
       m.customProgramCacheKey = () => prevKey() + '|skyocc';
       m.needsUpdate = true;

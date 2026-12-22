@@ -14,9 +14,10 @@ export function makeLighting(scene, { dome, flood, invalidate }) {
   let atlasMats = []; scene.traverse((o) => { const m = o.material; if (m && m.emissiveMap && m.emissiveMap === m.map && m.transparent && m.alphaTest > 0 && !atlasMats.includes(m)) atlasMats.push(m); });
   let lv = { ovhd: 0, main: 0 };
   const applyIntegral = () => { const k = env.night ? 1 : 0.1;   // backlit legends are hardly visible in daylight
-    for (const m of ovhd) m.emissive.setRGB(1.05 * lv.ovhd * k, 0.96 * lv.ovhd * k, 0.8 * lv.ovhd * k);
-    for (const m of main) m.emissive.setRGB(1.05 * lv.main * k, 0.96 * lv.main * k, 0.8 * lv.main * k);
-    for (const m of atlasMats) m.emissive.setRGB(0.85 * lv.main * k, 0.78 * lv.main * k, 0.64 * lv.main * k); };
+    // amber, as the lit engraving looks in flight at night
+    for (const m of ovhd) m.emissive.setRGB(1.05 * lv.ovhd * k, 0.60 * lv.ovhd * k, 0.17 * lv.ovhd * k);
+    for (const m of main) m.emissive.setRGB(1.05 * lv.main * k, 0.60 * lv.main * k, 0.17 * lv.main * k);
+    for (const m of atlasMats) m.emissive.setRGB(0.85 * lv.main * k, 0.49 * lv.main * k, 0.14 * lv.main * k); };
   env.setIntegral = (o, m) => { if (o === lv.ovhd && m === lv.main) return; lv = { ovhd: o, main: m }; applyIntegral(); invalidate(); };
   // dome light (the day fill light is separate and only on in daylight)
   // the dome is a broad 2x LED panel in the ceiling: on BRT it lights the whole cockpit evenly, like a room light
@@ -26,12 +27,14 @@ export function makeLighting(scene, { dome, flood, invalidate }) {
   // flood lights: main panel (under the glareshield) and pedestal
   // the glareshield's underside carries a row of flood lamps: two over the pilots' panels (main.js) and two wider
   // ones washing the centre panel and the outer edges; the pedestal flood hangs under the centre glareshield
-  for (const l of flood) { l.distance = 2.4; l.angle = 1.0; l.penumbra = 0.9; }
-  const ped = new THREE.SpotLight(0xffe2b8, 0, 1.9, 0.85, 0.8, 2); ped.position.set(0, 0.86, 0.32); ped.target.position.set(0, 0.42, 0.75); scene.add(ped, ped.target);
-  let fl = [-1, -1]; env.setFlood = (a, b) => { if (a === fl[0] && b === fl[1]) return; fl = [a, b]; flood.forEach((l) => (l.intensity = a * 1.5)); ped.intensity = b * 1.3; invalidate(); };
+  // tucked up under the hood just ahead of the panel, they graze down it: a pool of warm light on each side of the
+  // engine display that fades to black below, with every screw and edge throwing its own small highlight
+  flood.forEach((l, i) => { const x = (i ? 1 : -1) * 0.182; l.distance = 1.1; l.angle = 0.72; l.penumbra = 1.0; l.color.setRGB(1, 0.60, 0.39); l.position.set(x, 0.9, 0.225); l.target.position.set(x, 0.52, 0.1); });
+  const ped = new THREE.SpotLight(new THREE.Color().setRGB(1, 0.76, 0.72), 0, 1.9, 0.85, 0.8, 2); ped.position.set(0, 0.86, 0.32); ped.target.position.set(0, 0.42, 0.75); scene.add(ped, ped.target);
+  let fl = [-1, -1]; env.setFlood = (a, b) => { if (a === fl[0] && b === fl[1]) return; fl = [a, b]; env.glow = Math.min(1, Math.sqrt(Math.max(a, b))); flood.forEach((l) => (l.intensity = a * 1.9)); ped.intensity = b * 3.4; invalidate(); };
   // console / floor lights each side
-  const cons = [-1, 1].map((s) => { const l = new THREE.PointLight(0xffe6c4, 0, 1.3, 2); l.position.set(s * 0.72, 0.42, 0.75); scene.add(l); return l; });
-  let cl = [-1, -1]; env.setConsole = (k) => { if (k[0] === cl[0] && k[1] === cl[1]) return; cl = k; cons.forEach((l, i) => (l.intensity = k[i] * 0.7)); invalidate(); };
+  const cons = [-1, 1].map((s) => { const l = new THREE.PointLight(new THREE.Color().setRGB(0.82, 0.88, 1), 0, 0.8, 2); l.position.set(s * 0.53, 0.36, 0.3);   /* down in the footwell, over the pedals */ scene.add(l); return l; });
+  let cl = [-1, -1]; env.setConsole = (k) => { if (k[0] === cl[0] && k[1] === cl[1]) return; cl = k; cons.forEach((l, i) => (l.intensity = k[i] * 0.13)); invalidate(); };
   // at night the apron floodlights spill in through the windows: a dim warm lift of the sky light (no extra lamp)
   env.setSpill = (k) => { env.spill = k; };
   env.setCompass = () => {};

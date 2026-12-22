@@ -13,7 +13,7 @@ import { AtcPilot } from '../audio/atcPilot.js';
 import { Checklist } from './checklist.js';
 import { paintDisplays } from './displays.js';
 import { loadFonts } from './labels.js';
-import { applySkyOcclusion } from './skyocc.js';
+import { applySkyOcclusion, NIGHT_U } from './skyocc.js';
 import { Sim } from './sim/sim.js';
 import { Systems } from './sim/systems.js';
 import { Interaction } from './sim/interact.js';
@@ -80,6 +80,18 @@ const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBas
 ground.rotation.x = -Math.PI / 2; ground.position.y = -1.2; envScene.add(ground);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(envScene, 0.02).texture;
+const envDay = scene.environment;
+// at night the cockpit reflects itself: a black room with the warm lamps under the glareshield, the glowing screens
+// ahead and the faint sky in the windows. Glossy parts (trim wheels, thrust levers, knobs, glass) pick up tight
+// highlights from it while everything matt stays dark
+const envNight = (() => {
+  const s = new THREE.Scene(), box = (w, h, x, y, z, r, g, b) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(r, g, b), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); };
+  s.background = new THREE.Color().setRGB(0.006, 0.0055, 0.006);
+  for (const x of [-1.6, -0.55, 0.55, 1.6]) box(0.5, 0.1, x, 1.15, -2.2, 22, 14.5, 9.5);          // glareshield lamps
+  for (const x of [-2.0, -1.2, 0, 1.2, 2.0]) box(0.55, 0.55, x, 0.5, -2.3, 0.35, 0.5, 0.85);      // screens
+  for (const x of [-1, 1]) { box(1.5, 0.5, x * 1.1, 2.2, -2.2, 0.05, 0.06, 0.09); box(0.16, 0.16, x * 0.7, 3, 0.4, 14, 11.5, 9); }   // windshield; reading lamps overhead, turned right down
+  return pmrem.fromScene(s, 0.012).texture;
+})();
 scene.environmentIntensity = 0.5;   // satin panels: soft reflections, no plastic shine
 
 // Sunlight through the windshield, sky fill, and a faint warm dome light
@@ -252,15 +264,16 @@ for (const [key, v] of Object.entries(VIEWS)) {
 const flood = [-0.45, 0.45].map((x) => { const l = new THREE.SpotLight(0xffe2b8, 0, 1.6, 0.9, 0.8, 2); l.position.set(x, 0.86, 0.36); l.target.position.set(x, 0.55, 0.05); scene.add(l, l.target); return l; });
 let night = false;
 // the cockpit's own night switch-over (panel lighting, sky behind the windows) when it gets dark outside
-// a sensible night set-up when it gets dark (as a crew would set it): dome DIM, floods and integral lighting up,
-// console lights DIM. Only knobs still at their daytime settings are touched; anything you set yourself is kept.
+// a sensible night set-up when it gets dark (as a crew sets it in flight, to keep their eyes used to the dark): dome
+// off, the floor lights DIM, a touch of flood, the amber lettering and the screens turned down. Only knobs still at their daytime settings are touched; anything you set yourself is kept.
+const SCREENS = ['lighting-1.pfdBrt', 'lighting-1.ndBrt', 'lighting1.pfdBrt', 'lighting1.ndBrt', 'ecamCP.upperBrt', 'ecamCP.lowerBrt'];
 function nightLightsPreset(force) {
   if (!sim) return; const set = (id, v, day) => { const cur = sim.val(id); if (cur === undefined) return; if (force || cur === day) sim.set(id, v); };
-  set('signsIntLt.dome', 1, 2); set('floodLt-1.floodMain', 0.7, 0); set('floodLt1.floodPed', 0.65, 0); set('floodLt-1.integMain', 0.85, 1); set('signsIntLt.ovhdInteg', 0.85, 1);
-  set('lighting-1.console-1', 1, 2); set('lighting1.console1', 1, 2); sim.dirty = true; dirty = 3;
+  set('floodLt-1.floodMain', 0.24, 0); set('floodLt1.floodPed', 0.2, 0); set('floodLt-1.integMain', 0.6, 1); set('signsIntLt.ovhdInteg', 0.75, 1);
+  set('lighting-1.console-1', 1, 2); set('lighting1.console1', 1, 2); for (const id of SCREENS) set(id, 0.5, 0.8); sim.dirty = true; dirty = 3;
 }
 function cockpitNight(on) {
-  night = on; if (on) nightLightsPreset(false);
+  night = on; if (on) nightLightsPreset(false); else if (sim) for (const id of SCREENS) if (sim.val(id) === 0.5) sim.set(id, 0.8);   // screens back up in the morning
   lighting?.setNight(on); if (sim) { sim.night = on ? 0.16 : 0; sim.dirty = true; }
   scene.traverse((o) => { if (o.userData.isSky) o.visible = !on; if (o.userData.nightOnly) o.visible = on; });
   if (scene.fog) scene.fog.color.set(on ? 0x06080c : 0xdbe3e8);
@@ -280,8 +293,11 @@ function lightCockpit(dt) {
   if (n > 0.55 && !night) cockpitNight(true); else if (n < 0.45 && night) cockpitNight(false);
   const cs = WU.cloudSh.value, ks = (ls / 1.55) * cs, kk = lk / 0.42;   // under cloud the sun's direct light goes
   sun.intensity = 3.0 * ks * (1 - n); if (ls > 1e-4) sun.color.setRGB(LIGHT.sun[0] / ls, LIGHT.sun[1] / ls, LIGHT.sun[2] / ls).multiplyScalar(1).lerp(new THREE.Color(1, 0.945, 0.865), 0.15);
-  hemi.intensity = Math.max(0.04 + 0.16 * (lighting?.spill || 0), 1.0 * Math.min(1.3, kk)); if (lk > 1e-4) hemi.color.setRGB(LIGHT.sky[0] / lk, LIGHT.sky[1] / lk, LIGHT.sky[2] / lk).lerp(new THREE.Color(0xdde3e8), 0.5);
-  scene.environmentIntensity = Math.max(0.03, 0.5 * Math.min(1.3, kk)); bounce.intensity = Math.max(0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
+  hemi.intensity = Math.max(0.007 + 0.13 * (lighting?.spill || 0), 1.0 * Math.min(1.3, kk)); if (lk > 1e-4) hemi.color.setRGB(LIGHT.sky[0] / lk, LIGHT.sky[1] / lk, LIGHT.sky[2] / lk).lerp(new THREE.Color(0xdde3e8), 0.5);
+  NIGHT_U.value = night ? 1 : 0; const ev = night ? envNight : envDay; if (scene.environment !== ev) scene.environment = ev;
+  // the reflections follow the lamps that make them: none in a dark, unpowered aircraft
+  scene.environmentIntensity = night ? 0.02 + 0.5 * (lighting?.glow || 0) : Math.max(0.03, 0.5 * Math.min(1.3, kk)); bounce.color.setHex(night ? 0xe8c9a6 : 0xe9e3d8); bounce.position.set(0, night ? 1.18 : 0.75, night ? 1.04 : 0.75); bounce.distance = night ? 1.3 : 2.6;   // night: the panels' own glow on the overhead
+  bounce.intensity = Math.max(night ? 0.15 * (lighting?.glow || 0) + 0.002 : 0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
   expo += (target - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
@@ -499,7 +515,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '23-Dec-c';
+{ const BUILD = '23-Dec-d';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
