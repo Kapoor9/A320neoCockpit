@@ -8,7 +8,7 @@
 //  - light on the aircraft itself: flashes and nav lights light up its skin (OWN_LIGHTS in ownModel.js)
 import * as THREE from 'three';
 import { U } from './shade.js';
-import { STROBE, NAVON, BEACON, FLEX, LAMP_ON } from './ownModel.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
+import { STROBE, NAVON, BEACON, FLEX, LAMP_ON, CABIN_CUT } from './ownModel.js';   // U.ol* / U.sp*: the lamps lighting the world's surfaces (shade.js ownLight)
 import { OWN_LIGHTS } from './ownModel.js';
 
 // positions on the aircraft (x right, y up, z aft; metres; the same frame as the model)
@@ -28,17 +28,17 @@ export const flashes = (t) => { const c = t % CYCLE; return { beacon: c < 0.09 ?
 
 const VS = /* glsl */`
   attribute vec3 aCol; attribute float aSize; attribute float aOn; attribute float aStar;
-  uniform float pxScale, night, flexTip; varying vec3 vCol; varying float vStar, vOn;
+  uniform float pxScale, night, flexTip, cab; varying vec3 vCol; varying float vStar, vOn;
   void main(){
     // lamps on the wing ride its bend, exactly as the skin does (ownModel's vertex flex)
     vec3 q = position; float sx = max(abs(q.x) - 2.0, 0.0) / 15.0, inW = smoothstep(3.0, 4.5, q.z) * (1.0 - smoothstep(20.5, 22.0, q.z));
     q.y += flexTip * sx * sx * inW;
     vec4 mv = modelViewMatrix * vec4(q, 1.0); float d = -mv.z;
     vCol = aCol; vStar = max(aStar, 0.0); vOn = aOn;
-    if (aStar < -1.5) vOn *= smoothstep(7.0, 13.0, d); else if (aStar < -0.5) vOn *= smoothstep(22.0, 80.0, d);   // wing strobes: close up you see the LED unit itself; only from far off this point of light
-    float k = mix(0.45, 1.0, night); if (aStar < -1.5) k = mix(0.8, 1.0, night);   // nav: a small point seen from the cabin windows, never a bubble
+    if (aStar < -1.5 && cab > 0.5) vOn *= smoothstep(7.0, 13.0, d); else if (aStar < -0.5) vOn *= smoothstep(22.0, 80.0, d);   // wing strobes: close up you see the LED unit itself; only from far off this point of light
+    float k = mix(0.45, 1.0, night); if (aStar < -1.5 && cab > 0.5) k = mix(0.8, 1.0, night);   // nav: a small point seen from the cabin windows, never a bubble
     gl_PointSize = aOn <= 0.0 ? 0.0 : clamp(aSize * pxScale / max(d, 1.0) * k, 3.0 * aOn, 160.0) * (1.0 + max(aStar, 0.0) * 1.6);
-    if (aStar < -1.5) mv.xyz *= 1.0 - 0.2 / max(d, 1.0);   // in front of its own cover, still hidden by the wing from behind
+    if (aStar < -1.5 && cab > 0.5) mv.xyz *= 1.0 - 0.2 / max(d, 1.0);   // in front of its own cover, still hidden by the wing from behind
     gl_Position = projectionMatrix * mv;
   }`;
 const FS = /* glsl */`
@@ -102,7 +102,7 @@ export class OwnLights {
     g.setAttribute('aSize', new THREE.Float32BufferAttribute(this.names.map((k) => SIZE[k]), 1));
     g.setAttribute('aStar', new THREE.Float32BufferAttribute(this.names.map((k) => (/^nav/.test(k) ? -2 : /^(strobe[LR]|beacon|land|taxi|to|turn)/.test(k) ? -1 : 0)), 1));   // no star flare: a real lamp is a bright core with a soft round glow
     this.on = new THREE.Float32BufferAttribute(new Float32Array(n), 1); g.setAttribute('aOn', this.on);
-    this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.dusk, flexTip: FLEX.tip }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.dusk, flexTip: FLEX.tip, cab: CABIN_CUT.on }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.points.frustumCulled = false; this.points.renderOrder = 6;
     world.own.add(this.points);
     // pools of light on the ground (world space)
@@ -120,7 +120,7 @@ export class OwnLights {
     const W = this.world, M = W.own.matrixWorld, dk = U.dusk.value, night = dk > 0.04, f = flashes(t), A = this.on.array, down = (W.pose.gear ?? 1) > 0.97;   // the lamps on the nose leg go out as it retracts
     const st = { navL: ext.nav, navR: ext.nav, tail: ext.nav, strobeL: ext.strobe && f.strobe, strobeR: ext.strobe && f.strobe, strobeT: ext.strobe && f.strobe, beaconT: ext.beacon && f.beacon, beaconB: ext.beacon && f.beacon,
       landL: ext.land?.[0], landR: ext.land?.[1], taxi: down && (ext.nose === 'taxi' || ext.nose === 'to'), to: down && ext.nose === 'to', turnL: down && ext.turnoff, turnR: down && ext.turnoff, wingL: ext.wing, wingR: ext.wing };
-    { const dt = Math.min(0.1, Math.max(0, t - (this._st ?? t))); this._st = t; STROBE.value = st.strobeL ? 1 : 0;   // LEDs: fully on or fully off, no glow left behind
+    { const dt = Math.min(0.1, Math.max(0, t - (this._st ?? t))); this._st = t; STROBE.value = st.strobeL ? 1 : STROBE.value * Math.exp(-dt / 0.022); if (STROBE.value < 0.01) STROBE.value = 0;   // hard on, a very short fade off (the look you chose: leave it)
       LAMP_ON.taxi.value = st.taxi ? 1 : 0; LAMP_ON.to.value = st.to ? 1 : 0; LAMP_ON.turn.value = st.turnL ? 1 : 0; LAMP_ON.landL.value = st.landL ? 1 : 0; LAMP_ON.landR.value = st.landR ? 1 : 0;
       W.ownModel?.userData.setLanding?.(ext.landOut || ext.land, dt); }
     NAVON.value = ext.nav ? 1 : 0; BEACON.value = ext.beacon && f.beacon ? 1 : 0;   // the bulb glass on the sharklets lights with the flash

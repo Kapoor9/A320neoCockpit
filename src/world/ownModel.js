@@ -100,7 +100,7 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
         alb = mix(alb, vec3(0.16, 0.165, 0.17), walk * 0.85); rough = mix(rough, 0.85, walk);
         rough = mix(rough, 0.7, max(belly * streak * 0.5, apu));
         nrm = normalize(nrm + vec3(0.0, (n21(q.zy * vec2(1.9, 1.1)) - 0.5) * 0.02, (n21(q.zy * vec2(1.9, 1.1) + 7.0) - 0.5) * 0.02)); } }` : ''}
-      ${glow && !/^glass/.test(m.name) ? 'emis = emCol * 2.5;' : ''}
+      ${glow && !/^glass\.red/.test(m.name) ? 'emis = emCol * 2.5;' : ''}
       ${/engine-LEAP@/.test(m.name) ? `{ // the nacelle's inlet lip: bare polished aluminium (anti-ice), a bright mirror ring - real metal, so it
         // takes its colour from what it reflects (the sky above, the ground below) instead of from paint
         float lip = kind > 3.5 && kind < 4.5 ? 1.0 : 0.0; if (lip > 0.0) alb = vec3(0.6, 0.61, 0.63);   // the whole lip ring is its own part of the model
