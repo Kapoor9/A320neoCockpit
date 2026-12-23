@@ -45,9 +45,8 @@ export function makeFlyPanel({ sim, systems, own, stick, drone }) {
 
   // --- view and flying
   r = section('View & fly');
-  btn(r, 'Window: engine', () => { if (!drone.cab || drone.cab.seat !== 0) { if (drone.cab) drone.toggle(false); drone.cabinNext(); } }, () => drone.cab?.seat === 0);
-  btn(r, 'Window: wing', () => { if (!drone.cab) drone.cabinNext(); if (drone.cab.seat !== 1) drone.cabinNext(); }, () => drone.cab?.seat === 1);
-  btn(r, 'Cockpit', () => { if (drone.active) drone.toggle(false); }, () => !drone.active);
+  btn(r, 'Cockpit (1)', () => drone.view(1), () => !drone.active);
+  ['Left front (2)', 'Left wing (3)', 'Right front (4)', 'Right wing (5)'].forEach((n, i) => btn(r, n, () => drone.view(i + 2), () => drone.cab?.seat === i));
   btn(r, 'Mouse sidestick (V)', () => stick.toggle(), () => stick.on);
 
   // --- thrust levers (degrees: IDLE 0, CL 22, FLX/MCT 33, TOGA 45; reverse below idle)

@@ -12,7 +12,7 @@ export class Drone {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
       if (k === 'c' && !e.repeat) { this.toggle(); e.preventDefault(); return; }
-      if (k === 'b' && !e.repeat && !e.shiftKey) { this.cabinNext(); e.preventDefault(); return; }
+      if (/^[1-5]$/.test(k) && !e.shiftKey) { if (!e.repeat) this.view(+k); e.preventDefault(); e.stopImmediatePropagation(); return; }   // 1 cockpit, 2-5 the window seats
       if (!this.active) return;
       if (k === 'escape') { this.toggle(false); return; }
       if (this.cab) return;   // at a window the flying keys (thrust, flaps, arrows...) go to the aircraft
@@ -35,24 +35,24 @@ export class Drone {
       this.speed = Math.max(3, Math.min(400, this.speed * (e.deltaY > 0 ? 0.85 : 1.18))); e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true, passive: false });
   }
   onCanvas(e) { return e.target === this.canvas; }
-  // window-seat views in the cabin (B cycles: ahead of the wing -> behind the wing -> back to the cockpit); drag to look
-  cabinNext() {
-    const next = this.cab ? (this.cab.seat + 1 < 2 ? this.cab.seat + 1 : null) : 0;
-    if (next === null) { this.cab = null; this.world.cabinView = null; this.active = false; this.onToggle?.(false); return; }
-    if (this.active && !this.cab) { this.world.debugView = null; }
-    const S = this.world.cabinSeats?.[next] || {}; this.cab = { seat: next, yaw: S.yaw ?? 90, pitch: S.pitch ?? -10 }; this.world.cabinView = this.cab; this.world.debugView = null;
+  // keys 1-5: 1 back to the cockpit; 2, 3 the left window seats (ahead of the engine, behind the wing), 4, 5 the same
+  // two on the right; drag to look
+  view(n) { if (n === 1) { if (this.active) this.toggle(false); } else this.sit(n - 2); }
+  sit(seat) {
+    const S = this.world.cabinSeats?.[seat]; if (!S || this.cab?.seat === seat) return;
+    this.cab = { seat, yaw: S.yaw, pitch: S.pitch }; this.world.cabinView = this.cab; this.world.debugView = null;
     if (!this.active) { this.active = true; this.onToggle?.(true); }
-    this.keys.clear(); this.drag = null;
+    this.keys.clear(); this.drag = null; this.onView?.();
   }
   toggle(on = !this.active) {
-    if (this.cab) { this.cab = null; this.world.cabinView = null; if (!on) { this.active = false; this.onToggle?.(false); return; } this.active = false; }
+    if (this.cab) { this.cab = null; this.world.cabinView = null; if (!on) { this.active = false; this.onToggle?.(false); this.onView?.(); return; } this.active = false; }
     if (on === this.active) return; this.active = on;
     if (on) {   // start just behind and above your aircraft, looking at it
       const P = this.world.pose, h = (P.hdg * Math.PI) / 180;
       this.p = { e: P.e - Math.sin(h) * 70 + Math.cos(h) * 25, n: P.n - Math.cos(h) * 70 - Math.sin(h) * 25, y: 22, yaw: P.hdg + 15, pitch: -12 };
     }
     this.world.debugView = on ? this.p : null; this.keys.clear(); this.drag = null;
-    this.onToggle?.(on);
+    this.onToggle?.(on); this.onView?.();
   }
   step(dt) {
     if (!this.active || this.cab) return;

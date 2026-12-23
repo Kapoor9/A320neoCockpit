@@ -179,9 +179,11 @@ export class World {
   frame(cockpitCam, t, viewportH) {
     const c = this.camera;
     this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the window you sit by and the view out
-    { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) { this.winFrame.position.set(-1.83, 4.22, S.win); this.winFrame.updateMatrixWorld(); WIN_C.value.set(0, 0, -0.095).applyMatrix4(this.winFrame.matrixWorld); } }
-    CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { CABIN_CUT.win.value = (SEATS[this.cabinView.seat] || SEATS[0]).win; }
-    const near = this.cabinView ? 0.45 : 1.5; if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
+    { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) { const sd = Math.sign(S.pos[0]); this.winFrame.position.set(1.83 * sd, 4.22, S.win); this.winFrame.rotation.y = (-sd * Math.PI) / 2; this.winFrame.updateMatrix(); this.winFrame.updateMatrixWorld(); WIN_C.value.set(0, 0, -0.095).applyMatrix4(this.winFrame.matrixWorld); } }
+    CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { const S = SEATS[this.cabinView.seat] || SEATS[0]; CABIN_CUT.win.value = S.win; CABIN_CUT.side.value = Math.sign(S.pos[0]); }
+    let near = this.cabinView ? 0.45 : 1.5;
+    if (this.debugView && this.ownModel) { const d = this.debugView, p = this._np ??= new THREE.Vector3(); p.set(d.e, d.y, -d.n).applyMatrix4(FLEX.inv.value); if (Math.abs(p.x) < 22 && p.y < 16 && p.z > -12 && p.z < 40) near = 0.3; }   // close to the aircraft: don't slice through its skin
+     if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
     if (this.cabinView) {   // a window seat in the cabin: { seat, yaw, pitch } relative to the aircraft
@@ -189,7 +191,7 @@ export class World {
       // pilots feel (ownship.feel), a bit stronger back in the cabin, plus a slow sway
       const v = this.cabinView, S = SEATS[v.seat] || SEATS[0], dt = Math.min(0.1, Math.max(0, t - (this._ct ?? t))); this._ct = t;
       if (v._y === undefined || v._seat !== v.seat) { v._y = v.yaw; v._p = v.pitch; v._seat = v.seat; }
-      v.yaw = Math.max(55, Math.min(140, v.yaw)); v.pitch = Math.max(-40, Math.min(30, v.pitch));   // stay looking out of the window: past these you'd see round the edge of the cabin wall
+      const sd = -Math.sign(S.pos[0]); v.yaw = sd * Math.max(55, Math.min(140, sd * v.yaw)); v.pitch = Math.max(-40, Math.min(30, v.pitch));   // stay looking out of the window: past these you'd see round the edge of the cabin wall
       const a = 1 - Math.exp(-dt / 0.16); v._y += (v.yaw - v._y) * a; v._p += (v.pitch - v._p) * a;
       // the head stays at the window: thrust, braking and bumps come through as tilt and a few millimetres of movement
       // (the full head travel, up to ~19 cm, pushed the eye out of the window opening into the cabin wall)

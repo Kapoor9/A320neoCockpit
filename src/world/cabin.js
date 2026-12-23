@@ -12,6 +12,8 @@ export const SEATS = [
   { name: 'Window seat, ahead of the engine', pos: [-1.86, 4.215, 4.05], yaw: 134, pitch: -12, win: 4.05 },
   { name: 'Window seat, behind the wing', pos: [-1.79, 4.215, 17.89], yaw: 100, pitch: -11, win: 17.89 },
 ];
+// the same two seats on the right-hand side, mirrored exactly
+for (const S of SEATS.slice(0, 2)) SEATS.push({ ...S, name: S.name.replace('seat,', 'seat, right side,'), pos: [-S.pos[0], S.pos[1], S.pos[2]], yaw: -S.yaw });
 const CY = 3.86, R = 1.86, Z0 = -0.5, Z1 = 22.5, PITCH = 0.533, WIN_Y = 4.24;
 
 // one window bay (0.533 m long, all the way round), repeated along the cabin: sharp window edges at little cost

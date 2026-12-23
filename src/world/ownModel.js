@@ -8,7 +8,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { worldMaterial } from './shade.js';
 
-export const CABIN_CUT = { on: { value: 0 }, inv: { value: new THREE.Matrix4() }, win: { value: 0 } };   // + the window you look out of: a hole through the skin   // hide the model's parts that poke into the cabin while you sit there
+export const DECK_GLASS = { on: { value: 0 }, tex: { value: null }, res: { value: new THREE.Vector2(1, 1) } };   // the flight deck seen through the windshield from outside (cockpit/seeThrough.js)
+export const CABIN_CUT = { side: { value: -1 }, on: { value: 0 }, inv: { value: new THREE.Matrix4() }, win: { value: 0 } };   // + the window you look out of: a hole through the skin   // hide the model's parts that poke into the cabin while you sit there
 // the strobe flash (0/1), set by ownLights: the white light glass on each sharklet - the little triangle - IS the
 // strobe bulb and lights up with every flash
 export const STROBE = { value: 0 }, NAVON = { value: 0 }, BEACON = { value: 0 }, BRAKE_T = { value: 0 }, CABIN_LT = { value: 1 };   // CABIN_LT: cabin and cockpit lights on (needs electrical power)
@@ -32,13 +33,13 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
         if (lp.y < 3.15 && abs(ax - 5.6) < 1.35 && lp.z < 12.0) ax = 5.6;
         float sx = max(ax - 2.0, 0.0) / 15.0; float inW = smoothstep(3.0, 4.5, lp.z) * (1.0 - smoothstep(20.5, 22.0, lp.z));
         w.xyz += flexUp * flexTip * sx * sx * inW; }`,
-    uniforms: { kind: { value: kind }, cabinLt: CABIN_LT, map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, beacon: BEACON, navOn: NAVON, brakeT: BRAKE_T, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win },
-    decl: 'uniform float kind, cabinLt, strobe, navOn, beacon, brakeT; uniform float cabOn, cabWin; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
+    uniforms: { kind: { value: kind }, cabinLt: CABIN_LT, map: { value: map }, baseCol: { value: col }, emCol: { value: em.clone() }, rgh: { value: rough }, mtl: { value: m.metalness ?? 0 }, coat: { value: glass ? 1.0 : paint ? 0.75 : 0.3 }, plPos: OWN_LIGHTS.pos, plCol: OWN_LIGHTS.col, flexInv: FLEX.inv, flexUp: FLEX.up, flexTip: FLEX.tip, strobe: STROBE, beacon: BEACON, navOn: NAVON, brakeT: BRAKE_T, cabOn: CABIN_CUT.on, cabInv: CABIN_CUT.inv, cabWin: CABIN_CUT.win, cabSide: CABIN_CUT.side, dgOn: DECK_GLASS.on, dgTex: DECK_GLASS.tex, dgRes: DECK_GLASS.res },
+    decl: 'uniform float kind, cabinLt, strobe, navOn, beacon, brakeT; uniform float cabOn, cabWin, cabSide, dgOn; uniform sampler2D dgTex; uniform vec2 dgRes; uniform mat4 cabInv; uniform sampler2D map; uniform vec3 baseCol, emCol; uniform float rgh, mtl, coat; uniform vec3 plPos[8]; uniform vec3 plCol[8];',
     defines: { ...(map ? { USE_OWNMAP: 1 } : {}), SH_OFF: 3.5, NO_OWNLIGHT: 1 },   // shadows on the curved skin: offset further so they never break into facets
     frag: `
       if (cabOn > 0.5) { vec3 lp = (cabInv * vec4(vV, 1.0)).xyz; if (lp.x * lp.x + (lp.y - 3.86) * (lp.y - 3.86) < 3.35 && lp.z > -0.6 && lp.z < 22.6) discard;
         // the window opening through the fuselage skin (a rounded rectangle, a touch smaller than the inner pane)
-        if (lp.x < -1.7) { vec2 q = abs(vec2(lp.z - cabWin, lp.y - 4.22)) - vec2(0.115, 0.17) + 0.1; if (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) < 0.1) discard; } }
+        if (lp.x * cabSide > 1.7) { vec2 q = abs(vec2(lp.z - cabWin, lp.y - 4.22)) - vec2(0.115, 0.17) + 0.1; if (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) < 0.1) discard; } }
       vec3 cc = baseCol;
       #ifdef USE_OWNMAP
         cc *= texture2D(map, vUv).rgb;
@@ -82,7 +83,10 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
       ${kind === 7 ? `{ // cockpit windows: tinted glass over a dim flight deck (glareshield below, lighter back wall above)
         float h = clamp((vLp.y - 4.62) / 0.6, 0.0, 1.0), side = smoothstep(-3.0, -2.0, vLp.z);
         alb = mix(vec3(0.010, 0.012, 0.014), vec3(0.055, 0.060, 0.066), smoothstep(0.18, 0.75, h) * (0.55 + 0.45 * side)); rough = 0.05; glassy = 1.0;
-        emis += vec3(0.30, 0.22, 0.13) * 0.30 * night * cabinLt * (0.35 + 0.65 * smoothstep(0.7, 0.1, h)); }` : ''}
+        emis += vec3(0.30, 0.22, 0.13) * 0.30 * night * cabinLt * (0.35 + 0.65 * smoothstep(0.7, 0.1, h));
+        if (dgOn > 0.0) {   // close by you look in: the real flight deck through lightly tinted glass, under the sky's reflection
+          vec4 dk = texture2D(dgTex, gl_FragCoord.xy / dgRes);
+          alb = mix(alb, vec3(0.004), dgOn); emis = mix(emis, mix(skyCol * 0.3, dk.rgb * mix(1.5, 3.2, night), clamp(dk.a, 0.0, 1.0)), dgOn); } }` : ''}
       ${paint ? `{ // a working airliner's wear (own frame: x right, y up, z aft, nose gear at 0): belly streaks from the
         // drains and gear bays, running aft; soot round the APU exhaust in the tail cone; grime and bug strikes on the
         // wing leading edges; exhaust staining under the wings behind the engines; the darker walkways on the wings;
