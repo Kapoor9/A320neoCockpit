@@ -1,6 +1,8 @@
 // Sidestick, thrust quadrant and pitch trim wheels, modelled to the A320's shapes.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
+import { addGrain } from '../surface.js';
+import { INTEGRAL } from './panel.js';
 
 const rbox = (w, h, d, r, mat) => { const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) * 0.98), mat); m.castShadow = true; m.receiveShadow = true; return m; };
 const shade = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
@@ -66,15 +68,15 @@ function gripGeometry() {
 
 export function makeSidestick(M, side = -1) {
   const g = new THREE.Group();
-  // base: five thin square plates, widely spaced and widening downwards (rubber gaiter), with a collar on top
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.75 });   // black stepped rubber boot
-  const sizes = [0.13, 0.112, 0.094, 0.077, 0.06];
-  const core = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.04, 0.04, 24), M.rubber)); core.position.y = 0.02; g.add(core);
-  let yy = 0; sizes.forEach((w) => { const p = rbox(w, 0.009, w, 0.004, plateMat); p.position.y = yy + 0.0045; g.add(p); yy += 0.0085; });   // stacked stepped rubber boot
-  const top = rbox(0.046, 0.004, 0.046, 0.002, M.rubber); top.position.y = yy + 0.002; g.add(top); yy += 0.004;
-  const gripMat = new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.16, metalness: 0.1 });   // glossy black grip
+  // stepped rubber boot: four thick square tiers with soft edges, dark in the folds, and the grip's flared black foot
+  const plateMat = addGrain(new THREE.MeshStandardMaterial({ color: 0x67798a, roughness: 0.62 }), 'rubber');
+  const fold = new THREE.MeshStandardMaterial({ color: 0x35404b, roughness: 0.9 });
+  let yy = 0; [[0.17, 0.16], [0.142, 0.133], [0.115, 0.107], [0.088, 0.081]].forEach(([w, d], i) => { const p = rbox(w, 0.0125, d, 0.0055, plateMat); p.position.y = yy + 0.0062; g.add(p); const f = rbox(w - 0.016, 0.004, d - 0.016, 0.0015, fold); f.position.y = yy + 0.0135; g.add(f); yy += 0.0145; });
+  const gripMat = addGrain(new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.2 }), 'gloss');   // glossy black grip
   // everything above the boot moves with the stick: built in a group pivoting at the boot top
   const stick = new THREE.Group(); stick.position.y = yy; g.add(stick); g.userData.stick = stick;
+  { const pts = [[0, 0.0135], [0.0185, 0.0135], [0.0215, 0.0095], [0.028, 0.0062], [0.0375, 0.0045], [0.0395, 0.0022], [0.0395, 0], [0, 0]].map(([r, y]) => new THREE.Vector2(r, y)); const geo = new THREE.LatheGeometry(pts.reverse(), 64); const q = geo.attributes.position;
+    for (let i = 0; i < q.count; i++) { const x = q.getX(i), z = q.getZ(i), r = Math.hypot(x, z); if (r > 0.021) { const a = Math.atan2(z, x), k = Math.min(1, (r - 0.021) / 0.012); const sq = 1 / Math.pow(Math.pow(Math.abs(Math.cos(a)), 5) + Math.pow(Math.abs(Math.sin(a)), 5), 0.2); const f = 1 + (sq - 1) * k * 0.85; q.setXYZ(i, x * f, q.getY(i), z * f * 0.92); } } geo.computeVertexNormals(); stick.add(shade(new THREE.Mesh(geo, gripMat))); }
   const grip = shade(new THREE.Mesh(gripGeometry(), gripMat)); stick.add(grip);
   // find surface points on the head to mount the button and the pad exactly on the grip
   const gp = grip.geometry.attributes.position, gn = grip.geometry.attributes.normal;
@@ -102,16 +104,26 @@ export function makeSidestick(M, side = -1) {
   return g;
 }
 
-// Nosewheel steering tiller: round base with a handle pointing forward and a grip knob at its end
+// Nosewheel steering tiller: a numbered, lit dial let into the console, a dished black hub with the pedal-disconnect
+// button on top, and the hooked hand grip that sweeps up and over it.
 export function makeTiller(M) {
-  const g = new THREE.Group();
-  const base = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.006, 48), M.metal)); base.position.y = 0.003; g.add(base);
-  const arm = new THREE.Group(); g.add(arm); g.userData.arm = arm;   // the handle turns, the base stays
-  const hub = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.016, 0.018, 32), M.rubber)); hub.position.y = 0.014; arm.add(hub);
-  // curved loop handle lying almost flat, open towards the pilot
-  const loop = shade(new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0075, 14, 48, Math.PI * 1.15), M.rubber));
-  loop.rotation.set(-Math.PI / 2 + 0.12, 0, Math.PI * 0.43); loop.position.set(0, 0.024, -0.018); arm.add(loop);
-  const knob = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.008, 0.022, 20), M.rubber)); knob.position.set(0.0, 0.034, -0.054); arm.add(knob);
+  const g = new THREE.Group(); const gloss = addGrain(new THREE.MeshStandardMaterial({ color: 0x101113, roughness: 0.32 }), 'gloss');
+  const rim = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.053, 0.004, 64), M.panelDark)); rim.position.y = 0.002; g.add(rim);
+  const cv = document.createElement('canvas'); cv.width = cv.height = 512; const c = cv.getContext('2d'); c.translate(256, 256); c.strokeStyle = c.fillStyle = '#fff'; c.lineWidth = 5; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '600 34px Arial';
+  for (let d = -80; d <= 80; d += 10) { const a = d * Math.PI / 180, big = d % 20 === 0; c.beginPath(); c.moveTo(Math.sin(a) * 246, -Math.cos(a) * 246); c.lineTo(Math.sin(a) * (big ? 218 : 230), -Math.cos(a) * (big ? 218 : 230)); c.stroke(); if (big) { c.save(); c.rotate(a); c.fillText(String(Math.abs(d)), 0, -196); c.restore(); } }
+  const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+  const dm = new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.55, emissive: 0x000000, emissiveMap: tx }); INTEGRAL.add(dm);
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(0.0505, 64).rotateX(-Math.PI / 2), dm); dial.position.y = 0.0042; dial.receiveShadow = true; g.add(dial);
+  const pr = new THREE.Mesh(dial.geometry, new THREE.MeshStandardMaterial({ color: 0xb9b2a4, roughness: 0.7, alphaMap: tx, transparent: true, depthWrite: false })); pr.position.y = 0.0044; g.add(pr);
+  const arm = new THREE.Group(); arm.position.y = 0.004; g.add(arm); g.userData.arm = arm;   // the hub and grip turn, the dial stays
+  const prof = [[0, 0], [0.026, 0], [0.034, 0.004], [0.0365, 0.010], [0.034, 0.016], [0.026, 0.0205], [0.017, 0.0225], [0.0155, 0.0215], [0, 0.0215]].map(([r, y]) => new THREE.Vector2(r, y));
+  arm.add(shade(new THREE.Mesh(new THREE.LatheGeometry(prof, 56), gloss)));
+  const bt = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.013, 0.005, 36), gloss)); bt.position.y = 0.0238; arm.add(bt);
+  const path = new THREE.CatmullRomCurve3([[0.0, 0.010, 0.026], [0.004, 0.016, 0.040], [0.022, 0.029, 0.046], [0.040, 0.041, 0.030], [0.046, 0.047, 0.004], [0.036, 0.050, -0.022], [0.016, 0.050, -0.040], [-0.012, 0.049, -0.048]].map((p) => new THREE.Vector3(...p)));
+  const tube = new THREE.TubeGeometry(path, 72, 1, 20, false), q = tube.attributes.position; const ctr = path.getSpacedPoints(72);
+  for (let i = 0; i < q.count; i++) { const k = Math.floor(i / 21), t = k / 72, o = ctr[k]; const r = (0.0086 + 0.0022 * THREE.MathUtils.smoothstep(t, 0.25, 0.6) + (t > 0.42 && t < 0.97 ? 0.0008 * Math.cos((t - 0.42) * 62) : 0)) ; q.setXYZ(i, o.x + (q.getX(i) - o.x) * r, o.y + (q.getY(i) - o.y) * r, o.z + (q.getZ(i) - o.z) * r); }
+  tube.computeVertexNormals(); arm.add(shade(new THREE.Mesh(tube, gloss)));
+  const end = shade(new THREE.Mesh(new THREE.SphereGeometry(0.0108, 20, 14), gloss)); end.position.copy(path.getPoint(1)); arm.add(end);
   return g;
 }
 
@@ -191,13 +203,15 @@ export function makeThrustQuadrant(M, atlas) {
     }
   }
   // the two levers
+  const bladeMat = addGrain(new THREE.MeshStandardMaterial({ color: 0x121416, roughness: 0.32 }), 'gloss');
   const levers = [];
   const btnMat = new THREE.MeshStandardMaterial({ color: 0x9a2b22, roughness: 0.45 });
   for (const s of [-1, 1]) {
     const pivot = new THREE.Group(); pivot.position.set(s * 0.0285, 0, pivotZ); g.add(pivot);
-    const arm = rbox(0.009, 0.03, armLen, 0.004, M.metal);   // broad lever blade running in the gate slot arm.position.set(0, 0, armLen / 2); arm.rotation.x = 0; pivot.add(arm);
+    const arm = rbox(0.009, 0.03, armLen, 0.004, bladeMat);   // broad lever blade running in the gate slot
+    arm.position.set(0, 0, armLen / 2); arm.rotation.x = 0; pivot.add(arm);
     // handle: a broad rounded paddle; the two meet in the middle to form one bar
-    const blk = new THREE.MeshStandardMaterial({ color: 0x111315, roughness: 0.3, metalness: 0.1 });
+    const blk = addGrain(new THREE.MeshStandardMaterial({ color: 0x0f1113, roughness: 0.22 }), 'gloss');
     // longer neck rising from the blade to the handle
     const gz = armLen + 0.04;   // handle position along the lever
     const neck = rbox(0.016, 0.02, 0.072, 0.004, blk); neck.position.set(0, -0.004, armLen + 0.004); pivot.add(neck);
@@ -227,8 +241,8 @@ export function makeTrimWheel(M, side = -1) {
   const g = new THREE.Group();
   const R = 0.136, tube = 0.0115;   // sized against the reference model
   // polished black plastic, the white marks lacquered over: both take a tight, bright highlight
-  const black = new THREE.MeshStandardMaterial({ color: 0x0e1012, roughness: 0.2 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xb9b5ab, roughness: 0.24 });
+  const black = addGrain(new THREE.MeshStandardMaterial({ color: 0x0d0f11, roughness: 0.15 }), 'gloss');
+  const white = addGrain(new THREE.MeshStandardMaterial({ color: 0xc2beb4, roughness: 0.2 }), 'gloss');
   const rim = shade(new THREE.Mesh(new THREE.TorusGeometry(R, tube, 20, 160).rotateY(Math.PI / 2), black)); g.add(rim);
   for (let k = 0; k < 12; k++) {   // short white marks, black between (about one third white)
     const band = shade(new THREE.Mesh(new THREE.TorusGeometry(R, tube + 0.0004, 20, 16, 0.17).rotateY(Math.PI / 2), white));

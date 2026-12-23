@@ -14,6 +14,7 @@ import * as MP from './parts/mainpanel.js';
 import { makeOverheadPanels, makeAftPanels, OVHD } from './parts/overhead.js';
 import { buildRealPanel, dayLift } from './parts/realpanel.js';
 import { buildPanel } from './parts/panel.js';
+import { buildSides } from './parts/sides.js';
 
 // ---------------------------------------------------------------- windshield glass
 // Real flight-deck glass is never perfectly clean: faint wiper arcs, fine scratches, dust and dried smudges. They are
@@ -67,22 +68,22 @@ export function makeMaterials() {
   const std = (color, roughness, metalness = 0, extra = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
   return {
-    panel: std(0x55636b, 0.56),          // instrument panel blue-grey
-    panelDark: std(0x272e38, 0.5),     // dark navy console tops, pedestal body      // panel frames and seams
-    module: std(0x5a6870, 0.54),         // individual 146 mm system panels
+    panel: std(0x5f7383, 0.52),          // instrument panel blue-grey
+    panelDark: std(0x353d4d, 0.5),     // dark navy console tops, pedestal body      // panel frames and seams
+    module: std(0x5f7383, 0.52),         // individual 146 mm system panels
     seam: std(0x2b3236, 0.8),
-    glare: std(0x56585b, 0.95, 0, { envMapIntensity: 0.05 }),          // thin dark glareshield cap           // anti-glare finish
-    fcu: std(0x55636b, 0.55),
-    consoleTop: std(0x2c333d, 0.52),   // dark navy console tops (as photographed)
-    lining: std(0x6a767d, 0.86),         // upper sidewall lining
-    lowerWall: std(0x4c565d, 0.86),       // lower sidewall, blue-grey
+    glare: std(0x2b2e34, 0.95, 0, { envMapIntensity: 0.05 }),          // thin dark glareshield cap           // anti-glare finish
+    fcu: std(0x5f7383, 0.52),
+    consoleTop: std(0x384051, 0.5),   // dark navy console tops (as photographed)
+    lining: std(0x667a89, 0.6),         // upper sidewall lining
+    lowerWall: std(0x46525e, 0.8),       // lower sidewall, blue-grey
     ceiling: std(0x7d868b, 0.9),
-    trim: std(0x666c70, 0.6),
-    frame: std(0x606e76, 0.6),     // window frames
-    carpet: std(0x283142, 0.98),
-    seatFabric: std(0x6f8aa0, 0.95),   // light blue headrest fabric
-    seatBlue: std(0x1e2a48, 0.95),     // navy pinstripe cushions
-    seatShell: std(0x222936, 0.5),     // dark navy shells
+    trim: std(0x5f7383, 0.54),
+    frame: std(0x667a89, 0.56),     // window frames
+    carpet: std(0x222834, 0.98),
+    seatFabric: std(0x6d8ca6, 0.95),   // light blue headrest fabric
+    seatBlue: std(0x1f2a44, 0.95),     // navy pinstripe cushions
+    seatShell: std(0x2f343f, 0.46),     // dark navy shells
     metal: std(0x9aa0a3, 0.35, 0.8),
     rubber: std(0x1c1e20, 0.9),
     bezel: std(0x2a2f33, 0.45, 0.1),
@@ -93,8 +94,8 @@ export function makeMaterials() {
     pointer: std(0xd8dbd6, 0.5),
   };
 }
-const FINISH = { panel: 'paint', panelDark: 'paint', module: 'paint', fcu: 'paint', trim: 'paint', frame: 'paint', seatShell: 'paint',
-  bezel: 'paint', glare: 'matte', lining: 'lining', lowerWall: 'lining', ceiling: 'lining', carpet: 'carpet', seatFabric: 'fabric', seatBlue: 'fabric',
+const FINISH = { panel: 'paint', panelDark: 'leather', consoleTop: 'leather', module: 'paint', fcu: 'paint', trim: 'paint', frame: 'paint', seatShell: 'leather',
+  bezel: 'paint', glare: 'matte', lining: 'paint', lowerWall: 'paint', ceiling: 'paint', carpet: 'carpet', seatFabric: 'fabric', seatBlue: 'cloth',
   rubber: 'rubber', metal: 'brushed', screw: 'brushed' };
 function finish(M) { for (const [k, kind] of Object.entries(FINISH)) addGrain(M[k], kind); M.lining.side = THREE.DoubleSide; M.ceiling.side = THREE.DoubleSide; M.lowerWall.side = THREE.DoubleSide; return M; }
 
@@ -152,7 +153,6 @@ function panelFrame(origin, yDir) {
 
 // ---------------------------------------------------------------- fuselage shell
 // ---------------------------------------------------------------- nose shell
-const sstep = (t) => t * t * (3 - 2 * t);
 function hullStation(k, y) {   // wall half-width of station k at height y
   const [, crown, v] = D.HULL[k]; const Y = D.HULL_Y; const n = v.length;
   if (y <= 0) return v[0];
@@ -160,13 +160,16 @@ function hullStation(k, y) {   // wall half-width of station k at height y
   if (y >= crown) return 0;
   return v[n - 1] * Math.sqrt((crown - y) / (crown - Y[n - 1]));
 }
-function hullSpan(z) {
-  const H = D.HULL; if (z <= H[0][0]) return [0, 0, 0];
-  for (let i = 1; i < H.length; i++) if (z <= H[i][0]) return [i - 1, i, sstep((z - H[i - 1][0]) / (H[i][0] - H[i - 1][0]))];
-  return [H.length - 1, H.length - 1, 0];
+// monotone cubic through the measured stations: a fair curve along the length, with no ripple from station to station
+function alongHull(z, f) {
+  const H = D.HULL, n = H.length; if (z <= H[0][0]) return f(0); if (z >= H[n - 1][0]) return f(n - 1);
+  let i = 1; while (z > H[i][0]) i++; const a = i - 1, b = i; const h = H[b][0] - H[a][0], t = (z - H[a][0]) / h; const p = f(a), q = f(b), d = (q - p) / h;
+  const slope = (k, dk) => { if (k <= 0 || k >= n - 1) return dk; const h0 = H[k][0] - H[k - 1][0], h1 = H[k + 1][0] - H[k][0], d0 = (f(k) - f(k - 1)) / h0, d1 = (f(k + 1) - f(k)) / h1; if (d0 * d1 <= 0) return 0; const w0 = 2 * h1 + h0, w1 = h1 + 2 * h0; return (w0 + w1) / (w0 / d0 + w1 / d1); };
+  const ma = slope(a, d) * h, mb = slope(b, d) * h, t2 = t * t, t3 = t2 * t;
+  return p * (2 * t3 - 3 * t2 + 1) + ma * (t3 - 2 * t2 + t) + q * (3 * t2 - 2 * t3) + mb * (t3 - t2);
 }
-export function crownAt(z) { const [a, b, e] = hullSpan(z); return D.HULL[a][1] + (D.HULL[b][1] - D.HULL[a][1]) * e; }
-export function hullHW(z, y) { const [a, b, e] = hullSpan(z); const p = hullStation(a, y), q = hullStation(b, y); const k = 0.92 + 0.08 * Math.min(1, Math.max(0, (y - 0.9) / 0.35)); return (p + (q - p) * e) * k; }   // lower cockpit pulled in 8%
+export function crownAt(z) { return alongHull(z, (k) => D.HULL[k][1]); }
+export function hullHW(z, y) { const k = 0.92 + 0.08 * Math.min(1, Math.max(0, (y - 0.9) / 0.35)); return alongHull(z, (i) => hullStation(i, y)) * k; }   // lower cockpit pulled in 8%
 // legacy helper: [floor half-width, half-width at 1.1 m, crown]
 function shellAt(z) { return [hullHW(z, 0.05), hullHW(z, 1.1), crownAt(z)]; }
 // point on the cross-section: s in [0,1] from left floor, over the crown, to right floor
@@ -260,7 +263,7 @@ function buildShell(M) {
   };
   const grp = new THREE.Group();
   const wallMat = (m, kind) => addOpeningClip(addGrain(m.clone(), kind), 'wall');
-  grp.add(mk(idx.lining, wallMat(M.lining, 'lining')));   // one lining; darker below the sills (blended in the shader)
+  grp.add(mk(idx.lining, wallMat(M.lining, 'paint')));   // one lining; darker below the sills (blended in the shader)
   const sideGlass = mk(idx.glass, addOpeningClip(M.glass.clone(), 'glass')); sideGlass.renderOrder = 10; grp.add(sideGlass);
 
   // floor
@@ -270,7 +273,7 @@ function buildShell(M) {
   grp.add(floor);
 
   // rear bulkhead with the cockpit door
-  const rw = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.2), addGrain(new THREE.MeshStandardMaterial({ color: 0x353c41, roughness: 0.85, side: THREE.DoubleSide }), 'lining')); rw.position.set(0, 1.05, z1 - 0.005); rw.rotation.y = Math.PI;
+  const rw = new THREE.Mesh(new THREE.PlaneGeometry(3.3, 2.2), addGrain(new THREE.MeshStandardMaterial({ color: 0x465462, roughness: 0.6, side: THREE.DoubleSide }), 'lining')); rw.position.set(0, 1.05, z1 - 0.005); rw.rotation.y = Math.PI;
   grp.add(rw);
   const door = rbox(0.72, 1.85, 0.04, 0.01, M.panelDark); door.position.set(0.0, 0.93, z1 - 0.03); grp.add(door);
 
@@ -289,23 +292,14 @@ function onShell(mesh, s, z, y, along = [1, 0], inset = 0.006) {
 }
 function buildShellFittings(M) {
   const grp = new THREE.Group();
-  const lens = new THREE.MeshStandardMaterial({ color: 0xd9d4c4, roughness: 0.6, emissive: 0x000000 });
+  const lens = [0, 1].map((i) => { const m = new THREE.MeshStandardMaterial({ color: 0xd9d6cc, roughness: 0.42, emissive: 0x000000 }); m.userData.dome = i; return m; });   // the two dome lights, captain's and first officer's
   const visorMat = new THREE.MeshPhysicalMaterial({ color: 0x3c4a3f, roughness: 0.2, transparent: true, opacity: 0.55, depthWrite: false });
   const handleMat = new THREE.MeshStandardMaterial({ color: 0x2a2e31, roughness: 0.5 });
   for (const s of [-1, 1]) {
     // dome / ceiling lights beside the overhead (measured: x 0.40-0.52, along the slope)
     const zc = 1.29; let y = 1.4; while (y < crownAt(zc) && hullHW(zc, y) > 0.46) y += 0.005;
-    const dl = rbox(0.11, 0.43, 0.012, 0.02, lens); grp.add(onShell(dl, s, zc, y, [0.94, 0.33], 0.004));
+    const dl = rbox(0.11, 0.43, 0.012, 0.02, lens[s < 0 ? 0 : 1]); grp.add(onShell(dl, s, zc, y, [0.94, 0.33], 0.004));
     const dlf = rbox(0.124, 0.444, 0.008, 0.024, M.frame); grp.add(onShell(dlf, s, zc, y, [0.94, 0.33], 0.0));
-    // sliding-window unlock handle on the aft frame of window 2
-    const h = new THREE.Group(); const hb = rbox(0.022, 0.09, 0.018, 0.006, handleMat); hb.position.z = 0.012; h.add(hb);
-    const grip = rbox(0.03, 0.03, 0.03, 0.01, handleMat); grip.position.set(0, -0.04, 0.03); h.add(grip);
-    grp.add(onShell(h, s, 0.94, 1.08, [0, 1], 0.03));
-    // oxygen mask stowage box in the side console, outboard of the seat
-    const box = new THREE.Group(); const bx = rbox(0.13, 0.16, 0.09, 0.008, M.panelDark); bx.position.z = 0.045; box.add(bx);
-    const flap = rbox(0.12, 0.07, 0.006, 0.003, M.module); flap.position.set(0, 0.04, 0.092); box.add(flap);
-    const pt = rbox(0.05, 0.016, 0.006, 0.002, new THREE.MeshStandardMaterial({ color: 0xc9cccc, roughness: 0.5 })); pt.position.set(0, -0.03, 0.093); box.add(pt);
-    box.position.set(s * (hullHW(0.72, 0.6) - 0.12), 0.56, 0.72); box.rotation.x = -Math.PI / 2; grp.add(box);
   }
   return grp;
 }
@@ -332,17 +326,11 @@ function A_LBL(s, h) {
   const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = '#e9ece8'; c.font = '700 44px Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(s, 64, 34);
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; return new THREE.Mesh(new THREE.PlaneGeometry(h * 2, h), new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false }));
 }
-export const LP_ZF = (y) => { const t = Math.min(1, Math.max(0, (y - 0.795) / 0.075)); return 0.24 + 0.095 * t * t * (3 - 2 * t); };   // front edge of the lower pillar, side view
-const LP_VE = 0.45;   // the post's flared foot merges into the lower pillar at this height (v)
-const lpAt = (s, v, u) => { const y = 0.95 - 0.148 * v; const zf = LP_ZF(y), zb = 0.47 + 0.25 * (1 - Math.cos(v * Math.PI / 2));
-  const dep = (0.072 + 0.1 * (v * v * (3 - 2 * v)));
-  const e = Math.min(Math.sin(Math.PI / 2 * Math.min(1, u / 0.1)), 1 - 0.65 * THREE.MathUtils.smoothstep(u, 0.55, 1));
-  return onHull(s, zf + (zb - zf) * u, y, Math.max(0.002, 0.004 + dep * e)); };
 function buildWindowFrames(M) {
   const grp = new THREE.Group(); const f = M.frame.clone(); f.side = THREE.DoubleSide;
   // stepped mouldings: retainer (metal), then three tiers; risers a shade darker than the ledges
   const metal = new THREE.MeshStandardMaterial({ color: 0x8f979c, roughness: 0.45, metalness: 0.6, side: THREE.DoubleSide });
-  const riser = addGrain(new THREE.MeshStandardMaterial({ color: 0x697c86, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
+  const riser = addGrain(new THREE.MeshStandardMaterial({ color: 0x63778a, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
   const screwG = new THREE.SphereGeometry(0.0024, 10, 6), screwM = new THREE.MeshStandardMaterial({ color: 0x4a5055, roughness: 0.35, metalness: 0.7 });
   const screw = (p) => { const m = new THREE.Mesh(screwG, screwM); m.position.copy(p); m.scale.set(1, 1, 1); grp.add(m); };
   const loft = (path, outs, ins, prof, matFor) => { const rings = prof.map(() => []);
@@ -376,77 +364,6 @@ function buildWindowFrames(M) {
     {
       const xA = C.clone().sub(B).normalize(), yA = B.clone().sub(A).normalize(); const zA = xA.clone().cross(yA).normalize(); if (zA.dot(nIn) < 0) zA.negate();
     }
-    const C2 = onHull(s, D.SIDE_WINDOWS.w2[4][0], D.SIDE_WINDOWS.w2[4][1], 0.0), D2 = onHull(s, D.SIDE_WINDOWS.w2[0][0], D.SIDE_WINDOWS.w2[0][1], 0.0);
-    // corner post: a straight bar of constant section between the windshield and the sliding window.
-    // Inner face flat and straight; a dark stepped side down to the windshield frame; a plain side down to the
-    // side-window glass with a metal lip. It runs straight down into the lower frame.
-    const n = 14; const L = [], R = [], Li = [], Ri = [];
-    const postSide = addGrain(new THREE.MeshStandardMaterial({ color: 0x74878f, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
-    const postDark = addGrain(new THREE.MeshStandardMaterial({ color: 0x4e5c64, roughness: 0.6, side: THREE.DoubleSide }), 'paint');
-    const T0 = -0.09, T1 = 1.0;   // the bar starts below the pane corner, buried in the lower frame
-    const eye = new THREE.Vector3(s * 0.5, 1.15, 0.92);
-    const mid = (t) => lift(Dp.clone().lerp(C, t), 0.004).lerp(D2.clone().lerp(C2, t), 0.5);
-    const m0 = mid(0.0), m1 = mid(1.0); const ua = m1.clone().sub(m0).normalize();
-    const nb = eye.clone().sub(m0.clone().lerp(m1, 0.4)); nb.addScaledVector(ua, -nb.dot(ua)).normalize();
-    let wv = ua.clone().cross(nb).normalize(); if (wv.dot(Dp.clone().sub(D2)) < 0) wv.negate();   // wv points to the windshield side
-    const BW = 0.085, BD = 0.072;
-    // below the pane corner the bar's line bends aft and down and sinks into the lower frame (the moulding with the grab handle)
-    const cAt = (tt) => m0.clone().lerp(m1, tt).addScaledVector(nb, BD * (1 - 0.55 * THREE.MathUtils.smoothstep(tt, 0.82, 1.0)));
-    const foot = lpAt(s, 0.42, 0.3); const ex = ua.clone().multiplyScalar(-0.07);
-    const P0 = cAt(0), P1 = P0.clone().add(ex), P2 = foot.clone().addScaledVector(new THREE.Vector3(s, 0, 0), 0.035);
-    for (let i = 0; i <= n; i++) { const tt = T0 + (T1 - T0) * i / n;
-      const c = cAt(tt);
-      Li.push(c.clone().addScaledVector(wv, BW / 2)); Ri.push(c.clone().addScaledVector(wv, -BW / 2));
-      if (tt >= 0) { L.push(lift(Dp.clone().lerp(C, tt), 0.004)); R.push(D2.clone().lerp(C2, tt)); }
-      else { L.push(c.clone().addScaledVector(wv, BW / 2 + 0.02).addScaledVector(nb, -BD)); R.push(c.clone().addScaledVector(wv, -BW / 2 - 0.02).addScaledVector(nb, -BD)); } }
-    const loftRows = (rows, mats) => { for (let j = 0; j < rows.length - 1; j++) { const m = stripMesh(rows[j], rows[j + 1], mats(j)); m.castShadow = m.receiveShadow = true; grp.add(m); } };
-    // inner face with rolled edges
-    { const rr = 0.008; const A2 = Li.map((p) => p.clone().addScaledVector(wv, -rr)), B2 = Ri.map((p) => p.clone().addScaledVector(wv, rr));
-      const roll = (P, Q, dir) => P.map((p, i) => p.clone().addScaledVector(dir, 0.0).addScaledVector(nb, -rr));
-      const Lr = roll(Li, null, wv), Rr = roll(Ri, null, wv);
-      loftRows([Lr, Li.map((p) => p.clone().addScaledVector(wv, -rr * 0.3).addScaledVector(nb, -rr * 0.3)), A2, B2, Ri.map((p) => p.clone().addScaledVector(wv, rr * 0.3).addScaledVector(nb, -rr * 0.3)), Rr], () => f);
-      // windshield side: dark band stepping down to the windshield frame
-      const s1 = Lr.map((p, i) => p.clone().lerp(L[i], 0.45).addScaledVector(nb, 0.012));
-      const s2 = s1.map((p, i) => p.clone().lerp(L[i], 0.35));
-      loftRows([Lr, s1, s2, L], (j) => (j === 1 ? f : postDark));
-      // side-window side: plain face down to the glass, with a metal lip
-      const g0 = R.map((p, i) => p.clone().addScaledVector(wv, -0.014)), g1 = g0.map((p) => p.clone().addScaledVector(nb, 0.006));
-      const q1 = Rr.map((p, i) => p.clone().lerp(R[i], 0.5).addScaledVector(nb, 0.008));
-      loftRows([Rr, q1, R, g1, g0], (j) => (j >= 2 ? metal : postSide));
-      grp.add(stripMesh(L, R, f)); }
-    // lower pillar: the post carries on below the sill as one moulding, widening aft as it runs down
-    // into the side wall; edges roll down onto the lining, the front edge meets the dark connector
-    { const nu = 28, nv = 40, rows = [];
-      const GL = D.GLARE, rEnd = GL.strip.faceZ + 0.03, yEnd = 0.86;   // the glareshield end occupies x < 0.87 here
-      for (let iv = 0; iv <= nv; iv++) { const v = iv / nv; const row = []; for (let iu = 0; iu <= nu; iu++) row.push(lpAt(s, v, iu / nu)); rows.push(row); }
-      { const pp = [], ix = []; const m = nu + 1; rows.forEach((r) => r.forEach((q) => pp.push(q.x, q.y, q.z)));
-        for (let i = 0; i < nv; i++) for (let k = 0; k < nu; k++) { const a = i * m + k, b = (i + 1) * m + k; ix.push(a, b, b + 1, a, b + 1, a + 1); }
-        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); g.setIndex(ix); g.computeVertexNormals();
-        const mesh = new THREE.Mesh(g, f); mesh.castShadow = mesh.receiveShadow = true; grp.add(mesh); }   // one smooth surface
-      // grab handle in a shallow recess on the lower pillar, set on its surface
-      const P0 = rows[24][16], Pu = rows[24][19], Pv = rows[28][16]; const tu = Pu.clone().sub(P0).normalize(), tv = Pv.clone().sub(P0).normalize();
-      const nn = tu.clone().cross(tv).normalize(); if (nn.x * s > 0) nn.negate();
-      const ax2 = tu.clone().add(tv).normalize(); const by = nn.clone().cross(ax2).normalize();
-      const hg = new THREE.Group(); hg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax2, by, nn)); hg.position.copy(P0);
-      const hm = new THREE.MeshStandardMaterial({ color: 0x16191c, roughness: 0.5 });
-      const hdl = rbox(0.11, 0.022, 0.018, 0.008, hm); hdl.position.z = 0.02; hg.add(hdl);
-      for (const e of [-0.045, 0.045]) { const st = rbox(0.016, 0.018, 0.03, 0.004, hm); st.position.set(e, 0, 0.004); hg.add(st); }
-      grp.add(hg); }
-    // ridge along the inner face, an eyeball outlet and the window latch fitting
-    { const fn = Ri[10].clone().sub(Li[10]).cross(Li[11].clone().sub(Li[10])).normalize(); if (fn.x * s > 0) fn.negate();
-      // reading-light control set into the post: recessed rounded panel, knurled knob, sensor, ON/OFF switch
-      { const up = Li[12].clone().lerp(Ri[12], 0.5).sub(Li[8].clone().lerp(Ri[8], 0.5)).normalize(); const xa = up.clone().cross(fn).normalize();
-        const lp = new THREE.Group(); lp.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xa, up, fn)); lp.position.copy(Li[11].clone().lerp(Ri[11], 0.5)).add(fn.clone().multiplyScalar(0.001)); grp.add(lp);
-        const dk = new THREE.MeshStandardMaterial({ color: 0x14171a, roughness: 0.5 });
-        const rim = rbox(0.05, 0.15, 0.004, 0.012, new THREE.MeshStandardMaterial({ color: 0x4f5f69, roughness: 0.55 })); rim.position.z = 0.001; lp.add(rim);
-        const pnl = rbox(0.04, 0.14, 0.003, 0.009, postSide); pnl.position.z = 0.0028; lp.add(pnl);
-        const kb = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.0095, 0.012, 24).rotateX(Math.PI / 2), dk); kb.position.set(0, 0.04, 0.009); kb.castShadow = true; lp.add(kb);
-        for (let i = 0; i < 16; i++) { const an = (i / 16) * Math.PI * 2; const r = rbox(0.0016, 0.0024, 0.012, 0.0005, dk); r.position.set(Math.cos(an) * 0.0095, 0.04 + Math.sin(an) * 0.0095, 0.009); r.rotation.z = an; lp.add(r); }
-        const arc = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0006, 6, 24, 0.9), new THREE.MeshBasicMaterial({ color: 0xe8ecef })); arc.position.set(0, 0.04, 0.0044); arc.rotation.z = 1.1; lp.add(arc);
-        const sens = new THREE.Mesh(new THREE.CircleGeometry(0.003, 16), dk); sens.position.set(0, 0.012, 0.0045); lp.add(sens);
-        const sw = rbox(0.009, 0.018, 0.005, 0.0015, dk); sw.position.set(0, -0.022, 0.0055); lp.add(sw);
-        const on = A_LBL('ON', 0.004); on.position.set(0, -0.009, 0.0047); lp.add(on); const off = A_LBL('OFF', 0.004); off.position.set(0, -0.035, 0.0047); lp.add(off); }
-      const lk = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.005, 20), new THREE.MeshStandardMaterial({ color: 0x5d6d76, roughness: 0.5 })); lk.position.copy(Li[7].clone().lerp(Ri[7], 0.5)).add(fn.clone().multiplyScalar(0.003)); lk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), fn); grp.add(lk); }
     // sill skirt under the pane's lower edge, down to the shell
     const P = [], Q = [];
     for (let i = 0; i <= 16; i++) { const t = i / 16; const e = A.clone().lerp(Dp, t); P.push(lift(e, 0.005)); Q.push(onHull(s, e.z, 0.86, 0.005)); }
@@ -457,56 +374,6 @@ function buildWindowFrames(M) {
     const P = []; for (let i = 0; i <= 14; i++) P.push(p0.clone().lerp(p1, i / 14)); const X = new THREE.Vector3(1, 0, 0);
     loft(P, P.map(() => X), P.map(() => up), [[-0.036, -0.004], [-0.036, 0.01], [-0.027, 0.012], [-0.025, 0.026], [-0.018, 0.028], [-0.016, 0.044], [0.016, 0.044], [0.018, 0.028], [0.025, 0.026], [0.027, 0.012], [0.036, 0.01], [0.036, -0.004]], (j) => (j === 5 ? f : j % 2 === 0 ? riser : f)); }
 
-  // side window frames: one moulded frame round each opening, the same piece all the way round
-  // (header, both posts, and the bottom running down onto the sill). Profile, out from the glass: a reveal
-  // into the window, a rolled inner lip, a flat face, a raised outer bead, then down onto the lining.
-  const wf = addGrain(new THREE.MeshStandardMaterial({ color: 0x7d919b, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
-  const frameRing = (poly, s, W, zClamp) => {
-    const pts = []; const step = 0.015; const skip = poly === D.SIDE_WINDOWS.w2 ? poly.length - 1 : -1;
-    for (let i = 0; i < poly.length; i++) {
-      if (i === skip) continue;
-      const [z0, y0] = poly[i], [z1, y1] = poly[(i + 1) % poly.length]; const n = Math.max(1, Math.ceil(Math.hypot(z1 - z0, y1 - y0) / step));
-      for (let k = 0; k < n; k++) pts.push([z0 + (z1 - z0) * k / n, y0 + (y1 - y0) * k / n]);
-    }
-    pts.push(skip >= 0 ? poly[skip] : pts[0]);
-    const cz = poly.reduce((a2, p) => a2 + p[0], 0) / poly.length, cy = poly.reduce((a2, p) => a2 + p[1], 0) / poly.length;
-    const PROF = [[-0.01, 0.002], [-0.01, 0.0065], [0.003, 0.008], [0.005, 0.03], [0.02, 0.033], [0.023, 0.047], [W * 0.45, 0.049], [W * 0.45 + 0.004, 0.064], [W - 0.014, 0.066], [W - 0.005, 0.058], [W, 0.04], [W + 0.01, 0.004]];
-    const rings = PROF.map(() => []);
-    let pi = 0;
-    for (const [z, y] of pts) {
-      const dz = z - cz, dy = y - cy, l = Math.hypot(dz, dy), uz = dz / l, uy = dy / l;
-      const gT = 1;   // the front end eases out of the pillar
-      let lim = W + 0.006; while (lim > 0.012 && shellCell(s * hullHW(z + uz * lim, y + uy * lim), y + uy * lim, z + uz * lim) === 'open') lim *= 0.8;
-      PROF.forEach(([o, d], k) => {
-        let oo = Math.min(o, lim), zz = z + uz * oo, yy = y + uy * oo, dd = d * gT;
-        let clamped = false;
-        if (zClamp && (zClamp[1] > 0 ? zz > zClamp[0] : zz < zClamp[0])) { zz = zClamp[0]; clamped = true; }
-        if (yy < 0.802) { yy = 0.802; clamped = true; }   // the bottom runs down onto the sill
-        if (clamped && k >= PROF.length - 3) dd = 0.064;  // a merged edge stays at face level
-        rings[k].push(onHull(s, zz, yy, dd));
-      });
-    }
-    const wfr = addGrain(new THREE.MeshStandardMaterial({ color: 0x6b7e88, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
-    for (let k = 0; k < rings.length - 1; k++) { const m = stripMesh(rings[k], rings[k + 1], k <= 1 ? metal : (k === 2 || k === 4 || k === 6) ? wfr : wf); m.castShadow = m.receiveShadow = true; grp.add(m); }
-    for (let i = 2; i < pts.length - 2; i += 4) { const [z, y] = pts[i]; const dz = z - cz, dy = y - cy, l = Math.hypot(dz, dy); screw(onHull(s, z - (dz / l) * 0.004, y - (dy / l) * 0.004, 0.0078)); }
-  };
-  for (const s of [-1, 1]) {
-    frameRing(D.SIDE_WINDOWS.w2, s, 0.12, [1.02, 1]); frameRing(D.SIDE_WINDOWS.w3, s, 0.11, [1.02, -1]);
-    // air outlet slot in the header above the sliding window, and the oval fitting on the aft post
-    const blk = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.5 });
-    grp.add(onShell(rbox(0.13, 0.011, 0.006, 0.005, blk), s, 0.8, 1.462, [1, 0], 0.066));
-    const ov = rbox(0.05, 0.1, 0.01, 0.024, blk); grp.add(onShell(ov, s, 1.02, 1.12, [0, 1], 0.065));
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.004, 16), new THREE.MeshStandardMaterial({ color: 0x050505 })); dot.position.z = 0.0052; ov.add(dot);
-    // sliding-window latch: brushed plate with screws and a black slot on the lower frame, chrome latch handle in front
-    { const pl = new THREE.Group(); const chrome = new THREE.MeshStandardMaterial({ color: 0xc4c7c8, roughness: 0.25, metalness: 0.85 });
-      const plateM = new THREE.MeshStandardMaterial({ color: 0xb6bcbf, roughness: 0.35, metalness: 0.7 });
-      pl.add(rbox(0.15, 0.05, 0.003, 0.004, plateM)); const slot = rbox(0.1, 0.009, 0.004, 0.003, blk); slot.position.set(-0.012, 0.009, 0.001); pl.add(slot);
-      for (const [x, y] of [[-0.066, 0.017], [0.066, 0.017], [-0.066, -0.017], [0.066, -0.017]]) { const sc = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.001, 12).rotateX(Math.PI / 2), chrome); sc.position.set(x, y, 0.002); pl.add(sc); }
-      { const z = 0.66, y = 0.806; pl.position.set(s * (hullHW(z, 0.8) - 0.085), y, z); pl.rotation.set(-Math.PI / 2, 0, s * Math.PI / 2); pl.rotateX(-s * 0.12); grp.add(pl); }   // lying on the sill shelf
-      const lt = new THREE.Group(); const bar = rbox(0.004, 0.03, 0.004, 0.0015, chrome); bar.position.set(-0.008, 0, 0.012); lt.add(bar); const bar2 = bar.clone(); bar2.position.x = 0.008; lt.add(bar2);
-      const top = rbox(0.02, 0.004, 0.004, 0.0015, chrome); top.position.set(0, 0.015, 0.012); lt.add(top); for (const x of [-0.008, 0.008]) { const st = rbox(0.004, 0.004, 0.012, 0.0015, chrome); st.position.set(x, -0.015, 0.006); lt.add(st); }
-      { const z = 0.76, y = 0.806; lt.position.set(s * (hullHW(z, 0.8) - 0.06), y, z); lt.rotation.set(-Math.PI / 2, 0, s * Math.PI / 2); grp.add(lt); } }
-  }
   return grp;
 }
 
@@ -522,12 +389,21 @@ function buildMainPanel(M, refs) {
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, -thick / 2); frame.add(m); return m;
   };
   const sideY0 = P.bottomSideY - P.baseY;
-  slab(-P.halfWidth, -P.centreHalf - 0.004, sideY0, P.height);
-  slab(P.centreHalf + 0.004, P.halfWidth, sideY0, P.height);
-  slab(-P.centreHalf, P.centreHalf, 0, P.height);
+  // the panel's sheets, cut out wherever a control panel sits in them (called once everything is in place)
+  const cutSheets = () => { frame.updateMatrixWorld(true); const inv = frame.matrixWorld.clone().invert(), R = []; const p = new THREE.Vector3();
+    frame.traverse((o) => { if (!o.userData.size || !o.children.some((c) => c.name === 'plate')) return; p.setFromMatrixPosition(o.matrixWorld).applyMatrix4(inv); if (p.z > 0.004) return; R.push([p.x, p.y, o.userData.size[0] / 2 + 0.0003, o.userData.size[1] / 2 + 0.0003]); });
+    const r = 0.012;
+    for (const [x0, x1, y0, y1] of [[-P.halfWidth, -P.centreHalf - 0.004, sideY0, P.height], [P.centreHalf + 0.004, P.halfWidth, sideY0, P.height], [-P.centreHalf, P.centreHalf, 0, P.height]]) {
+      const sh = new THREE.Shape(); sh.moveTo(x0 + r, y0); sh.lineTo(x1 - r, y0); sh.quadraticCurveTo(x1, y0, x1, y0 + r); sh.lineTo(x1, y1 - r); sh.quadraticCurveTo(x1, y1, x1 - r, y1); sh.lineTo(x0 + r, y1); sh.quadraticCurveTo(x0, y1, x0, y1 - r); sh.lineTo(x0, y0 + r); sh.quadraticCurveTo(x0, y0, x0 + r, y0);
+      const used = []; for (const [x, y, hw, hh] of R) { const a0 = Math.max(x0 + 0.004, x - hw), a1 = Math.min(x1 - 0.004, x + hw), b0 = Math.max(y0 + 0.004, y - hh), b1 = Math.min(y1 - 0.004, y + hh); if (a1 - a0 < 0.004 || b1 - b0 < 0.004) continue;
+        if (used.some((u) => a0 < u[1] && a1 > u[0] && b0 < u[3] && b1 > u[2])) { console.warn('main panel openings overlap', x.toFixed(3), y.toFixed(3)); continue; } used.push([a0, a1, b0, b1]);
+        const h = new THREE.Path(); h.moveTo(a0, b0); h.lineTo(a0, b1); h.lineTo(a1, b1); h.lineTo(a1, b0); h.closePath(); sh.holes.push(h); }
+      const g = new THREE.ExtrudeGeometry(sh, { depth: thick - 0.0008, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0008, bevelOffset: -0.0008, bevelSegments: 2, curveSegments: 6 }); g.translate(0, 0, -thick);
+      const m = new THREE.Mesh(g, M.panel); m.castShadow = m.receiveShadow = true; frame.add(m); } };
   // knee panels below the side panels
-  slab(-P.halfWidth, -P.centreHalf - 0.004, -0.12, sideY0 - 0.004, M.panelDark);
-  slab(P.centreHalf + 0.004, P.halfWidth, -0.12, sideY0 - 0.004, M.panelDark);
+  const kneeM = addGrain(new THREE.MeshStandardMaterial({ color: 0x2b323e, roughness: 0.78 }), 'paint');
+  slab(-P.halfWidth, -P.centreHalf - 0.004, -0.03, sideY0 - 0.004, kneeM);
+  slab(P.centreHalf + 0.004, P.halfWidth, -0.03, sideY0 - 0.004, kneeM);
 
   // display units
   refs.screens = {};
@@ -573,6 +449,8 @@ function buildMainPanel(M, refs) {
   on(MP.brakeIndicator(M, A), 0.208, 0.572, 0.0);
   // outboard lighting / loudspeaker panels
   on(MP.lightingPanel(M, refs.atlas, -1), -0.737, 0.75, 0.0); on(MP.lightingPanel(M, refs.atlas, 1), 0.737, 0.75, 0.0);
+  cutSheets();
+  { const bk = rbox(P.halfWidth * 2, 0.09, 0.01, 0.002, new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.9 })); bk.position.set(0, P.height + 0.035, -0.045); frame.add(bk); }   // closes the gap up to the glareshield
   // the lip under the PFD/ND pairs
   for (const s of [-1, 1]) { const lip = rbox(0.53, 0.035, 0.03, 0.006, M.panel); on(lip, s * 0.525, 0.62, 0.012); }
   for (const s of [-1, 1]) {
@@ -621,7 +499,7 @@ function buildGlareshield(M, refs) {
   // the control strip: a housing that stands proud of the rear face, panels on its face
   const S = G.strip; const half = S.half;
   const th = Math.atan(0.1); const cw = 0.27;
-  const hc = rbox(cw * 2, S.h + 0.006, 0.05, 0.008, new THREE.MeshStandardMaterial({ color: 0x44535c, roughness: 0.6 }));   // FCU/EFIS housing: a shade darker, so the panels still read as separate
+  const hc = rbox(cw * 2, S.h + 0.006, 0.05, 0.008, new THREE.MeshStandardMaterial({ color: 0x4d5f6e, roughness: 0.6 }));   // FCU/EFIS housing: a shade darker, so the panels still read as separate
   hc.position.set(0, S.y, S.faceZ - 0.023); grp.add(hc);
   // outboard housings: one moulded piece each side, flush with the black block, its face easing down
   // the bend and narrowing smoothly toward the window post; rounded top and bottom edges roll back
@@ -685,18 +563,6 @@ function buildGlareshield(M, refs) {
         for (let iv = 0; iv <= NV; iv++) { const v = iv / NV, y = yt + (ylo - yt) * v; row.push(new THREE.Vector3(s * x, y, S.faceZ - 0.012 - 0.04 * v * u)); }
         rows.push(row); }
       grp.add(grid(rows, jm)); }
-    // the strip between the panel's outboard edge and the side wall, below the housing: dark, closed down to the console
-    { const jm2 = new THREE.MeshStandardMaterial({ color: 0x1b1f23, roughness: 0.6, side: THREE.DoubleSide }); const q = [];
-      for (let k = 0; k <= 10; k++) { const y = 0.735 + (0.9 - 0.735) * k / 10; q.push([new THREE.Vector3(s * 0.799, y, 0.035), new THREE.Vector3(s * 0.799, y, LP_ZF(y))]); }
-      grp.add(grid(q, jm2)); }
-    const ax = xEnd, zA = zf(ax) - 0.02, yb = 0.92, yLo = 0.735, xIn = 0.813, r = 0.014;
-    const joint = new THREE.MeshStandardMaterial({ color: 0x1b1f23, roughness: 0.6, side: THREE.DoubleSide });
-    const rows = []; const nv = 24;
-    for (let iv = 0; iv <= nv; iv++) { const y = yb + (yLo - yb) * iv / nv; const zfp = LP_ZF(y) - 0.0015; const xo = Math.max(xIn + r + 0.004, hullHW(zfp, y) - 0.004);
-      const row = [new THREE.Vector3(s * xo, y, zfp)];
-      for (let k = 0; k <= 6; k++) { const t = (k / 6) * Math.PI / 2; row.push(new THREE.Vector3(s * (xIn + r - r * Math.sin(t)), y, zfp - r + r * Math.cos(t))); }
-      row.push(new THREE.Vector3(s * xIn, y, zA)); rows.push(row); }
-    for (let iv = 0; iv < nv; iv++) { const m = stripMesh(rows[iv], rows[iv + 1], joint); m.castShadow = m.receiveShadow = true; grp.add(m); }
   }
 
   return grp;
@@ -759,7 +625,7 @@ function buildPedestal(M, refs) {
     for (const sx of [-1, 1]) { const gl = A.mesh(['G', 'E', 'A', 'R'], 0.026, { px: 30, weight: 600 }, 0.008); gl.position.set(sx * 0.043, -0.004, 0.0008); g.add(gl);
       const arc = new THREE.Mesh(new THREE.TorusGeometry(0.039, 0.0007, 6, 32, 0.9), new THREE.MeshBasicMaterial({ color: 0xe8ebe6 })); arc.rotation.z = sx < 0 ? Math.PI * 0.86 : -Math.PI * 0.14; arc.position.z = 0.0008; g.add(arc); } }
   // padded side rails along the pedestal edges and the ribbed rubber bumper across its rear (as photographed)
-  const pad = new THREE.MeshStandardMaterial({ color: 0x252c38, roughness: 0.55 });
+  const pad = addGrain(new THREE.MeshStandardMaterial({ color: 0x272f3e, roughness: 0.5 }), 'leather');
   for (const s of [-1, 1]) for (const [z0, z1, hw, y] of [[P.profile[0][0] + 0.05, P.aftZ, P.halfWidth, P.profile[1][1]], [P.aftZ, P.rearZ - 0.03, P.aftHalfWidth, P.profile[2][1]]]) {
     const rail = rbox(0.03, 0.045, z1 - z0, 0.013, pad); rail.position.set(s * (hw + 0.008), y + 0.005, (z0 + z1) / 2); grp.add(rail);
   }
@@ -778,7 +644,7 @@ function buildOverheadSurround(M) {
   const grp = new THREE.Group(); const O = D.OVERHEAD;
   const F = new THREE.Vector3(0, O.front[1], O.front[0]), R = new THREE.Vector3(0, O.rear[1], O.rear[0]);
   const P = (t) => F.clone().lerp(R, t);
-  const ceil = addGrain(new THREE.MeshStandardMaterial({ color: 0x7a8e98, roughness: 0.7, side: THREE.DoubleSide }), 'lining');   // one blue-grey with the panels
+  const ceil = addGrain(new THREE.MeshStandardMaterial({ color: 0x667a89, roughness: 0.7, side: THREE.DoubleSide }), 'lining');   // one blue-grey with the panels
   dayLift(ceil);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1f2329, roughness: 0.55 });
   const edgeX = O.halfWidth + 0.035;
@@ -810,7 +676,7 @@ function buildOverheadSurround(M) {
     const seamM = new THREE.MeshStandardMaterial({ color: 0x3c4a53, roughness: 0.7 });
     for (const k of [8, 16]) { const sA = A[k].clone().lerp(Mid[k], 0.02), sB = B[k]; const pts = [A[k], Mid[k], B[k]];
       for (let j = 0; j < 2; j++) { const u = pts[j], v = pts[j + 1]; const sm = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, u.distanceTo(v), 6), seamM); sm.position.copy(u).add(v).multiplyScalar(0.5); sm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().sub(u).normalize()); grp.add(sm); } }
-    if (s > 0) { const dl = rbox(0.11, 0.3, 0.01, 0.012, new THREE.MeshStandardMaterial({ color: 0xe4e6e3, roughness: 0.4, emissive: 0x222222 })); const c = Mid[18].clone().lerp(B[18], 0.3); dl.position.copy(c); dl.lookAt(c.clone().add(new THREE.Vector3(-1, -1.2, 0))); grp.add(dl); }
+    if (s > 0) { const dl = rbox(0.11, 0.3, 0.01, 0.012, new THREE.MeshStandardMaterial({ color: 0xe4e6e3, roughness: 0.4, emissive: 0x000000 })); const c = Mid[18].clone().lerp(B[18], 0.3); dl.position.copy(c); dl.lookAt(c.clone().add(new THREE.Vector3(-1, -1.2, 0))); grp.add(dl); }
     { const pl = rbox(0.09, 0.022, 0.003, 0.002, new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.5 })); const c = Mid[12].clone().lerp(B[12], 0.45); pl.position.copy(c); pl.lookAt(c.clone().add(new THREE.Vector3(-s, -1.2, 0))); grp.add(pl); }
     // items on the fairing: two eyeball air outlets and a reading light toward the front
     for (const [tt, k] of [[0.12, 'g'], [0.3, 'g']]) {
@@ -866,7 +732,7 @@ function buildOverhead(M, refs) {
   { const bk = new THREE.Mesh(new THREE.PlaneGeometry(0.652, len + 0.02), new THREE.MeshStandardMaterial({ color: 0x0a0c0f, roughness: 0.9 })); bk.position.z = -0.0058; frame.add(bk); }
   // forward of the panels a dark padded band follows their edge (centre column deepest, the sides cut away outboard)
   // and closes to the windshield header
-  { const rub = dayLift(new THREE.MeshStandardMaterial({ color: 0x1b222c, roughness: 0.7, side: THREE.DoubleSide }));
+  { const rub = dayLift(addGrain(new THREE.MeshStandardMaterial({ color: 0x1d2430, roughness: 0.56, side: THREE.DoubleSide }), 'leather'));
     const cW = 216 * S, sIn = mainY(1222) + len / 2, sOut = mainY(1165) + len / 2;   // half width of the centre column; the side columns' forward edge, inboard and outboard
     const edgeY = (ax) => (ax < cW ? -0.058 : sIn + (sOut - sIn) * Math.min(1, (ax - cW) / (0.319 - cW)));
     const under = new THREE.Shape(); under.moveTo(-0.325, 0.06); under.lineTo(0.325, 0.06); under.lineTo(0.325, edgeY(0.32) - 0.004); under.lineTo(cW + 0.002, edgeY(cW + 1e-4) - 0.004); under.lineTo(cW + 0.002, -0.062); under.lineTo(-cW - 0.002, -0.062); under.lineTo(-cW - 0.002, edgeY(cW + 1e-4) - 0.004); under.lineTo(-0.325, edgeY(0.32) - 0.004); under.closePath();
@@ -889,6 +755,16 @@ function buildOverhead(M, refs) {
 // ---------------------------------------------------------------- side consoles, sidesticks, seats, pedals
 
 // ---------------------------------------------------------------- flight-deck equipment (A320 layout)
+// an upholstered cushion: a padded block with full, rounded sides and a stitched seam round it
+function pillow(w, h, d, mat, { e = 0.34, crown = 0.0, seam = true } = {}) {
+  const g = new THREE.SphereGeometry(1, 48, 32), p = g.attributes.position, sp = (v, k) => Math.sign(v) * Math.pow(Math.abs(v), k);
+  for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); const r = Math.hypot(x, y) || 1e-6; const q = sp(r, 0.55); x = sp(x / r, e) * q; y = sp(y / r, e) * q; const m = Math.max(1, Math.hypot(x, y) / 1.32); p.setXYZ(i, (x / m) * w / 2, (y / m) * h / 2, sp(z, 0.62) * (d / 2) * (1 + crown * (1 - x * x) * (1 - y * y))); }
+  g.computeVertexNormals(); const o = new THREE.Group(); const b = new THREE.Mesh(g, mat); b.castShadow = b.receiveShadow = true; o.add(b);
+  if (seam) { const pts = []; for (let i = 0; i < 64; i++) { const a = i / 64 * Math.PI * 2; let x = sp(Math.cos(a), e), y = sp(Math.sin(a), e); const m = Math.max(1, Math.hypot(x, y) / 1.32); pts.push(new THREE.Vector3(x / m * w / 2, y / m * h / 2, 0)); }
+    o.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, 0.0022, 6, true), PIPING)); }
+  return o;
+}
+const PIPING = new THREE.MeshStandardMaterial({ color: 0x1a2130, roughness: 0.8 });
 function cyl(r0, r1, h, mat, seg = 24) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, h, seg), mat); m.castShadow = true; m.receiveShadow = true; return m; }
 function headset(M) {
   const g = new THREE.Group(); const blk = new THREE.MeshStandardMaterial({ color: 0x17191b, roughness: 0.55 }); const pad = new THREE.MeshStandardMaterial({ color: 0x222426, roughness: 0.9 });
@@ -974,100 +850,9 @@ function buildFittings(M, refs) {
     const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.018), new THREE.MeshStandardMaterial({ color: 0x7c7466, roughness: 0.3, emissive: 0x000000 }));
     lens.rotation.x = Math.PI / 2; lens.position.set(s * 0.52, G.underY - 0.0155, G.strip.faceZ - 0.06); grp.add(lens);
   }
-  // loudspeaker grilles on the outboard main panel
-  const P = D.PANEL; const t = THREE.MathUtils.degToRad(P.tiltDeg);
-  // outboard wings of the main panel: angled back from the panel edge to the side console, carrying the octagonal
-  // loudspeaker and an air outlet, framed like the rest of the panel
-  for (const s of [-1, 1]) {
-    const yt = (y) => P.faceZ - (y - P.baseY) * Math.tan(t);
-    const iT = new THREE.Vector3(s * P.halfWidth, 0.86, yt(0.86)), iB = new THREE.Vector3(s * P.halfWidth, D.CONSOLE.topY, yt(D.CONSOLE.topY));
-    const oT = new THREE.Vector3(s * 0.96, 0.86, 0.27), oB = new THREE.Vector3(s * 0.96, D.CONSOLE.topY, 0.34);
-    const xA = oT.clone().add(oB).sub(iT).sub(iB).normalize(), yA = iT.clone().add(oT).sub(iB).sub(oB).normalize();
-    const zA = xA.clone().cross(yA).normalize(); if (zA.z < 0) zA.negate(); const yB = zA.clone().cross(xA).normalize();
-    const wg = new THREE.Group(); wg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA, yB, zA)); wg.position.copy(iT).add(iB).add(oT).add(oB).multiplyScalar(0.25); grp.add(wg);
-    const w = iT.clone().add(iB).distanceTo(oT.clone().add(oB)) / 2, h = 0.86 - D.CONSOLE.topY;
-    const body = rbox(w + 0.02, h, 0.03, 0.012, M.panel); body.position.z = -0.016; wg.add(body);
-    const fr = rbox(w - 0.03, h - 0.06, 0.004, 0.006, M.panelDark); fr.position.z = 0.0; wg.add(fr);
-    const inner = rbox(w - 0.036, h - 0.066, 0.006, 0.006, M.panel); inner.position.z = 0.001; wg.add(inner);
-    const sp = speakerGrille(0.036); sp.position.set(0, -0.06, 0.006); wg.add(sp);
-    const go = gasper(M); go.position.set(0, 0.11, 0.006); wg.add(go);
-  }
-  for (const s of [-1, 1]) {
-    // headset hanging on its hook on the post between the side windows
-    const hz = 1.02, hy = 1.3; const hook = onHull(s, hz, hy, 0.03);
-    const hk = cyl(0.006, 0.006, 0.05, M.metal, 10); hk.rotation.z = Math.PI / 2; hk.position.copy(hook); grp.add(hk);
-    const hs = headset(M); hs.position.set(hook.x - s * 0.02, hook.y - 0.01, hook.z); hs.rotation.y = Math.PI / 2; grp.add(hs);
-    // escape rope compartment above the sliding window
-    const er = new THREE.Group(); const lid = rbox(0.24, 0.07, 0.012, 0.006, M.panelDark); er.add(lid); const pl = placard(A, 'ESCAPE ROPE', 0.11, 0.022); pl.position.z = 0.008; er.add(pl);
-    grp.add(onShell(er, s, 0.74, 1.5, [1, 0], 0.012));
-    {
-      const leather = addGrain(new THREE.MeshStandardMaterial({ color: 0x1e2227, roughness: 0.55, side: THREE.DoubleSide }), 'rubber');
-      const T = [], B2 = [];
-      for (let i = 0; i <= 40; i++) { const z = 0.66 + 1.0 * i / 40; T.push(onHull(s, z, 1.5, 0.012)); B2.push(onHull(s, z, 1.42, 0.012)); }
-      grp.add(stripMesh(T, B2, leather));
-    }
-    // air outlets near the windows and on the ceiling edge
-    grp.add(onShell(gasper(M), s, 0.5, 1.5, [1, 0], 0.012)); grp.add(onShell(gasper(M), s, 1.2, 1.56, [1, 0], 0.012));
-    // reading light on the sidewall above the console
-    // side moulding under the side windows (as on the aircraft): a wide sill shelf carrying the sliding-window rail,
-    // a large face sloping down and outboard onto the side console with a recessed pocket and a long slot, closed at the front
-    {
-      const mould = addGrain(new THREE.MeshStandardMaterial({ color: 0x8b9ca6, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
-      const darkM = new THREE.MeshStandardMaterial({ color: 0x20252b, roughness: 0.7, side: THREE.DoubleSide });
-      const z0 = 0.24, z1 = 1.56, N = 44, yB = D.CONSOLE.topY + 0.004;
-      const W = [], Bt = [], Si = [], So = [];
-      for (let i = 0; i <= N; i++) {
-        const z = z0 + (z1 - z0) * i / N; const yS = 0.8;   // one level shelf, as on the aircraft
-        const xW = hullHW(z, yB) - 0.005, xI = hullHW(z, yS) - 0.19;
-        W.push(new THREE.Vector3(s * xW, yB, z));                              // foot of the face, at the wall on the console top
-        Bt.push(new THREE.Vector3(s * Math.min(xW - 0.12, hullHW(z, yB) - 0.12), yB, z));   // front edge of the foot
-        Si.push(new THREE.Vector3(s * xI, yS - 0.06, z));                     // bottom of the shelf nose (top of the sloping face)
-        So.push(new THREE.Vector3(s * (hullHW(z, yS) - 0.004), yS, z));        // shelf meets the wall under the window
-      }
-      // thick rounded nose: bulges inboard, then the shelf top rises gently to the wall
-      const Sm = Si.map((p) => new THREE.Vector3(p.x - s * 0.012, p.y + 0.03, p.z));
-      const SiT = Si.map((p) => new THREE.Vector3(p.x + s * 0.004, p.y + 0.054, p.z));
-      grp.add(stripMesh(Bt, Si, mould), stripMesh(Si, Sm, mould), stripMesh(Sm, SiT, mould), stripMesh(SiT, So, mould), stripMesh(W, Bt, mould));
-      // front end cap
-      { const g = new THREE.BufferGeometry().setFromPoints([W[0], Bt[0], Si[0], W[0], Si[0], So[0], Si[0], Sm[0], So[0], Sm[0], SiT[0], So[0]]); g.computeVertexNormals(); grp.add(new THREE.Mesh(g, mould)); }
-      // recessed pocket on the sloping face, aft of the sidestick
-      const face = (i, u) => Bt[i].clone().lerp(Si[i], u);
-      const nI = (i) => { const a = Si[i].clone().sub(Bt[i]), b = Bt[Math.min(i + 1, N)].clone().sub(Bt[i]); const n = a.cross(b).normalize(); return n.x * s > 0 ? n.negate() : n; };
-      const i0 = Math.round(N * (0.86 - z0) / (z1 - z0)), i1 = Math.round(N * (1.16 - z0) / (z1 - z0));
-      const PT = [], PB = []; for (let i = i0; i <= i1; i++) { const k = (i - i0) / (i1 - i0); const off = nI(i).multiplyScalar(-0.004); PT.push(face(i, 0.82 - 0.12 * k).add(off)); PB.push(face(i, 0.25 + 0.1 * k).add(off)); }
-      grp.add(stripMesh(PB, PT, darkM));
-      // long slot near the top of the face, over the sidestick
-      const j0 = Math.round(N * (0.36 - z0) / (z1 - z0)), j1 = Math.round(N * (0.78 - z0) / (z1 - z0));
-      const ST = [], SB = []; for (let i = j0; i <= j1; i++) { const off = nI(i).multiplyScalar(-0.003); ST.push(face(i, 0.8).add(off)); SB.push(face(i, 0.72).add(off)); }
-      grp.add(stripMesh(SB, ST, darkM));
-      // sliding-window rail on the shelf, and the window handle
-      const r0 = So[Math.round(N * (0.3 - z0) / (z1 - z0))].clone(), r1 = So[Math.round(N * (1.0 - z0) / (z1 - z0))].clone();
-      for (const r of [r0, r1]) { r.x -= s * 0.05; r.y += 0.012; }
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, r0.distanceTo(r1), 16), new THREE.MeshStandardMaterial({ color: 0xa08a52, roughness: 0.35, metalness: 0.7 }));
-      rail.position.copy(r0).add(r1).multiplyScalar(0.5); rail.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), r1.clone().sub(r0).normalize()); grp.add(rail);
-      const hd = rbox(0.03, 0.022, 0.1, 0.008, mould); hd.position.copy(r0.clone().lerp(r1, 0.55)).add(new THREE.Vector3(-s * 0.02, 0.012, 0)); grp.add(hd);
-    }
-    // map / document pocket and flashlight on the sidewall beside the seat
-    const pocket = new THREE.Group(); const pk = rbox(0.3, 0.16, 0.05, 0.01, M.panelDark); pk.position.z = 0.025; pocket.add(pk);
-    const lip = rbox(0.3, 0.02, 0.06, 0.006, M.module); lip.position.set(0, 0.075, 0.03); pocket.add(lip); grp.add(onShell(pocket, s, 1.0, 0.68, [1, 0], 0.0));
-    const fls = flashlight(); grp.add(onShell(fls, s, 1.38, 0.62, [0, 1], 0.03));
-  }
-  // footwells: ribbed rudder pedals on their arms, the pedal housing with its PULL TO ADJUST handle
-  { const ribTex = (() => { const cv = document.createElement('canvas'); cv.width = 64; cv.height = 256; const c = cv.getContext('2d'); c.fillStyle = '#4a5560'; c.fillRect(0, 0, 64, 256); c.fillStyle = '#2b333b'; for (let y = 0; y < 256; y += 8) c.fillRect(0, y, 64, 3); const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; return tx; })();
-    const pedM = new THREE.MeshStandardMaterial({ map: ribTex, roughness: 0.7 }); const blk = new THREE.MeshStandardMaterial({ color: 0x15181b, roughness: 0.5 });
-    for (const s of [-1, 1]) {
-      for (const p of [-1, 1]) { const ped = rbox(0.09, 0.22, 0.016, 0.008, pedM); ped.position.set(s * D.SEAT_X + p * 0.1, 0.2, 0.02); ped.rotation.x = -0.45; grp.add(ped);
-        const arm = rbox(0.02, 0.16, 0.02, 0.005, blk); arm.position.set(s * D.SEAT_X + p * 0.1, 0.32, -0.04); arm.rotation.x = 0.6; grp.add(arm); }
-      const hous = rbox(0.11, 0.3, 0.12, 0.02, blk); hous.position.set(s * D.SEAT_X, 0.18, -0.06); grp.add(hous);
-      const hdl = new THREE.Group(); const t1 = rbox(0.05, 0.016, 0.012, 0.004, blk); t1.position.y = 0.03; hdl.add(t1); const st = rbox(0.012, 0.05, 0.01, 0.003, blk); hdl.add(st);
-      const lab = placard(A, 'PULL TO ADJUST', 0.045, 0.012, '#15181b', '#e8ebe6'); lab.position.set(0, 0.03, 0.007); hdl.add(lab);
-      const disk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.006, 32).rotateX(Math.PI / 2), blk); disk.position.z = -0.006; hdl.add(disk);
-      hdl.position.set(s * D.SEAT_X, 0.36, 0.0); hdl.rotation.x = -0.5; grp.add(hdl);
-    }
-  }
   // rear area behind the seats (as photographed): portable extinguisher compartment, L/G PINS box, gloves, document holder
   { const zr2 = D.REAR_WALL_Z - 0.02;
-    const pfe = placard(A, 'PORTABLE FIRE EXTIN', 0.16, 0.014, '#b3261e', '#f3f0e8'); pfe.position.set(0.86, 0.5, 1.45); pfe.rotation.y = -Math.PI / 2; grp.add(pfe);
+    const pfe = placard(A, 'PORTABLE FIRE EXTIN', 0.16, 0.014, '#b3261e', '#f3f0e8'); pfe.position.set(0.8945, 0.43, 1.58); pfe.rotation.y = -Math.PI / 2; grp.add(pfe);
     const lgp = new THREE.Group(); const bx = rbox(0.3, 0.12, 0.25, 0.01, M.panelDark); lgp.add(bx); const lp = placard(A, 'L/G PINS', 0.09, 0.024); lp.position.set(0, 0, 0.127); lgp.add(lp);
     lgp.position.set(-0.85, 0.07, 1.75); grp.add(lgp);
     const glv = new THREE.Group(); const pouch = rbox(0.16, 0.24, 0.03, 0.02, new THREE.MeshStandardMaterial({ color: 0x1a1d21, roughness: 0.8 })); glv.add(pouch); const gp = placard(A, 'GLOVES', 0.08, 0.02); gp.position.z = 0.017; gp.rotation.z = 0.5; glv.add(gp);
@@ -1098,40 +883,8 @@ function buildFittings(M, refs) {
 }
 
 function buildConsolesAndSeats(M, refs) {
-  const grp = new THREE.Group(); const C = D.CONSOLE;
+  const grp = new THREE.Group();
   for (const s of [-1, 1]) {
-    // lateral console: chamfered front corner, inner face angled outboard toward the seat, top rising to the wall
-    const outer = hullHW((C.z0 + C.z1) / 2, C.topY) + 0.05, ix = C.innerX;
-    const plan = [[ix + 0.07, C.z0], [outer, C.z0], [outer, C.z1], [ix + 0.13, C.z1], [ix + 0.02, C.z0 + 0.3], [ix, C.z0 + 0.22], [ix, C.z0 + 0.07]];
-    const sh = new THREE.Shape(plan.map(([x, z]) => new THREE.Vector2(s * x, -z)));
-    const conGeo = new THREE.ExtrudeGeometry(sh, { depth: C.topY, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelOffset: -0.006, bevelSegments: 2 }).rotateX(-Math.PI / 2);
-    const conMat = M.panelDark.clone(); conMat.side = THREE.DoubleSide;
-    const con = new THREE.Mesh(conGeo, conMat); con.castShadow = con.receiveShadow = true; grp.add(con);
-    const topSh = new THREE.Shape(plan.map(([x, z]) => new THREE.Vector2(s * x, -z)));
-    const top = new THREE.Mesh(new THREE.ExtrudeGeometry(topSh, { depth: 0.01, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelOffset: -0.003, bevelSegments: 2 }).rotateX(-Math.PI / 2), M.consoleTop);
-    top.position.y = C.topY; top.receiveShadow = true; grp.add(top);
-    // raised sidestick housing with a sloped front, the stick mounted on its top
-    const hous = new THREE.Group(); hous.position.set(s * D.SIDESTICK.x, C.topY + 0.01, D.SIDESTICK.z); grp.add(hous);
-    const hb = rbox(0.17, 0.05, 0.24, 0.012, M.panelDark); hb.position.set(0, 0.025, 0.01); hous.add(hb);
-    const ramp = rbox(0.17, 0.05, 0.08, 0.012, M.panelDark); ramp.position.set(0, 0.012, -0.12); ramp.rotation.x = 0.5; hous.add(ramp);
-    const deck = rbox(0.15, 0.006, 0.2, 0.003, M.consoleTop); deck.position.set(0, 0.051, 0.01); hous.add(deck);
-    // sidestick
-    const st = makeSidestick(M, s);
-    st.position.set(s * D.SIDESTICK.x, C.topY + 0.064, D.SIDESTICK.z); grp.add(st);
-    refs[s < 0 ? 'sidestickCpt' : 'sidestickFo'] = st;
-    // nosewheel steering tiller, outboard and slightly forward of the sidestick
-    const til = makeTiller(M); til.position.set(s * (D.TILLER.x + 0.04), C.topY + 0.012, D.SIDESTICK.z + 0.06); grp.add(til); refs[s < 0 ? 'tillerCpt' : 'tillerFo'] = til;
-    // folding table stowed in front of the console
-    const tbl = rbox(0.3, 0.012, 0.2, 0.004, M.module); tbl.position.set(s * 0.82, C.topY - 0.06, -0.02); tbl.rotation.z = s * 0.06; grp.add(tbl);
-    const clip = rbox(0.22, 0.01, 0.02, 0.003, M.metal); clip.position.set(s * 0.82, C.topY - 0.05, -0.1); grp.add(clip);
-    // aft lateral console beside the seat: cup holder, ashtray, stowage
-    const az0 = C.z1, az1 = 1.32, ain = 0.86, aout = hullHW((az0 + az1) / 2, 0.45) + 0.05, aTop = 0.46;
-    const acon = rbox(aout - ain, aTop, az1 - az0, 0.02, M.panelDark); acon.position.set(s * (ain + aout) / 2, aTop / 2, (az0 + az1) / 2); grp.add(acon);
-    const atop = rbox(aout - ain - 0.02, 0.01, az1 - az0 - 0.02, 0.004, M.consoleTop); atop.position.set(s * (ain + aout) / 2, aTop + 0.005, (az0 + az1) / 2); grp.add(atop);
-    const cup = cyl(0.04, 0.04, 0.012, new THREE.MeshStandardMaterial({ color: 0x0f1011, roughness: 0.8 }), 28); cup.position.set(s * (ain + 0.08), aTop + 0.006, az0 + 0.12); grp.add(cup);
-    const cupR = new THREE.Mesh(new THREE.TorusGeometry(0.041, 0.004, 8, 28), M.metal); cupR.rotation.x = Math.PI / 2; cupR.position.set(s * (ain + 0.08), aTop + 0.012, az0 + 0.12); grp.add(cupR);
-    const ash = rbox(0.08, 0.012, 0.06, 0.004, M.metal); ash.position.set(s * (ain + 0.2), aTop + 0.012, az0 + 0.12); grp.add(ash);
-
     // pilot seat (measured): cushion top 0.43 m, z 0.72-1.05; raked back to 0.97 m; separate
     // headrest to 1.23 m; short armrests at 0.6 m; single central column on floor tracks
     const seat = new THREE.Group(); const S = D.SEAT;
@@ -1139,27 +892,23 @@ function buildConsolesAndSeats(M, refs) {
     const foot = rbox(0.26, 0.05, 0.22, 0.012, M.seatShell); foot.position.set(0, 0.05, 0.165); seat.add(foot);
     const col = rbox(0.17, 0.27, 0.11, 0.02, M.seatShell); col.position.set(0, 0.19, 0.165); seat.add(col);
     const frame = rbox(0.46, 0.06, 0.34, 0.02, M.seatShell); frame.position.set(0, 0.33, 0.0); seat.add(frame);
-    const cush = rbox(0.42, 0.07, 0.33, 0.03, M.seatBlue); cush.position.set(0, 0.39, -0.005); cush.rotation.x = -0.06; seat.add(cush);
+    const cush = pillow(0.43, 0.36, 0.1, M.seatBlue, { e: 0.42, crown: 0.12 }); cush.rotation.order = 'XYZ'; cush.position.set(0, 0.39, -0.005); cush.rotation.x = -Math.PI / 2 - 0.06; seat.add(cush);
     const backG = new THREE.Group(); backG.position.set(0, 0.40, 0.17); backG.rotation.x = 0.23; seat.add(backG);
     const shell = rbox(0.40, 0.57, 0.09, 0.03, M.seatShell); shell.position.set(0, 0.285, 0.02); backG.add(shell);
-    const pad = rbox(0.34, 0.5, 0.04, 0.02, M.seatBlue); pad.position.set(0, 0.29, -0.035); backG.add(pad);
+    const pad = pillow(0.36, 0.54, 0.075, M.seatFabric, { e: 0.4, crown: 0.15 }); pad.position.set(0, 0.29, -0.035); backG.add(pad);
     const vest = rbox(0.075, 0.026, 0.006, 0.003, new THREE.MeshStandardMaterial({ color: 0xb3261e, roughness: 0.5 })); vest.position.set(0, 0.47, 0.067); backG.add(vest);
     const vl = refs.atlas.mesh('LIFE VEST', 0.012, { px: 32, weight: 600, color: '#f2efe8' }, 0.068); vl.position.set(0, 0.47, 0.0705); backG.add(vl);
     const post = rbox(0.03, 0.06, 0.03, 0.008, M.metal); post.position.set(0, 0.6, 0.02); backG.add(post);
-    const head = rbox(0.31, 0.22, 0.09, 0.04, M.seatFabric); head.position.set(0, 0.72, 0.01); backG.add(head);
-    const headTop = rbox(0.29, 0.02, 0.07, 0.008, M.seatBlue); headTop.position.set(0, 0.825, 0.0); backG.add(headTop);
+    const head = pillow(0.35, 0.235, 0.13, M.seatFabric, { e: 0.44, crown: 0.16 }); head.position.set(0, 0.72, 0.01); backG.add(head);
+    
     for (const a of [-1, 1]) {
-      const arm = rbox(0.05, 0.045, 0.24, 0.018, M.seatShell); arm.position.set(a * 0.25, 0.58, 0.08); seat.add(arm);
-      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 16).rotateZ(Math.PI / 2), M.trim); knob.position.set(a * 0.25, 0.585, -0.045); seat.add(knob);
+      const arm = rbox(0.062, 0.052, 0.32, 0.02, M.seatFabric); arm.position.set(a * 0.255, 0.585, 0.045); arm.rotation.x = -0.05; seat.add(arm);
+      const under = rbox(0.05, 0.028, 0.29, 0.01, M.seatShell); under.position.set(a * 0.255, 0.552, 0.055); under.rotation.x = -0.05; seat.add(under);
+      const knob = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.02, 24).rotateZ(Math.PI / 2), M.rubber); knob.position.set(a * 0.288, 0.556, -0.05); seat.add(knob);
       const stay = rbox(0.03, 0.17, 0.03, 0.008, M.seatShell); stay.position.set(a * 0.25, 0.49, 0.17); seat.add(stay);
     }
     seat.position.set(s * D.SEAT_X, 0, 0.885); grp.add(seat);
 
-    // rudder pedals under the panel
-    for (const p of [-1, 1]) {
-      const pedal = rbox(0.07, 0.17, 0.02, 0.008, M.panelDark);
-      pedal.position.set(s * D.SEAT_X + p * 0.11, 0.18, -0.05); pedal.rotation.x = -0.45; grp.add(pedal);
-    }
   }
   return grp;
 }
@@ -1244,7 +993,7 @@ export function buildCockpit(scene) {
   const M = finish(makeMaterials()); const refs = { atlas: new LabelAtlas(2048) };
   const root = new THREE.Group(); root.name = 'cockpit';
   root.add(buildShell(M), buildMainPanel(M, refs), buildGlareshield(M, refs), buildPedestal(M, refs),
-    buildOverhead(M, refs), buildOverheadSurround(M), buildConsolesAndSeats(M, refs), buildFittings(M, refs));
+    buildOverhead(M, refs), buildOverheadSurround(M), buildConsolesAndSeats(M, refs), buildFittings(M, refs), buildSides(M, refs));
   root.traverse((o) => { if (o.isMesh && o.material !== M.glass) { o.castShadow ??= true; o.receiveShadow = true; } });
   scene.add(root);
   // the outside (airport, city, sky) is its own world drawn behind the cockpit: src/world/world.js

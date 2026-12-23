@@ -13,7 +13,7 @@ import { AtcPilot } from '../audio/atcPilot.js';
 import { Checklist } from './checklist.js';
 import { paintDisplays } from './displays.js';
 import { loadFonts } from './labels.js';
-import { applySkyOcclusion, NIGHT_U } from './skyocc.js';
+import { applySkyOcclusion, NIGHT_U, DAYLIFT } from './skyocc.js';
 import { Sim } from './sim/sim.js';
 import { Systems } from './sim/systems.js';
 import { Interaction } from './sim/interact.js';
@@ -26,7 +26,6 @@ import { World } from '../world/world.js';
 import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
-import { DAYLIFT } from './parts/realpanel.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
@@ -302,7 +301,7 @@ function lightCockpit(dt) {
   NIGHT_U.value = night ? 1 : 0; const ev = night ? envNight : envDay; if (scene.environment !== ev) scene.environment = ev;
   // the reflections follow the lamps that make them: none in a dark, unpowered aircraft
   scene.environmentIntensity = night ? 0.02 + 0.5 * (lighting?.glow || 0) : Math.max(0.03, 0.5 * Math.min(1.3, kk)); bounce.color.setHex(night ? 0xe8c9a6 : 0xe9e3d8); bounce.position.set(0, night ? 1.18 : 0.75, night ? 1.04 : 0.75); bounce.distance = night ? 1.3 : 2.6;   // night: the panels' own glow on the overhead
-  DAYLIFT.value = night ? 0.06 * (lighting?.glow || 0) : 2.5 * Math.min(1.15, kk);
+  DAYLIFT.value = night ? 0.06 * (lighting?.glow || 0) : 3.1 * Math.min(1.15, kk);
   bounce.intensity = Math.max(night ? 0.15 * (lighting?.glow || 0) + 0.002 : 0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
@@ -525,7 +524,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '23-Dec-j';
+{ const BUILD = '23-Dec-k';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

@@ -42,7 +42,7 @@ const aL = (p) => kit(p, (x) => 168 + x / 2.6, (y) => y / 2.6), aR = (p) => kit(
 function fire() { const K = cen('fire', 712), { c, T, b, r, l } = K; const out = [];
   for (const [n, x, a1, a2, tx] of [['ENG 1', 237, 82, 393, 82], ['ENG 2', 885, 731, 1041, 1041]]) { const id = n.replace(' ', '');
     out.push(T(x, 32, n, 5.4), b(x, 106, 'FIRE', 'PUSH', 'fire' + id, { guard: 'fire', w: 54, h: 31 }), c(a1, 27, 'AGENT 1'), b(a1, 70, 'SQUIB', 'DISCH', 'agent1' + id), c(a2, 27, 'AGENT 2'), b(a2, 70, 'SQUIB', 'DISCH', 'agent2' + id), c(tx, 117, 'TEST', 2.1), r(tx, 143, 'test' + id, 5.6)); }
-  out.push(T(562, 14, 'APU', 5.0), b(562, 84, 'FIRE', 'PUSH', 'fireAPU', { guard: 'fire', w: 54, h: 31 }), b(481, 156, 'SQUIB', 'DISCH', 'agentAPU', { h: 17, w: 17.6 }), K.sm(548, 158, 'AGENT'), K.sm(640, 139, 'TEST'), r(641, 160, 'testAPU', 5.6), l([[438, 18], [438, 152]]), l([[678, 18], [678, 152]]), l([[52, 178], [440, 178]]), l([[525, 178], [1074, 178]]));
+  out.push(T(562, 14, 'APU', 5.0), b(562, 75, 'FIRE', 'PUSH', 'fireAPU', { guard: 'fire', w: 54, h: 27 }), b(481, 147, 'SQUIB', 'DISCH', 'agentAPU', { h: 15.8, w: 17.6 }), K.sm(548, 158, 'AGENT'), K.sm(640, 128, 'TEST'), r(641, 151, 'testAPU', 5.4), l([[438, 18], [438, 152]]), l([[678, 18], [678, 152]]), l([[52, 178], [440, 178]]), l([[525, 178], [1074, 178]]));
   return [...out, ...K.v(22, 90, 'FIRE', 3.1, 4.6), ...K.v(1104, 90, 'FIRE', 3.1, 4.6), l([[42, 40], [42, 140]]), l([[1084, 40], [1084, 140]])]; }
 function hyd() { const K = cen('hyd', 782.5), { c, b, G, a, br } = K; return [
   K.box(235, 17, 'GREEN'), K.box(566, 17, 'BLUE'), K.box(891, 17, 'YELLOW'),

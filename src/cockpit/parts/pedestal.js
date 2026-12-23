@@ -28,8 +28,8 @@ export function ecamControlPanel(M, A) {
     { t: 'pb', x: 0.07, y: 0.04, w: 0.022, h: 0.012, legends: ['EMER', 'CANC'], cols: ['#c9ccc8', '#c9ccc8'], guard: 'clear', id: 'EMERCANC' },
   ];
   const pages = [['ENG', 'BLEED', 'PRESS', 'ELEC', 'HYD', 'FUEL'], ['APU', 'COND', 'DOOR', 'WHEEL', 'F/CTL', 'ALL']];
-  pages.forEach((row, r) => row.forEach((s, i) => items.push({ t: 'key', x: -0.032 + i * 0.024, y: 0.018 - r * 0.02, w: 0.02, h: 0.013, s, id: 'ecp_' + s })));
-  [['CLR', -0.032], ['STS', 0.022], ['RCL', 0.046], ['CLR', 0.088]].forEach(([s, x], i) => items.push({ t: 'key', x, y: -0.036, w: 0.02, h: 0.013, s, id: 'ecp_' + s + i }));
+  pages.forEach((row, r) => row.forEach((s, i) => items.push({ t: 'key', x: -0.034 + i * 0.0226, y: 0.018 - r * 0.02, w: 0.0188, h: 0.013, s, id: 'ecp_' + s })));
+  [['CLR', -0.034], ['STS', 0.0112], ['RCL', 0.0338], ['CLR', 0.079]].forEach(([s, x], i) => items.push({ t: 'key', x, y: -0.036, w: 0.0188, h: 0.013, s, id: 'ecp_' + s + i }));
   return buildPanel({ w: 0.19, h: 0.115, items, name: 'ecamCP' }, M, A);
 }
 
@@ -220,7 +220,7 @@ export function parkBrakePanel(M, A) {
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.006, 32).rotateX(Math.PI / 2), M.panelDark); base.position.z = 0.003; h.add(base);
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.014, 12).rotateX(Math.PI / 2), M.metal); stem.position.z = 0.012; h.add(stem);
   const bar = rbox(0.016, 0.06, 0.016, 0.005, new THREE.MeshStandardMaterial({ color: 0x111315, roughness: 0.3 })); bar.position.set(0, 0.012, 0.022); h.add(bar);   // black handle lettered PARK BRK
-  const pl = A.mesh('PARK BRK', 0.009, { px: 40, weight: 600, color: '#f2f2ee' }, 0.055); pl.rotation.z = -Math.PI / 2; pl.position.set(0, 0.012, 0.0305); h.add(pl);
+  const pl = A.mesh('PARK BRK', 0.009, { px: 40, weight: 600, color: '#f2f2ee' }, 0.055); pl.rotation.z = Math.PI / 2; pl.position.set(0, 0.012, 0.0305); h.add(pl);
   { const fin = new THREE.Mesh(new THREE.ConeGeometry(0.006, 0.022, 4).rotateZ(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xb7bbbe, roughness: 0.35, metalness: 0.4 })); fin.scale.z = 0.4; fin.position.set(0.016, -0.004, 0.024); h.add(fin); }   // grey pointer
   h.position.set(0.026, -0.004, 0); p.add(h); p.userData.handle = h;
   return p;

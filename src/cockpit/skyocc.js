@@ -10,6 +10,8 @@ import * as THREE from 'three';
 // 0 by day .. 1 at night. At night the reflections are of the cockpit's own lamps and screens (main.js nightEnv), which
 // reach everywhere, so the window-sky occlusion lets go of them
 export const NIGHT_U = { value: 0 };
+// daylight that has bounced round the flight deck (0 at night), and the two ceiling dome lamps (captain's, first officer's)
+export const DAYLIFT = { value: 0 }, DOME_U = { value: new THREE.Vector2() };
 const GLSL = /* glsl */`
 #ifndef NIGHT_K
 #define NIGHT_K
@@ -21,9 +23,8 @@ float aperture(vec3 p, vec3 n, vec3 c, vec3 m, float A) {
   return A * max(dot(n, d), 0.0) * max(dot(m, -d), 0.0) / (3.14159 * r2 + A);
 }
 float glareBlock(vec3 p, vec3 c) {   // the glareshield cap (y ~0.95, rear edge z ~0.33) shades everything below it
-  if (p.y > 0.94) return 1.0;
   float t = (0.95 - p.y) / max(c.y - p.y, 1e-3); float zc = p.z + t * (c.z - p.z); float xc = abs(p.x + t * (c.x - p.x));
-  return xc > 0.9 ? 1.0 : smoothstep(0.26, 0.4, zc);
+  return mix(mix(smoothstep(0.26, 0.4, zc), 1.0, smoothstep(0.82, 0.94, xc)), 1.0, smoothstep(0.9, 0.95, p.y));
 }
 float skyVis(vec3 p, vec3 n) {
   if (length(p - vec3(0.0, 1.0, 0.6)) > 4.0) return 1.0;   // outside world: unoccluded
@@ -38,6 +39,27 @@ float skyVis(vec3 p, vec3 n) {
   }
   // surfaces facing down (overhead, glareshield underside) see the sunlit pedestal, seats and floor: bounce light
   return clamp(F * 4.5 + max(-n.y, 0.0) * 0.85 * smoothstep(1.0, 1.35, p.y), 0.0, 1.0);
+}
+uniform float uRoom; uniform vec2 uDome;
+float underHood(vec3 p, vec3 n) { return smoothstep(0.1, 0.5, n.z) * (1.0 - smoothstep(0.17, 0.27, p.z)) * (1.0 - smoothstep(0.72, 0.84, abs(p.x))) * (1.0 - smoothstep(0.93, 0.97, p.y)); }
+float roomLight(vec3 p, vec3 n) {   // broad light from the windscreen and side windows after a bounce or two; dim low down and up under the hood
+  vec3 a = normalize(vec3(p.x * 0.4, 1.25, 0.0) - p), l = normalize(vec3(-1.0, 1.2, 0.95) - p), r = normalize(vec3(1.0, 1.2, 0.95) - p);
+  float k = 0.24 + 0.34 * max(0.0, dot(n, a)) + 0.36 * (max(0.0, dot(n, l)) + max(0.0, dot(n, r))) + 0.08 * n.y;
+  k *= mix(0.2, 1.0, smoothstep(0.08, 0.6, p.y));                                                            // floor
+  k *= mix(0.3, 1.0, smoothstep(0.1, 0.42, p.z + max(0.0, p.y - 0.42) * 2.2));                               // footwells
+  k *= 1.0 - 0.5 * underHood(p, n) * smoothstep(0.72, 0.9, p.y);                    // under the glareshield
+  return max(0.0, k);
+}
+float overheadLight(vec3 n) {   // the overhead faces down and forward: it sees the sunlit seats, floor and glareshield
+  float k = max(0.0, 0.5 + 0.34 * dot(n, normalize(vec3(0.0, -0.55, -0.8))) - 0.2 * n.y); return k * k;
+}
+vec3 domeLight(vec3 p, vec3 n) {   // two frosted lamps in the ceiling each side of the overhead: wide, soft, almost shadowless
+  float e = 0.0;
+  for (int s = 0; s < 2; s++) { float lv = s == 0 ? uDome.x : uDome.y; if (lv <= 0.0) continue;
+    vec3 d = vec3(s == 0 ? -0.46 : 0.46, 1.74, 1.29) - p; float r2 = dot(d, d); d *= inversesqrt(r2 + 1e-4);
+    e += lv * (max(0.0, dot(n, d) * 0.8 + 0.2) * max(0.0, d.y * 0.85 + 0.15) / (0.42 + r2) + 0.10 + 0.05 * max(0.0, -n.y)); }   // direct, then what comes back off walls, seats and floor
+  e *= 1.0 - 0.45 * underHood(p, n) * smoothstep(0.76, 0.92, p.y);
+  return e * mix(0.35, 1.0, smoothstep(0.05, 0.5, p.y)) * vec3(1.0, 0.90, 0.74);
 }`;
 
 export function applySkyOcclusion(root, { floor = 0.3, spec = 0.12 } = {}) {
@@ -46,9 +68,9 @@ export function applySkyOcclusion(root, { floor = 0.3, spec = 0.12 } = {}) {
     const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
     for (const m of mats) {
       if (done.has(m) || !(m.isMeshStandardMaterial) || m.userData.skyocc) continue; done.add(m); m.userData.skyocc = true;
-      const prev = m.onBeforeCompile; const prevKey = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
+      const over = !!m.userData.lift, lift = !m.isMeshPhysicalMaterial; const prev = m.onBeforeCompile; const prevKey = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
       m.onBeforeCompile = (sh, r) => {
-        if (prev) prev.call(m, sh, r); sh.uniforms.uNightK = NIGHT_U;
+        if (prev) prev.call(m, sh, r); sh.uniforms.uNightK = NIGHT_U; sh.uniforms.uRoom = DAYLIFT; sh.uniforms.uDome = DOME_U;
         sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSkyP;')
           .replace('#include <project_vertex>', `#include <project_vertex>
             { vec4 sp = vec4(transformed, 1.0);
@@ -59,9 +81,12 @@ export function applySkyOcclusion(root, { floor = 0.3, spec = 0.12 } = {}) {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL)
           .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
             { float sv = skyVis(vSkyP, inverseTransformDirection(normal, viewMatrix));
-              irradiance *= mix(${floor.toFixed(3)}, 1.0, sv); iblIrradiance *= mix(${floor.toFixed(3)}, 1.0, sv); radiance *= mix(mix(${spec.toFixed(3)}, 1.0, sv), 1.0, uNightK * 0.85); }`);
+              irradiance *= mix(${floor.toFixed(3)}, 1.0, sv); iblIrradiance *= mix(${floor.toFixed(3)}, 1.0, sv); radiance *= mix(mix(${spec.toFixed(3)}, 1.0, sv), 1.0, uNightK * 0.85); }`)
+          .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+            { vec3 rn = inverseTransformDirection(normal, viewMatrix); vec3 add = domeLight(vSkyP, rn)${lift ? ' + uRoom * vec3(1.02, 1.0, 0.98) * mix(roomLight(vSkyP, rn) * 0.95, overheadLight(rn), ' + (over ? 'smoothstep(1.2, 1.32, vSkyP.y)' : '0.0') + ')' : ''};
+              reflectedLight.indirectDiffuse += diffuseColor.rgb * add; }`);
       };
-      m.customProgramCacheKey = () => prevKey() + '|skyocc';
+      m.customProgramCacheKey = () => prevKey() + '|skyocc' + (lift ? 'L' : '') + (over ? 'O' : '');
       m.needsUpdate = true;
     }
   });

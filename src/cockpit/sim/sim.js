@@ -110,7 +110,7 @@ export class Sim {
         const a = it.range || (it.ticks && it.ticks.length === 2 ? it.ticks : [-(it.arc ?? 130), it.arc ?? 130]);
         this.animate(o.rotation, 'z', -(a[0] + (a[1] - a[0]) * c.value) * D2R, now, 14); break;
       }
-      case 'alt': {   // an alternate-action button pushed in stays a little deeper than one that is out
+      case 'alt': case 'latch': case 'radio': {   // an alternate-action button pushed in stays a little deeper than one that is out
         const cap = o.userData.cap; if (!cap || !o.userData.deep) break; cap.userData.z0 = c.value ? -o.userData.deep : 0; this.animate(cap.position, 'z', cap.userData.z0, now, 22); break;
       }
       case 'spring': this.animate(o.rotation, 'z', -(c.value * 30) * D2R, now, 14); break;
@@ -127,7 +127,8 @@ export class Sim {
   }
   pushAnim(c, sgn = 1) {   // brief press-in of a cap / knob
     const t = c.obj.userData.cap || c.obj; const z0 = t.userData.z0 ?? (t.userData.z0 = t.position.z);
-    t.position.z = z0 - 0.0009 * sgn; t.scale.setScalar(sgn > 0 ? 0.97 : 1); this.animate(t.position, 'z', z0, false, 10); this.animate(t.scale, 'x', 1, false, 10); this.animate(t.scale, 'y', 1, false, 10);
+    const deep = c.obj.userData.deep;   // flush buttons go right down and come back to where their state leaves them
+    t.position.z = z0 - (deep ? Math.max(0.0004, deep * 1.35 + z0) : 0.0009) * sgn; if (!deep) t.scale.setScalar(sgn > 0 ? 0.97 : 1); this.animate(t.position, 'z', z0, false, 10); this.animate(t.scale, 'x', 1, false, 10); this.animate(t.scale, 'y', 1, false, 10);
   }
   // exponential approach of a property to its target; now = jump
   animate(obj, prop, target, now = false, rate = 12) {

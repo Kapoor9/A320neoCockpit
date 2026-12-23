@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/RoundedBoxGeometry.js';
 import { FONT_PANEL } from '../labels.js';
-import { addGrain } from '../surface.js';
+import { buildRealPanel } from './realpanel.js';
 
 const PX_PER_M = 2600;
 export const INTEGRAL = new Set();
@@ -95,76 +95,33 @@ function hw() {
 //   { t:'toggle', x, y, id, guard=false }               (toggle switch)
 //   { t:'screw' }  corners are automatic
 export function buildPanel(spec, M, atlas) {
-  const { w, h } = spec;
-  const g = new THREE.Group(); g.name = spec.name || 'panel';
-  // painted face
-  const cw = Math.round(w * PX_PER_M), ch = Math.round(h * PX_PER_M);
-  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
-  const c = cv.getContext('2d');
-  c.fillStyle = spec.bg || '#7d919b'; c.fillRect(0, 0, cw, ch);
-  const P = (x, y) => [(x + w / 2) * PX_PER_M, (h / 2 - y) * PX_PER_M];
-  {
-    let seed = 0; for (const ch of String(spec.name || 'p')) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
-    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-    for (let k = 0; k < 14; k++) {   // uneven paint and grime
-      const gx = rnd() * cw, gy = rnd() * ch, gr = (0.15 + rnd() * 0.5) * Math.max(cw, ch);
-      const g = c.createRadialGradient(gx, gy, 0, gx, gy, gr); const dark = rnd() < 0.6;
-      g.addColorStop(0, dark ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.035)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, cw, ch);
-    }
-    const e = Math.min(cw, ch) * 0.12;   // edges collect grime
-    for (const [x0, y0, x1, y1] of [[0, 0, e, 0], [cw, 0, cw - e, 0], [0, 0, 0, e], [0, ch, 0, ch - e]]) {
-      const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, 'rgba(0,0,0,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, cw, ch);
-    }
-    for (const it of spec.items || []) {   // paint polished by fingers around knobs and switches
-      if (it.t !== 'knob' && it.t !== 'toggle' && it.t !== 'pb') continue;
-      const [kx, ky] = P(it.x, it.y); const r = ((it.r || 0.011) * 2.4) * PX_PER_M;
-      const g = c.createRadialGradient(kx, ky, r * 0.3, kx, ky, r); g.addColorStop(0, 'rgba(255,255,255,0.05)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(kx - r, ky - r, r * 2, r * 2);
-    }
-  }
-  c.strokeStyle = c.fillStyle = '#e8ebe6'; c.lineCap = 'round'; c.lineJoin = 'round';
-  const text = (s, x, y, size = 0.006, align = 'center', weight = 600) => {
-    c.font = `${weight} ${size * PX_PER_M}px ${FONT_PANEL}`; c.textAlign = align; c.textBaseline = 'middle';
-    String(s).split('\n').forEach((line, i, arr) => { const [px, py] = P(x, y + (arr.length - 1) * size * 0.55 - i * size * 1.1); const f = c.fillStyle; c.fillStyle = 'rgba(8,10,12,0.55)'; c.fillText(line, px + 1.2, py + 1.4); c.fillStyle = f; c.fillText(line, px, py); });
-  };
+  const { w, h } = spec, K = 1000, items = [];
+  const pkey = (() => { const n0 = spec.name || 'panel'; const n = (PANEL_SEEN.get(n0) || 0) + 1; PANEL_SEEN.set(n0, n); return n > 1 ? n0 + '#' + n : n0; })();
+  const text = (s, x, y, size = 0.006, align = 'center') => String(s).split('\n').forEach((q, i, L) => q && items.push({ t: 'text', s: q, x, y: y + (L.length - 1) * size * 0.55 - i * size * 1.1, cap: size * 0.70 * K, align, free: true, was: size }));
   if (spec.title) text(spec.title, 0, h / 2 - (spec.titleSize ? spec.titleSize * 1.25 : 0.007), spec.titleSize || 0.0065);
+  const rest = [];   // parts only this file makes (FCU knobs, breakers, vents)
   for (const it of spec.items || []) {
-    if (it.t === 'text') { text(it.s, it.x, it.y, it.size, it.align, it.weight); if (it.boxed) { c.font = `600 ${(it.size || 0.006) * PX_PER_M}px ${FONT_PANEL}`; const tw = c.measureText(String(it.s)).width + (it.size || 0.006) * PX_PER_M * 0.8, th = (it.size || 0.006) * PX_PER_M * 1.5; const [px, py] = P(it.x, it.y); c.lineWidth = 0.0005 * PX_PER_M; c.strokeRect(px - tw / 2, py - th / 2, tw, th); } }
-    else if (it.t === 'line') { c.save(); if (it.col) c.strokeStyle = it.col; c.lineWidth = (it.w || 0.0006) * PX_PER_M; c.beginPath(); it.pts.forEach(([x, y], i) => (i ? c.lineTo(...P(x, y)) : c.moveTo(...P(x, y)))); c.stroke(); c.restore(); }
-    else if (it.t === 'arrow') { c.save(); c.fillStyle = it.col || '#e8ebe6'; const [px, py] = P(it.x, it.y); const a = (it.s || 0.003) * PX_PER_M;
-      c.translate(px, py); c.rotate({ up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 }[it.dir || 'up']);
-      c.beginPath(); c.moveTo(0, -a * 0.6); c.lineTo(-a * 0.6, a * 0.5); c.lineTo(a * 0.6, a * 0.5); c.closePath(); c.fill(); c.restore(); }
-    else if (it.t === 'circ') { c.save(); if (it.col) c.strokeStyle = it.col; c.lineWidth = (it.w || 0.0006) * PX_PER_M; const [px, py] = P(it.x, it.y); c.beginPath(); c.arc(px, py, it.r * PX_PER_M, (it.a0 || 0) * Math.PI / 180, (it.a1 ?? 360) * Math.PI / 180); c.stroke(); c.restore(); }
-    else if (it.t === 'box') { c.lineWidth = 0.0006 * PX_PER_M; const [x0, y0] = P(it.x - it.w / 2, it.y + it.h / 2); c.strokeRect(x0, y0, it.w * PX_PER_M, it.h * PX_PER_M); }
-    else if (it.t === 'knob' && it.ring !== false) { // white tick ring around selectors
-      c.lineWidth = 0.0005 * PX_PER_M; const [px, py] = P(it.x, it.y); const R = ((it.r || 0.011) * 1.45) * PX_PER_M;
-      if (it.arc) { c.beginPath(); c.arc(px, py, R * 1.02, THREE.MathUtils.degToRad(-90 - it.arc), THREE.MathUtils.degToRad(-90 + it.arc)); c.stroke(); }
-      for (const a of it.ticks || [-45, 0, 45]) { const ra = THREE.MathUtils.degToRad(90 - a); c.beginPath(); c.moveTo(px + Math.cos(ra) * R * 0.92, py - Math.sin(ra) * R * 0.92); c.lineTo(px + Math.cos(ra) * R * 1.12, py - Math.sin(ra) * R * 1.12); c.stroke(); }
-    }
+    const P = { ...it, p: pkey };
+    if (it.t === 'text') { if (it.boxed) items.push({ ...P, cap: (it.size || 0.006) * 700, free: true }); else text(it.s, it.x, it.y, it.size, it.align); }
+    else if (it.t === 'line') items.push({ t: 'line', pts: it.pts, w: Math.max(0.42, (it.w || 0.0006) * K * 0.8), g: it.col === '#5ccf98' });
+    else if (it.t === 'box') { const a = it.w / 2, b = it.h / 2; items.push({ t: 'line', w: 0.45, pts: [[it.x - a, it.y - b], [it.x + a, it.y - b], [it.x + a, it.y + b], [it.x - a, it.y + b], [it.x - a, it.y - b - 0.0002]] }); }
+    else if (it.t === 'circ') items.push({ ...P, r: it.r * K, w: (it.w || 0.0006) * K, g: false });
+    else if (it.t === 'arrow') items.push({ ...P, g: false });
+    else if (it.t === 'pb') items.push({ ...P, w: (it.w || 0.017) * K + 1.7, h: (it.h || 0.017) * K + 1.7, guard: it.guard === 'grey' ? 'cage' : it.guard });
+    else if (it.t === 'key') items.push({ ...P, w: it.w * K + 0.8, h: it.h * K + 0.8 });
+    else if (it.t === 'rbtn') items.push({ ...P, r: (it.r || 0.0055) * K * 1.12 });
+    else if (it.t === 'toggle') items.push({ ...P, r: it.lit ? 6.2 : 5.6, rim: !!it.lit });
+    else if (it.t === 'annun') items.push({ ...P, w: (it.w || 0.016) * K, h: (it.h || 0.009) * K });
+    else if (it.t === 'knob' && it.style !== 'fcu') items.push({ ...P, r: (it.r || 0.011) * K * (it.style === 'round' ? 0.95 : it.style === 'knurl' ? 0.9 : 1.0), ticks: it.ring === false || it.lit ? null : it.ticks || (it.style === 'round' ? null : it.style === 'knurl' ? [-130, 130] : [-45, 0, 45]), arc: it.style === 'knurl' ? it.arc || 130 : it.arc });
+    else rest.push(it);
   }
-  c.save(); c.strokeStyle = '#121416'; c.lineWidth = 0.0006 * PX_PER_M;
-  for (const it of spec.items || []) {
-    if (it.t !== 'pb' && it.t !== 'annun') continue;
-    const pw = (it.w || 0.017) + 0.0012, ph = (it.h || (it.t === 'pb' ? 0.017 : 0.009)) + 0.0012; const [x0, y0] = P(it.x - pw / 2, it.y + ph / 2);
-    c.strokeRect(x0, y0, pw * PX_PER_M, ph * PX_PER_M);
-  }
-  c.restore();
-  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  // integral (back) lighting: the engraved legends, lines and pushbutton surrounds are the translucent parts that
-  // glow at night; build that mask from the painted face (anything much brighter than the paint)
-  const em = document.createElement('canvas'); em.width = cw; em.height = ch; { const ex = em.getContext('2d'); const src = c.getImageData(0, 0, cw, ch); const d = src.data;
-    for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i + 1], d[i + 2]); if (mx < 160) { d[i] = d[i + 1] = d[i + 2] = 0; } else { const k = Math.min(1, (mx - 160) / 50); d[i] *= k; d[i + 1] *= k; d[i + 2] *= k; } }
-    ex.putImageData(src, 0, 0);
-    // thicken the lit strokes by a pixel so small legends stay legible at night (backlit engraving blooms slightly)
-    ex.globalCompositeOperation = 'lighten'; ex.globalAlpha = 0.45; ex.drawImage(em, 1, 0); ex.drawImage(em, 0, 1); }
-  const emTex = new THREE.CanvasTexture(em); emTex.colorSpace = THREE.SRGBColorSpace;
-  // the face plane is 6 mm smaller than the panel: crop the texture to match so painted lines sit exactly under the 3D parts
-  for (const t of [tex, emTex]) { t.repeat.set((w - 0.006) / w, (h - 0.006) / h); t.offset.set(0.003 / w, 0.003 / h); }
-  const faceMat = addGrain(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, emissiveMap: emTex, emissive: 0x000000 }), 'paint');
-  INTEGRAL.add(faceMat);
-  const gap = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.004, h + 0.004), new THREE.MeshBasicMaterial({ color: 0x07080a })); gap.position.z = -0.0085; g.add(gap);
-  const plate = rbox(w - 0.001, h - 0.001, 0.009, 0.0035, spec.plate || M.module); plate.position.z = -0.0045; g.add(plate);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.006, h - 0.006), faceMat); face.position.z = 0.0001; face.receiveShadow = true; g.add(face);
-
+  for (const i of items) {   // nothing hangs over the edge: a control too close to it moves in
+    if (!['pb', 'key', 'toggle', 'rbtn'].includes(i.t)) continue; const hx = (i.w || (i.r || 5.6) * 2) / 2 / K + 0.0014, hy = (i.h || (i.r || 5.6) * 2) / 2 / K + 0.0014;
+    i.x = Math.max(-w / 2 + hx, Math.min(w / 2 - hx, i.x)); i.y = Math.max(-h / 2 + hy, Math.min(h / 2 - hy, i.y)); }
+  const e = Math.min(0.0062, h * 0.14), near = (x, y, r) => items.some((i) => i.x !== undefined && Math.abs(i.x - x) < r + (i.t === 'text' ? String(i.s).length * i.cap * 0.00042 : (i.w || (i.r || 5) * 2) / 2 / K) && Math.abs(i.y - y) < r + (i.t === 'text' ? i.cap / 2 / K : (i.h || (i.r || 5) * 2) / 2 / K));
+  const fasteners = []; for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const x = sx * (w / 2 - e), y = sy * (h / 2 - e); if (!near(x, y, 0.0026)) fasteners.push([x, y, h > 0.045 && !near(x, y, 0.0044)]); }
+  const a = w / 2 - 0.0005, b = h / 2 - 0.0005, g = buildRealPanel({ name: spec.name || 'panel', shape: [[-a, -b], [a, -b], [a, b], [-a, b]], items, fasteners, zone: 'main', depth: 8.2 });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.004, h + 0.004), new THREE.MeshBasicMaterial({ color: 0x07080a })); back.position.z = -0.0085; g.add(back);
   // name each control after the engraved caption above it (as a pilot reads it), for the interaction layer
   const TXT = (spec.items || []).filter((i) => i.t === 'text' && i.s && String(i.s).trim());
   const captionOf = (it) => {
@@ -172,14 +129,13 @@ export function buildPanel(spec, M, atlas) {
     for (const t of TXT) { const dx = Math.abs(t.x - it.x), dy = t.y - it.y; if (dx > half + 0.004 || dy <= 0.002 || dy > 0.04) continue; const sc = dy + dx * 0.6; if (sc < bs) { bs = sc; best = t; } }
     return best ? String(best.s).replace(/\n/g, ' ').replace(/\s+/g, ' ').trim() : '';
   };
-  const pkey = (() => { const n0 = spec.name || 'panel'; const n = (PANEL_SEEN.get(n0) || 0) + 1; PANEL_SEEN.set(n0, n); return n > 1 ? n0 + '#' + n : n0; })();
   const register = (obj, it) => { const ctl = { obj, kind: it.t, style: it.style, panel: pkey, caption: captionOf(it), item: it }; obj.userData.ctl = ctl; CONTROLS.push(ctl); };
   // 3D controls
-  const controls = {};
+  const controls = g.userData.controls;
   const capMat = new THREE.MeshStandardMaterial({ color: 0x23272a, roughness: 0.5 });
   const lensOff = new THREE.MeshStandardMaterial({ color: 0x15181a, roughness: 0.25, metalness: 0.1 });
   const bezelMat = new THREE.MeshStandardMaterial({ color: 0x7d868b, roughness: 0.45, metalness: 0.35 });   // satin anodised Korry bezel
-  for (const it of spec.items || []) {
+  for (const it of rest) {
     const H = hw();
     if (it.t === 'knob' && it.style === 'fcu') {
       // A320 FCU knob: satin collar on the panel, grey knurled body, slightly domed cap with a fine ring
@@ -335,9 +291,6 @@ export function buildPanel(spec, M, atlas) {
       if (it.id) controls[it.id] = a;
     }
   }
-  // Dzus fasteners in the corners
-  const sg = new THREE.CylinderGeometry(0.0028, 0.0028, 0.0012, 12).rotateX(Math.PI / 2);
-  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const s = new THREE.Mesh(sg, spec.screw || M.screw); s.position.set(sx * (w / 2 - 0.006), sy * (h / 2 - 0.006), 0.0006); g.add(s); }
   g.userData.controls = controls; g.userData.size = [w, h];
   return g;
 }

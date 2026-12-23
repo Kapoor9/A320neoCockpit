@@ -77,7 +77,7 @@ export function blankPocket(M, w = 0.083, h = 0.104) {
   const rr = (W, H, R) => { const s = new THREE.Shape(); const x = W / 2, y = H / 2; s.moveTo(-x + R, y); s.lineTo(x - R, y); s.quadraticCurveTo(x, y, x, y - R); s.lineTo(x, -y + R); s.quadraticCurveTo(x, -y, x - R, -y); s.lineTo(-x + R, -y); s.quadraticCurveTo(-x, -y, -x, -y + R); s.lineTo(-x, y - R); s.quadraticCurveTo(-x, y, -x + R, y); return s; };
   const ring = rr(w + 0.004, h + 0.004, r + 0.002); ring.holes.push(rr(w, h, r));
   const lip = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: 0.0018, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0008, bevelSegments: 2 }), M.module); lip.castShadow = true; g.add(lip);
-  const shade = new THREE.Mesh(new THREE.ShapeGeometry(rr(w, h, r)), new THREE.MeshStandardMaterial({ color: 0x627681, roughness: 0.7 })); shade.position.z = 0.0004; shade.receiveShadow = true; g.add(shade);
+  const shade = new THREE.Mesh(new THREE.ShapeGeometry(rr(w, h, r)), new THREE.MeshStandardMaterial({ color: 0x566a79, roughness: 0.7 })); shade.position.z = 0.0004; shade.receiveShadow = true; g.add(shade);
   return g;
 }
 // LDG GEAR indicator, AUTO BRK and A/SKID & N/W STRG on one plate (right centre column, top)
@@ -173,7 +173,7 @@ export function brakeIndicator(M, A, size = 0.056) {
 // DCDU: grey housing, screen in the middle, BRT/DIM, MSG-/+ and two blank keys left; PRINT, PGE-/+ and two blank keys right
 export function dcduUnit(M, A) {
   const g = new THREE.Group(); const L = (px, py) => [(px - 372) * 0.00026, -(py - 1340) * 0.00026];
-  const house = plate(0.142, 0.088, 0.008, 0.005, new THREE.MeshStandardMaterial({ color: 0x5b6d77, roughness: 0.55 })); g.add(house);
+  const house = plate(0.142, 0.088, 0.008, 0.005, new THREE.MeshStandardMaterial({ color: 0x56697a, roughness: 0.55 })); g.add(house);
   const surround = RB(0.094, 0.072, 0.002, 0.002, M.bezel); surround.position.z = 0.0058; g.add(surround);
   const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.064), M.screen); sc.position.z = 0.0071; sc.name = 'dcduScreen'; g.add(sc);
   const keyM = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.45 });

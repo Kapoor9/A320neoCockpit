@@ -377,7 +377,7 @@ export class Systems {
     const ovhd = E.ac ? this.v('signsIntLt.ovhdInteg') : 0;
     const main = E.ac ? this.v('floodLt-1.integMain') : 0;
     env.setIntegral?.(ovhd, main);
-    const dome = this.v('signsIntLt.dome'); env.setDome?.(E.dcEss ? (dome === 0 ? 1 : dome === 1 ? 0.45 : 0) : 0);
+    const dome = this.v('signsIntLt.dome'); const dl = dome === 0 ? 1 : dome === 1 ? 0.28 : 0; env.setDome?.(E.dcEss ? dl : 0, E.ac ? dl : 0);
     env.setFlood?.(E.ac ? this.v('floodLt-1.floodMain') : 0, E.ac ? this.v('floodLt1.floodPed') : 0);
     env.setConsole?.(E.ac ? [this.v('lighting-1.console-1'), this.v('lighting1.console1')].map((p) => (p === 0 ? 1 : p === 1 ? 0.4 : 0)) : [0, 0]);
     env.setCompass?.(E.dcEss && this.v('signsIntLt.iceInd') === 0);

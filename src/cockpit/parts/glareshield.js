@@ -55,7 +55,7 @@ function fcuWindow(w, h) {
   const mat = new THREE.MeshStandardMaterial({ map: tx, emissiveMap: tx, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.25 });
   mat.userData.draw = draw; return mat;
 }
-const PANEL_BG = '#7d919b', PLATE = new THREE.MeshStandardMaterial({ color: 0x6f838d, roughness: 0.55 }), SCREW = new THREE.MeshStandardMaterial({ color: 0x8a9399, roughness: 0.4, metalness: 0.5 });   // same blue-grey as the surroundings
+const PANEL_BG = '#7d919b', PLATE = new THREE.MeshStandardMaterial({ color: 0x5f7383, roughness: 0.55 }), SCREW = new THREE.MeshStandardMaterial({ color: 0x8a9399, roughness: 0.4, metalness: 0.5 });   // same blue-grey as the surroundings
 const S = 0.000214;   // metres per photo pixel
 
 export function fcuPanel(M, A) {
@@ -143,9 +143,6 @@ export function efisPanel(M, A, side) {
     const [ix, iy] = R(x, y, -70, 2); items.push({ t: 'box', x: ix, y: iy, w: 0.0128, h: 0.0056 }); L('INOP', [ix, iy], 0.0032);
   });
   const p = buildPanel({ w: 0.139, h: 0.078, items, bg: PANEL_BG, plate: PLATE, screw: SCREW, name: 'EFIS' + side }, M, A);
-  // toggles sit in a black round recess
-  for (const [x, y] of tg) { const rec = new THREE.Mesh(new THREE.CircleGeometry(0.0056, 32), new THREE.MeshBasicMaterial({ color: 0x0b0c0d })); rec.position.set(x, y, 0.0003); p.add(rec);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0058, 0.0006, 8, 32), new THREE.MeshStandardMaterial({ color: 0x1a1d1f, roughness: 0.4 })); rim.position.set(x, y, 0.0006); p.add(rim); }
   // flight directors on: FD bar lit green
   // FD bars are lit by the systems (sim/systems.js), only when powered and selected
   // QNH window and the baro knob: grey PULL STD knob inside its black in Hg / hPa selector ring, lit amber surround
@@ -207,7 +204,6 @@ export function glareSidePanel(M, A, side, x0, x1, th, h = 0.066) {
   items.push({ t: 'pb', x: U(0.567), y: 0.0, w: 0.021, h: 0.02, legends: ['', ''], cols: dimR, id: 'sspArrow' });
   const p = buildPanel({ w, h, items, bg: '#7d919b', plate: M.fcu, name: 'glareSide' + side }, M, A);
   // switch recess and extra screws as on the aircraft
-  const rec = new THREE.Mesh(new THREE.CircleGeometry(0.0062, 32), new THREE.MeshBasicMaterial({ color: 0x0b0c0d })); rec.position.set(tx, 0, 0.0003); p.add(rec);
   const sg = new THREE.CylinderGeometry(0.0026, 0.0026, 0.0012, 14).rotateX(Math.PI / 2);
   for (const [ax, y] of [[0.348, -0.014], [0.503, 0.026], [0.586, 0.0]]) { const s = new THREE.Mesh(sg, M.screw); s.position.set(U(ax), y, 0.0006); p.add(s); }
   p.userData.masterWarn = p.userData.controls.masterWarn; p.userData.masterCaut = p.userData.controls.masterCaut;

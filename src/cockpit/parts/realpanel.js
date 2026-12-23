@@ -21,17 +21,13 @@ const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.
 export const PAINT = 0x5f7383;   // the blue-grey of the panels
 
 // By day the overhead is lit mostly by light that has bounced off the sunlit seats, floor and glareshield, coming up from
-// ahead and below. The scene's lamps cannot do that, so these materials add it themselves (0 at night; set by main.js)
-export const DAYLIFT = { value: 0 };
+// ahead and below. The scene's lamps cannot do that; skyocc.js adds it, and this marks the materials that hang up there
 export function dayLift(mat, gloss = 1) {
-  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
-  mat.onBeforeCompile = (sh, r) => { prev?.call(mat, sh, r); sh.uniforms.uLift = DAYLIFT;
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uLift;')
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-        ${gloss < 1 ? `reflectedLight.directSpecular *= ${gloss.toFixed(2)};` : ''}
-        if (uLift > 0.0) { vec3 ln = inverseTransformDirection(normal, viewMatrix); float lk = max(0.0, 0.5 + 0.34 * dot(ln, normalize(vec3(0.0, -0.55, -0.8))) - 0.2 * ln.y);
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * uLift * lk * lk * vec3(0.97, 1.0, 1.04); }`); };
-  mat.customProgramCacheKey = () => key + '|lift' + gloss; return mat;
+  mat.userData.lift = true; if (gloss >= 1) return mat;
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';   // lenses: hardly any glint from the lamps
+  mat.onBeforeCompile = (sh, r) => { prev?.call(mat, sh, r); sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        reflectedLight.directSpecular *= ${gloss.toFixed(2)};`); };
+  mat.customProgramCacheKey = () => key + '|gloss' + gloss; return mat;
 }
 
 // ------------------------------------------------------------------ materials
@@ -47,11 +43,11 @@ const mats = () => once('mats', () => {
     red: std({ color: 0xa8231c, roughness: 0.42 }),
     flap: std({ color: 0xc23b30, roughness: 0.5 }),                         // red plastic guards, a little paler
     index: std({ color: 0xe9e4da, roughness: 0.5, emissive: 0x000000 }),    // lit index lines on the knobs
-    grey: std({ color: 0x5b6063, roughness: 0.55 }),
+    indexMain: std({ color: 0xe9e4da, roughness: 0.5, emissive: 0x000000 }), clear: new THREE.MeshPhysicalMaterial({ color: 0xc9cfd2, roughness: 0.12, transparent: true, opacity: 0.28, depthWrite: false }),
     brown: std({ color: 0x2a2522, roughness: 0.7 }),
     plug: std({ color: 0x737c82, roughness: 0.6 }),
   };
-  INTEGRAL.add(m.index);
+  INTEGRAL.add(m.index); INTEGRAL.add(m.indexMain);
   for (const k in m) dayLift(m[k]);
   return m;
 });
@@ -73,7 +69,8 @@ function faceMaterial(mask, W, H, ao) {
                          + texture2D(uMask, vFace + dx * 0.375 - dy * 0.125, -1.0).rg + texture2D(uMask, vFace - dx * 0.375 + dy * 0.125, -1.0).rg);
           float tpp = max(length(dx / uTexel), length(dy / uTexel));                 // mask texels per screen pixel
           m = clamp((m - 0.5) * clamp(1.0 / max(tpp, 0.15), 1.15, 5.0) + 0.5, 0.0, 1.0);   // close up: re-cut the edge
-          float rim = min(m.r, m.g); return vec3(m.r - rim, m.g - rim, rim); }`)
+          float rim = min(m.r, m.g); return vec3(m.r - rim, m.g - rim, rim); }
+        float haloAt() { vec2 g = texture2D(uMask, vFace, 4.6).rg * 0.6 + texture2D(uMask, vFace, 6.2).rg * 0.4; return g.r + g.g * 0.35; }`)
       .replace('#include <color_fragment>', `ink = inkAt(); float soft = texture2D(uAo, vFace).r;
         #include <color_fragment>
         diffuseColor.rgb *= soft;
@@ -81,7 +78,8 @@ function faceMaterial(mask, W, H, ao) {
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.60, 0.20), ink.y);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.50, 0.27), ink.z);`)
       .replace('#include <emissivemap_fragment>', `
-        totalEmissiveRadiance = emissive * (ink.x + ink.z * 0.9) + emissive.r * vec3(0.10, 0.52, 0.16) * ink.y + vec3(0.20, 0.095, 0.035) * ink.z;`);
+        totalEmissiveRadiance = emissive * (ink.x + ink.z * 0.9) + emissive.r * vec3(0.10, 0.52, 0.16) * ink.y + vec3(0.20, 0.095, 0.035) * ink.z
+          + emissive * vec3(1.0, 0.92, 0.8) * diffuseColor.rgb * haloAt() * 0.55;   // light bleeding through the acrylic round every legend`);
   };
   mat.customProgramCacheKey = () => 'overhead-face';
   dayLift(mat); INTEGRAL.add(mat); return mat;
@@ -90,9 +88,9 @@ function faceMaterial(mask, W, H, ao) {
 // ------------------------------------------------------------------ pushbutton legends
 const LEG = { FAULT: '#ffae2e', DISCH: '#ffae2e', SQUIB: '#eceee8', SMOKE: '#ff4a30', FIRE: '#ff4a30', AVAIL: '#5fe07a', OPEN: '#5fe07a', 'SYS ON': '#eceee8', ON: '#78b8ff', CALL: '#ffae2e', EVAC: '#ff4a30' };
 const legendTex = new Map();
-function legendTextures(top, bot, aspect, style) {
-  const key = [top, bot, aspect.toFixed(2), style].join('|'); if (legendTex.has(key)) return legendTex.get(key);
-  const H = 192, W = Math.round(H * aspect), fire = style === 'fire', key1 = style === 'key';
+function legendTextures(top, bot, aspect, style, cols) {
+  const key = [top, bot, aspect.toFixed(2), style, cols].join('|'); if (legendTex.has(key)) return legendTex.get(key);
+  const H = 192, W = Math.round(H * aspect), fire = style === 'fire', key1 = style.startsWith('key'), bar = style === 'keybar';
   const draw = (sT, sB, lit) => {
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
     c.fillStyle = lit ? '#000' : fire ? '#2c0a0c' : '#0a0b0c'; c.fillRect(0, 0, W, H);
@@ -100,19 +98,20 @@ function legendTextures(top, bot, aspect, style) {
     c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = c.lineCap = 'round';
     const put = (s, y, cap, col, maxW) => { let z = cap / CAP; c.font = `400 ${z}px ${ENGRAVED}`; const tw = c.measureText(s).width; const sx = Math.min(1, maxW / tw); c.save(); c.translate(W / 2, y + cap / 2); c.scale(sx, 1); c.fillStyle = c.strokeStyle = col; c.lineWidth = cap * 0.07; c.fillText(s, 0, 0); c.strokeText(s, 0, 0); c.restore(); return tw * sx; };
     const dim = fire ? '#120405' : key1 ? '#d5d8d3' : '#46494a';
-    if (top && sT) put(top, H * (bot ? (fire ? 0.42 : 0.27) : 0.5), H * (fire ? 0.3 : key1 ? 0.34 : 0.19), lit ? (key1 ? '#ffc46a' : LEG[top] || '#ffae2e') : dim, W * (fire ? 0.5 : 0.8));
-    if (bot && sB) { const col = lit ? LEG[bot] || '#f2f4ee' : dim; const tw = put(bot, H * (fire ? 0.76 : 0.73), H * (fire ? 0.13 : 0.18), col, W * 0.62);
-      if (!fire) { const bw = Math.max(W * 0.5, tw + H * 0.16); c.strokeStyle = col; c.lineWidth = H * (lit ? 0.024 : 0.014); c.strokeRect(W / 2 - bw / 2, H * 0.585, bw, H * 0.29); } }
+    if (key1) { if (top) { const L = String(top).split('\n'), ch = H * (L.length > 1 ? 0.25 : bar ? 0.3 : 0.36); L.forEach((q, i) => put(q, H * ((bar ? 0.66 : 0.5) + (i - (L.length - 1) / 2) * 0.36), ch, lit ? '#ffc46a' : dim, W * 0.84)); } return cv; }
+    if (top && sT) put(top, H * (bot ? (fire ? 0.42 : 0.27) : 0.5), H * (fire ? 0.3 : key1 ? 0.34 : 0.19), lit ? cols?.[0] || LEG[top] || '#ffae2e' : dim, W * (fire ? 0.5 : 0.8));
+    if (bot && sB) { const col = lit ? cols?.[1] || LEG[bot] || '#f2f4ee' : dim; const tw = put(bot, H * (fire ? 0.76 : 0.73), H * (fire ? 0.13 : 0.18), col, W * 0.62);
+      if (!fire && !cols) { const bw = Math.max(W * 0.5, tw + H * 0.16); c.strokeStyle = col; c.lineWidth = H * (lit ? 0.024 : 0.014); c.strokeRect(W / 2 - bw / 2, H * 0.585, bw, H * 0.29); } }
     return cv; };
   const tex = (cv) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16; return t; };
   const T = { dim: tex(draw(true, true, false)), both: tex(draw(true, true, true)) };   // keys glow amber with the panel, legends in their own colour
   T.top = top && bot ? tex(draw(true, false, true)) : T.both; T.bot = top && bot ? tex(draw(false, true, true)) : T.both;
   legendTex.set(key, T); return T;
 }
-function legendFace(top, bot, aspect, style = '') {
-  const T = legendTextures(top, bot, aspect, style);
+function legendFace(top, bot, aspect, style = '', cols = null) {
+  const T = legendTextures(top, bot, aspect, style, cols);
   const m = std({ map: T.dim, roughness: style === 'fire' ? 0.22 : 0.36, emissiveMap: T.both, emissive: 0x000000 });
-  m.userData = { legendTex: T, hasTop: !!top, hasBot: !!bot, nightK: style === 'key' ? 1 : 0.07 }; KORRY.add(m); return dayLift(m, 0.12);
+  Object.assign(m.userData, { legendTex: T, hasTop: !!top, hasBot: !!bot, nightK: style.startsWith('key') ? 1 : 0.07 }); KORRY.add(m); return dayLift(m, 0.12);
 }
 
 // ------------------------------------------------------------------ geometry (made once, shared by every control)
@@ -160,13 +159,13 @@ const stripGeo = (key, w, pts) => once(key, () => { const P = [], I = []; pts.fo
 
 // ------------------------------------------------------------------ the controls
 const RIM = 18.6;   // outside of the lit rim round a pushbutton (mm)
-function selectorKnob(R) {
+function selectorKnob(R, ix = mats().index) {
   const m = mats(), k = new THREE.Group(), s = R / 10.6 * MM;
   k.add(mesh(lathe('sk' + R, [[0, 2.7 * s], [9.6 * s, 2.7 * s], [10.3 * s, 2.3 * s], [10.6 * s, 0.3 * s], [10.6 * s, 0]], 48), m.skirt));
   k.add(mesh(gripGeo(R), m.white));
   // (they lie just proud of the wedge, its bevelled top edge and the flat top)
   const line = [[10.1 * s, 2.75 * s], [4.12 * s, 18.7 * s], [3.3 * s, 19.5 * s], [-3.6 * s, 19.5 * s]].map(([y, z]) => [y + 0.00008, z + 0.00008]);
-  k.add(mesh(stripGeo('sl' + R, 1.75 * s, line), m.slot)); k.add(mesh(stripGeo('ix' + R, 0.62 * s, line.map(([y, z]) => [y + 0.00007, z + 0.00007])), m.index));
+  k.add(mesh(stripGeo('sl' + R, 1.75 * s, line), m.slot)); k.add(mesh(stripGeo('ix' + R, 0.62 * s, line.map(([y, z]) => [y + 0.00007, z + 0.00007])), ix));
   return k;
 }
 function rheostat(R) {   // fluted lighting knob with a dot and a line on its top
@@ -181,11 +180,12 @@ function rxKnob(R = 5) {   // audio reception knob: black collar, grey cap, whit
   k.add(mesh(lathe('rx' + R, [[0, 8.2 * s], [4.3 * s, 8.2 * s], [4.7 * s, 7.8 * s], [5 * s, 0]], 28), m.black)); k.add(mesh(lathe('rxc' + R, [[0, 9 * s], [3.1 * s, 9 * s], [3.6 * s, 8.5 * s], [3.6 * s, 7.8 * s]], 24), m.skirt));
   k.add(mesh(stripGeo('rxl' + R, 0.7 * s, [[3.3 * s, 9.1 * s], [0, 9.1 * s]]), m.slot)); return k;
 }
-const dish = (g, x, y, r = 8.2) => { const m = mats(); g.add(mesh(lathe('dish' + r, [[0, 0.15 * MM], [r * 0.52 * MM, 0.15 * MM], [r * 0.8 * MM, 0.8 * MM], [r * 0.9 * MM, 1.7 * MM], [r * 0.97 * MM, 1.7 * MM], [r * MM, 1.2 * MM], [r * MM, 0]], 44), m.black, x, y, 0)); };
-function lever(style) {
-  const m = mats(), t = new THREE.Group();
-  t.add(mesh(lathe('nut', [[0, 3.6 * MM], [2.6 * MM, 3.6 * MM], [3.3 * MM, 3 * MM], [3.5 * MM, 0]], 20), m.steel));
-  const bat = new THREE.Group(); bat.position.z = 2.6 * MM; t.add(bat); t.userData.bat = bat; const n = m.nickel;
+const WELL = 3.6;   // how deep the switches' black wells go into the plate (mm)
+const dish = (g, x, y, r = 8.2) => { const m = mats(); g.add(mesh(lathe('dish' + r, [[0, -WELL * MM], [r * 0.5 * MM, -WELL * MM], [r * 0.74 * MM, -WELL * 0.8 * MM], [r * 0.88 * MM, -0.5 * MM], [r * 0.95 * MM, 0.12 * MM], [r * MM, 0.02 * MM]], 44), m.black, x, y, 0)); };
+function lever(style, sc = 1) {
+  const m = mats(), t = new THREE.Group(); t.scale.setScalar(sc);
+  t.add(mesh(lathe('nut', [[0, 3.6 * MM], [2.6 * MM, 3.6 * MM], [3.3 * MM, 3 * MM], [3.5 * MM, 0]], 20), m.steel, 0, 0, -WELL * MM));
+  const bat = new THREE.Group(); bat.position.z = (2.6 - WELL) * MM; t.add(bat); t.userData.bat = bat; const n = m.nickel;
   if (style === 'ribbed') {   // strobe, beacon, nav, dome: a flat blade that widens, with a stepped grip on its lower half
     const S = once('blade', () => { const q = new THREE.Shape(); q.moveTo(-1.6 * MM, 0); q.lineTo(1.6 * MM, 0); q.lineTo(4.4 * MM, 9 * MM); q.lineTo(4.4 * MM, 22 * MM); q.lineTo(-4.4 * MM, 22 * MM); q.lineTo(-4.4 * MM, 9 * MM); q.closePath(); return ext(q, 1.7 * MM, 0.0003).translate(0, 0, -0.85 * MM).rotateX(Math.PI / 2); });
     bat.add(mesh(S, n)); for (let i = 0; i < 6; i++) bat.add(box(8.9 * MM, 0.9 * MM, 1.25 * MM, 0.0003, n, 0, -1.1 * MM, (11 + i * 1.95) * MM), box(8.9 * MM, 0.9 * MM, 1.25 * MM, 0.0003, n, 0, 1.1 * MM, (11 + i * 1.95) * MM));
@@ -200,13 +200,13 @@ function lever(style) {
 }
 function smallButton(g, x, y, r) {   // round momentary button sunk in a black dish
   const m = mats(); dish(g, x, y, r); const b = new THREE.Group(), cap = new THREE.Group(); b.add(cap); b.userData.cap = cap;
-  cap.add(mesh(lathe('rb' + r, [[0, 5.2 * MM], [r * 0.3 * MM, 5.1 * MM], [r * 0.46 * MM, 4.6 * MM], [r * 0.52 * MM, 3.8 * MM], [r * 0.52 * MM, 0]], 28), m.rubber)); return b;
+  cap.add(mesh(lathe('rb' + r, [[0, 5.2 * MM], [r * 0.3 * MM, 5.1 * MM], [r * 0.46 * MM, 4.6 * MM], [r * 0.52 * MM, 3.8 * MM], [r * 0.52 * MM, 0]], 28), m.rubber)); cap.position.z = -5.0 * MM; return b;
 }
 // guards: everything that lifts hangs from a hinge along the top edge
 function guard(b, kind, w, h) {
-  const m = mats(), hinge = new THREE.Group(); hinge.position.set(0, h / 2 - 0.8 * MM, 4.6 * MM); b.add(hinge); b.userData.guard = hinge;
+  const m = mats(), hinge = new THREE.Group(); const zo = -1.7 * MM; hinge.position.set(0, h / 2 - 0.8 * MM, 4.6 * MM); b.add(hinge); b.userData.guard = hinge;
   const add = (o) => { o.position.y -= hinge.position.y; o.position.z -= hinge.position.z; hinge.add(o); return o; };
-  const ear = (mm) => { for (const s of [-1, 1]) b.add(box(2 * MM, 4.4 * MM, 5.4 * MM, 0.0005, mm, s * (w / 2 - 1.2 * MM), h / 2 - 1.8 * MM, 2.7 * MM)); };
+  const ear = (mm) => { for (const s of [-1, 1]) b.add(box(2 * MM, 4.4 * MM, 5.4 * MM, 0.0005, mm, s * (w / 2 - 1.2 * MM), h / 2 - 1.8 * MM, 2.7 * MM + zo)); };
   if (kind === 'cage' || kind === 'redcage') {
     const q = kind === 'cage' ? m.black : m.red; ear(q); const t = 1.15 * MM, z = 5.4 * MM;
     add(mesh(once('pin' + w, () => new THREE.CylinderGeometry(0.75 * MM, 0.75 * MM, w - 4 * MM, 10).rotateZ(Math.PI / 2)), m.steel, 0, h / 2 - 0.8 * MM, 4.6 * MM));
@@ -218,6 +218,8 @@ function guard(b, kind, w, h) {
     const S = once('flapS' + w, () => { const a = w / 2 - 2.6 * MM, c = w / 2 - 0.9 * MM, tp = h / 2 + 0.2 * MM, bt = -h / 2 - 0.4 * MM; const s = new THREE.Shape(); s.moveTo(-a, tp); s.lineTo(a, tp); s.lineTo(a, tp - 5.4 * MM); s.lineTo(c, tp - 8 * MM); s.lineTo(c, bt); s.lineTo(c * 0.48, bt); s.lineTo(c * 0.44, bt - 2.2 * MM); s.lineTo(-c * 0.44, bt - 2.2 * MM); s.lineTo(-c * 0.48, bt); s.lineTo(-c, bt); s.lineTo(-c, tp - 8 * MM); s.lineTo(-a, tp - 5.4 * MM); s.closePath(); return ext(s, 1.2 * MM, 0.0005); });
     add(mesh(S, q, 0, 0, 5.0 * MM)); for (const s of [-1, 1]) add(box(1.3 * MM, h - 7 * MM, 4 * MM, 0.0004, q, s * (w / 2 - 1.6 * MM), -3 * MM, 3.6 * MM));
     add(mesh(once('pin' + w, () => new THREE.CylinderGeometry(0.75 * MM, 0.75 * MM, w - 4 * MM, 10).rotateZ(Math.PI / 2)), m.steel, 0, h / 2 - 0.8 * MM, 4.6 * MM));
+  } else if (kind === 'clear' || kind === true) {   // see-through hood: the finger reaches in under it
+    const o = box(w + 3 * MM, h + 3 * MM, 6 * MM, 0.0015, m.clear, 0, 0, 3 * MM); o.renderOrder = 5; o.castShadow = false; b.add(o); b.remove(hinge); delete b.userData.guard; return;
   } else {   // fire: a red frame round the lens, black hinge barrel between two red lugs, an eyelet at the bottom
     const S = once('fireS', () => { const s = rrect(new THREE.Shape(), w, h, 1.2 * MM); s.holes.push(rrect(new THREE.Path(), w - 7.4 * MM, h - 9.2 * MM, 0.8 * MM, 0, -1.4 * MM)); return ext(s, 1.8 * MM, 0.0005); });
     add(mesh(S, m.red, 0, 0, 5.2 * MM)); for (const s of [-1, 1]) { add(box(1.8 * MM, h - 1.5 * MM, 4.8 * MM, 0.0006, m.red, s * (w / 2 - 0.9 * MM), 0, 3 * MM)); add(box(w * 0.17, 4.6 * MM, 3.4 * MM, 0.0012, m.red, s * w * 0.375, h / 2 - 1.8 * MM, 7 * MM)); }
@@ -226,6 +228,7 @@ function guard(b, kind, w, h) {
     const T = once('eyelet', () => { const s = new THREE.Shape(); s.moveTo(-8 * MM, 0); s.quadraticCurveTo(-3.6 * MM, -1 * MM, -3.3 * MM, -4.8 * MM); s.absarc(0, -5 * MM, 3.3 * MM, Math.PI, 0, false); s.quadraticCurveTo(3.6 * MM, -1 * MM, 8 * MM, 0); s.closePath(); const o = new THREE.Path(); o.absarc(0, -4.4 * MM, 1.5 * MM, 0, Math.PI * 2, true); s.holes.push(o); return ext(s, 1.4 * MM, 0.0003, 14); });
     add(mesh(T, m.red, 0, -h / 2 + 0.5 * MM, 5.4 * MM));
   }
+  hinge.position.z += zo;
 }
 const dzusGeo = () => lathe('dz', [[0, 1.0 * MM], [2.2 * MM, 0.95 * MM], [2.75 * MM, 0.5 * MM], [2.9 * MM, 0]], 24);
 const cupGeo = () => lathe('dzc', [[2.85 * MM, 0.12 * MM], [3.5 * MM, 0.12 * MM], [4.0 * MM, 0.75 * MM], [4.35 * MM, 0.45 * MM], [4.4 * MM, 0]], 28);
@@ -240,6 +243,7 @@ export function fastener(g, x, y, cup = true, ang = 0.4) {
 export function buildRealPanel(spec) {
   const g = new THREE.Group(); g.name = spec.name || 'overhead panel'; const m = mats(); const items = spec.items;
   const xs = spec.shape.map((q) => q[0]), ys = spec.shape.map((q) => q[1]); const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = x1 - x0, h = y1 - y0;
+  const ixm = spec.zone === 'main' ? m.indexMain : m.index, depth = spec.depth || 5.9; g.userData.controls = {}; g.userData.size = [w, h];
   // keep captions clear of the button under them: a caption that belongs to a button sits just above its lit rim
   const pbs = items.filter((i) => i.t === 'pb' && i.guard !== 'fire');
   const texts = items.filter((i) => i.t === 'text').sort((a, b) => a.y - b.y);
@@ -250,7 +254,7 @@ export function buildRealPanel(spec) {
   const W = Math.ceil(w * PPM), H = Math.ceil(h * PPM); const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d', { willReadFrequently: true });
   c.fillStyle = '#000'; c.fillRect(0, 0, W, H); const X = (x) => (x - x0) * PPM, Y = (y) => (y1 - y) * PPM, u = MM * PPM; const WHITE = '#f00', GREEN = '#0f0', AMBER = '#ff0'; c.lineCap = 'butt'; c.lineJoin = 'miter';
   const poly = (pts, lw, col) => { c.strokeStyle = col; c.lineWidth = lw * u; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(X(x), Y(y)) : c.moveTo(X(x), Y(y)))); c.stroke(); };
-  const write = (t) => { const cap = t.cap * u; c.font = `400 ${cap / CAP}px ${ENGRAVED}`; const tw = c.measureText(t.s).width, mw = t.mw ? Math.min(1, t.mw * u / tw) : 1; t._w = tw * mw / PPM;
+  const write = (t) => { const cap = t.cap * u; c.font = `400 ${cap / CAP}px ${ENGRAVED}`; const tw = c.measureText(t.s).width; if (t.was) { const f0 = c.font; c.font = `600 ${t.was * PPM}px "Panel", "Arial Narrow", Arial, sans-serif`; t.mw = c.measureText(t.s).width * 1.1 / u; c.font = f0; } const mw = t.mw ? Math.min(1, t.mw * u / tw) : 1; t._w = tw * mw / PPM;
     c.save(); c.translate(X(t.x), Y(t.y) + cap / 2); c.scale(mw, 1); c.fillStyle = c.strokeStyle = WHITE; c.lineJoin = c.lineCap = 'round'; c.lineWidth = cap * (t.bold || 0.075); c.textAlign = t.align || 'center'; c.textBaseline = 'alphabetic'; c.fillText(t.s, 0, 0); c.strokeText(t.s, 0, 0); c.restore();
     if (t.boxed) { const bw = tw * mw + 2.6 * u, bh = cap + 1.9 * u; c.strokeStyle = WHITE; c.lineWidth = 0.42 * u; c.strokeRect(X(t.x) - bw / 2, Y(t.y) - bh / 2, bw, bh); } };
   // lines first, so that boxes and letters cut them
@@ -263,7 +267,7 @@ export function buildRealPanel(spec) {
   for (const i of items) {
     if (i.t === 'text') write(i);
     else if (i.t === 'pb') { const rw = (i.w || RIM) * u, rh = (i.h || RIM) * u; c.fillStyle = AMBER; c.beginPath(); c.roundRect(X(i.x) - rw / 2, Y(i.y) - rh / 2, rw, rh, 1.5 * u); c.fill(); }
-    else if (i.t === 'toggle' || i.t === 'rbtn') { c.fillStyle = AMBER; c.beginPath(); c.arc(X(i.x), Y(i.y), ((i.r || 8.2) + 0.75) * u, 0, 7); c.fill(); }
+    else if ((i.t === 'toggle' || i.t === 'rbtn') && i.rim !== false) { c.fillStyle = AMBER; c.beginPath(); c.arc(X(i.x), Y(i.y), ((i.r || 8.2) + 0.75) * u, 0, 7); c.fill(); }
     else if (i.t === 'knob' && i.ticks) {   // white scale round a selector
       const R = (i.r || 10.6) + 2.0; c.strokeStyle = WHITE; c.lineWidth = 0.55 * u; if (i.arc) { c.beginPath(); c.arc(X(i.x), Y(i.y), R * u, (-90 - i.arc) * Math.PI / 180, (-90 + i.arc) * Math.PI / 180); c.stroke(); }
       for (const a of i.ticks) { const q = (a - 90) * Math.PI / 180; c.lineWidth = (i.ticks.length < 4 ? 1.1 : 0.55) * u; c.beginPath(); c.moveTo(X(i.x) + Math.cos(q) * (R - 0.25) * u, Y(i.y) + Math.sin(q) * (R - 0.25) * u); c.lineTo(X(i.x) + Math.cos(q) * (R + 1.9) * u, Y(i.y) + Math.sin(q) * (R + 1.9) * u); c.stroke(); }
@@ -285,28 +289,40 @@ export function buildRealPanel(spec) {
   const ao = new THREE.CanvasTexture(av); ao.anisotropy = 4;
   // ---- the plate: a real sheet with rounded edges, painted all over
   { const S = new THREE.Shape(); const n = spec.shape.length, r = 1.6 * MM; spec.shape.forEach((p, i) => { const a = spec.shape[(i + n - 1) % n], b = spec.shape[(i + 1) % n]; const d1 = Math.hypot(a[0] - p[0], a[1] - p[1]), d2 = Math.hypot(b[0] - p[0], b[1] - p[1]); const s = [p[0] + (a[0] - p[0]) / d1 * r, p[1] + (a[1] - p[1]) / d1 * r], e = [p[0] + (b[0] - p[0]) / d2 * r, p[1] + (b[1] - p[1]) / d2 * r]; i ? S.lineTo(...s) : S.moveTo(...s); S.quadraticCurveTo(p[0], p[1], ...e); }); S.closePath();
-    const geo = new THREE.ExtrudeGeometry(S, { depth: 5 * MM, bevelEnabled: true, bevelThickness: 0.9 * MM, bevelSize: 0.9 * MM, bevelOffset: -0.9 * MM, bevelSegments: 3, curveSegments: 5 }).translate(0, 0, -5.9 * MM); const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - x0) / w, (p.getY(i) - y0) / h);
+    for (const i of items) {   // every button and switch sits in an opening cut through the sheet; the chamfer of the cut is its lit edge
+      let hx, hy; const P = new THREE.Path();
+      if (i.t === 'pb') { hx = (i.w || RIM) - 1.2; hy = (i.h || RIM) - 1.2; } else if (i.t === 'key') { hx = i.w; hy = i.h; } else if (i.t === 'toggle' || i.t === 'rbtn') hx = hy = 2 * ((i.t === 'toggle' ? i.r || 8.2 : i.r || 6.6) - 0.1); else continue;
+      if (i.x - (hx / 2 + 0.6) * MM < x0 || i.x + (hx / 2 + 0.6) * MM > x1 || i.y - (hy / 2 + 0.6) * MM < y0 || i.y + (hy / 2 + 0.6) * MM > y1) { console.warn('opening over the edge', g.name, i.id); continue; }
+      if (i.t === 'pb' || i.t === 'key') rrect(P, hx * MM, hy * MM, 0.9 * MM, i.x, i.y); else P.absarc(i.x, i.y, hx / 2 * MM, 0, Math.PI * 2, true);
+      S.holes.push(P); }
+    const bv = 0.6 * MM, geo = new THREE.ExtrudeGeometry(S, { depth: depth * MM - bv, bevelEnabled: true, bevelThickness: bv, bevelSize: bv, bevelOffset: -bv, bevelSegments: 2, curveSegments: 12 }).translate(0, 0, -depth * MM); const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - x0) / w, (p.getY(i) - y0) / h);
     const plate = new THREE.Mesh(geo, faceMaterial(mask, W, H, ao)); plate.receiveShadow = true; plate.name = 'plate'; g.add(plate); }
   for (const [fx, fy, cup, ang] of spec.fasteners || []) fastener(g, fx, fy, cup, ang ?? 0.5 + (fx * 977 + fy * 613) % 1.6);
 
   // ---- controls
   const cap4 = (it) => { let best = null, bs = 1; for (const t of texts) { const dx = Math.abs(t.x - it.x), dy = t.y - it.y; if (dx > 0.012 || dy <= 0.002 || dy > 0.03) continue; const s = dy + dx * 0.6; if (s < bs) { bs = s; best = t; } } return best ? best.s : ''; };
-  const reg = (obj, it, x = it.x, y = it.y) => { obj.position.set(x, y, 0); g.add(obj); const ctl = { obj, kind: it.t, style: it.style, panel: it.p, caption: cap4(it), item: it }; obj.userData.ctl = ctl; if (it.id) CONTROLS.push(ctl); };
+  const reg = (obj, it, x = it.x, y = it.y) => { obj.position.set(x, y, 0); g.add(obj); const ctl = { obj, kind: it.t, style: it.style, panel: it.p, caption: cap4(it), item: it }; obj.userData.ctl = ctl; if (it.id) { CONTROLS.push(ctl); g.userData.controls[it.id] = obj; } };
   for (const it of items) {
     const { x, y } = it;
     if (it.t === 'pb') {
       const fire = it.guard === 'fire', rw = (it.w || RIM) * MM, rh = (it.h || RIM) * MM, hw = rw - 1.2 * MM, hh = rh - 1.2 * MM;
       const b = new THREE.Group(), cap = new THREE.Group(); b.add(cap); b.userData.cap = cap;
-      g.add(mesh(frameGeo(hw, hh, (fire ? 1.6 : 1.15) * MM, 1.35 * MM), m.black, x, y, 0.3 * MM)); g.add(mesh(once('fl' + hw + '|' + hh, () => new THREE.PlaneGeometry(hw - 0.4 * MM, hh - 0.4 * MM)), m.slot, x, y, 0.12 * MM));
-      const cw = hw - (fire ? 7.4 : 3.1) * MM, ch = hh - (fire ? 8.4 : 3.1) * MM, d = 3.4 * MM; const [top, bot] = it.legends || [];
-      const face = mesh(capGeo(cw, ch, d, 0.7 * MM), legendFace(top, bot, cw / ch, fire ? 'fire' : ''), 0, fire ? -1.4 * MM : 0, d / 2 + (fire ? 1 : 0.15) * MM); cap.add(face); b.userData.face = face; if (!fire) b.userData.deep = 1.1 * MM;
-      if (fire) for (const s of [-1, 1]) { const f = new THREE.Group(); f.position.set(s * cw * 0.39, -1.4 * MM, d + 1 * MM); f.scale.setScalar(0.62); fastener(f, 0, 0, false, 0.2); cap.add(f); }
+      // housing, floor and lens all lie below the face of the panel: released, the lens is half a millimetre down; pushed in, two
+      g.add(mesh(frameGeo(hw - 0.1 * MM, hh - 0.1 * MM, (fire ? 1.5 : 1.0) * MM, 4.9 * MM), m.black, x, y, -5.35 * MM)); g.add(mesh(once('fl' + hw + '|' + hh, () => new THREE.PlaneGeometry(hw, hh)), m.slot, x, y, -5.6 * MM));
+      const cw = hw - (fire ? 3.6 : 2.5) * MM, ch = hh - (fire ? 3.6 : 2.5) * MM, d = 3.2 * MM; const [top, bot] = it.legends || [];
+      const face = mesh(capGeo(cw, ch, d, 0.55 * MM), legendFace(top, bot, cw / ch, fire ? 'fire' : '', it.cols), 0, 0, -0.55 * MM - d / 2); cap.add(face); b.userData.face = face; b.userData.deep = 1.5 * MM;
+      if (fire) for (const s of [-1, 1]) { const f = new THREE.Group(); f.position.set(s * cw * 0.36, -1.4 * MM, -0.5 * MM); f.scale.setScalar(0.62); fastener(f, 0, 0, false, 0.2); cap.add(f); }
       if (it.guard) guard(b, it.guard, hw + (fire ? 1.2 : 0.4) * MM, hh + (fire ? 1.2 : 0.4) * MM);
       reg(b, it);
-    } else if (it.t === 'toggle') { dish(g, x, y, it.r || 8.2); reg(lever(it.style), it); }
+    } else if (it.t === 'toggle') { dish(g, x, y, it.r || 8.2); reg(lever(it.style, (it.r || 8.2) / 8.2), it); }
     else if (it.t === 'rbtn') reg(smallButton(g, x, y, it.r || 6.6), it);
-    else if (it.t === 'knob') reg(it.style === 'knurl' ? rheostat(it.r || 7) : it.style === 'round' ? rxKnob(it.r) : selectorKnob(it.r || 10.6), it);
-    else if (it.t === 'key') { const kw = it.w * MM, kh = it.h * MM, b = new THREE.Group(), cap = new THREE.Group(); b.add(cap); b.userData.cap = cap; g.add(mesh(frameGeo(kw, kh, 0.7 * MM, 1.2 * MM), m.black, x, y, 0.3 * MM)); const face = mesh(capGeo(kw - 1.7 * MM, kh - 1.7 * MM, 3.6 * MM, 0.6 * MM), legendFace(it.s, '', (kw - 1.7 * MM) / (kh - 1.7 * MM), 'key'), 0, 0, 1.9 * MM); cap.add(face); b.userData.face = face; reg(b, it); }
+    else if (it.t === 'knob') reg(it.style === 'knurl' ? rheostat(it.r || 7) : it.style === 'round' ? rxKnob(it.r) : selectorKnob(it.r || 10.6, ixm), it);
+    else if (it.t === 'key') {   // small key: flush with the panel, sinks when pressed or latched
+      const kw = it.w * MM, kh = it.h * MM, b = new THREE.Group(), cap = new THREE.Group(); b.add(cap); b.userData.cap = cap; b.userData.deep = 1.3 * MM;
+      g.add(mesh(frameGeo(kw - 0.1 * MM, kh - 0.1 * MM, 0.55 * MM, 4.9 * MM), m.black, x, y, -5.3 * MM)); g.add(mesh(once('fl' + kw + '|' + kh, () => new THREE.PlaneGeometry(kw, kh)), m.slot, x, y, -5.6 * MM));
+      const lw = kw - 1.5 * MM, lh = kh - 1.5 * MM; const face = mesh(capGeo(lw, lh, 3.6 * MM, 0.5 * MM), legendFace(it.s, '', lw / lh, it.bar ? 'keybar' : 'key'), 0, 0, -2.0 * MM); cap.add(face); b.userData.face = face;
+      if (it.bar) { const bm = std({ color: 0x0f2414, roughness: 0.6, emissive: 0x000000 }); b.userData.bar = []; for (const q of [-1, 0, 1]) { const o = new THREE.Mesh(once('bar' + kw + kh, () => new THREE.PlaneGeometry(lw * 0.24, lh * 0.15)), bm); o.position.set(q * lw * 0.28, lh * 0.25, -0.15 * MM); cap.add(o); b.userData.bar.push(o); } }
+      reg(b, it); }
     else if (it.t === 'annun') {
       const aw2 = it.w * MM, ah2 = it.h * MM; g.add(mesh(frameGeo(aw2 + 2.4 * MM, ah2 + 2.4 * MM, 1.2 * MM, 0.9 * MM), m.black, x, y, 0.3 * MM));
       if (it.lcd) { const lc = document.createElement('canvas'); lc.width = 384; lc.height = Math.round(384 * ah2 / aw2); const tx = new THREE.CanvasTexture(lc); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 16;

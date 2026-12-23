@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { INTEGRAL } from '../parts/panel.js';
 import { GROUND_Y } from '../dims.js';
+import { DOME_U } from '../skyocc.js';
 
 export function makeLighting(scene, { dome, flood, invalidate }) {
   const env = { night: false };
@@ -15,15 +16,18 @@ export function makeLighting(scene, { dome, flood, invalidate }) {
   let lv = { ovhd: 0, main: 0 };
   const applyIntegral = () => { const k = env.night ? 1 : 0.1;   // backlit legends are hardly visible in daylight
     // amber, as the lit engraving looks in flight at night
-    for (const m of ovhd) m.emissive.setRGB(1.05 * lv.ovhd * k, 0.60 * lv.ovhd * k, 0.17 * lv.ovhd * k);
-    for (const m of main) m.emissive.setRGB(1.05 * lv.main * k, 0.60 * lv.main * k, 0.17 * lv.main * k);
+    for (const m of ovhd) m.emissive.setRGB(1.05 * lv.ovhd * k, 0.63 * lv.ovhd * k, 0.215 * lv.ovhd * k);
+    for (const m of main) m.emissive.setRGB(1.05 * lv.main * k, 0.63 * lv.main * k, 0.215 * lv.main * k);
     for (const m of atlasMats) m.emissive.setRGB(0.85 * lv.main * k, 0.49 * lv.main * k, 0.14 * lv.main * k); };
   env.setIntegral = (o, m) => { if (o === lv.ovhd && m === lv.main) return; lv = { ovhd: o, main: m }; applyIntegral(); invalidate(); };
   // dome light (the day fill light is separate and only on in daylight)
   // the dome is a broad 2x LED panel in the ceiling: on BRT it lights the whole cockpit evenly, like a room light
   dome.distance = 4.2; dome.color.set(0xfff1de);
-  let domeLv = 0; const domeApply = () => { dome.intensity = (env.night ? 0 : 0.45) + domeLv * 3.2; };
-  env.setDome = (k) => { if (k === domeLv) return; domeLv = k; domeApply(); invalidate(); };
+  // The A320 has two dome lights, one each side of the overhead, on one OFF / DIM / BRT switch; on emergency electrical
+  // power only the first officer's stays on. Their soft light is worked out in skyocc.js, this lamp only adds the glints.
+  const lenses = [[], []]; scene.traverse((o) => { const i = o.material?.userData?.dome; if (i !== undefined && !lenses[i].includes(o.material)) lenses[i].push(o.material); });
+  let domeLv = 0, domeC = 0; const domeApply = () => { dome.intensity = (env.night ? 0 : 0.45) + domeLv * 0.5; DOME_U.value.set(domeC, domeLv).multiplyScalar(1.15); [domeC, domeLv].forEach((k, i) => lenses[i].forEach((m) => m.emissive.setRGB(3.2 * k, 2.85 * k, 2.3 * k))); };
+  env.setDome = (k, capt = k) => { if (k === domeLv && capt === domeC) return; domeLv = k; domeC = capt; domeApply(); invalidate(); };
   // flood lights: main panel (under the glareshield) and pedestal
   // the glareshield's underside carries a row of flood lamps: two over the pilots' panels (main.js) and two wider
   // ones washing the centre panel and the outer edges; the pedestal flood hangs under the centre glareshield
