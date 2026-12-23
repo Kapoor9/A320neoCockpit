@@ -8,7 +8,7 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 export const VIEWS = {
   cpt:   { label: 'Captain',     pos: [-D.SEAT_X, D.EYE.y, D.EYE.z], look: [-D.SEAT_X, 0.86, -0.4], fov: 68 },
   fo:    { label: 'First officer', pos: [D.SEAT_X, D.EYE.y, D.EYE.z], look: [D.SEAT_X, 0.86, -0.4], fov: 68 },
-  ovhd:  { label: 'Overhead',    pos: [0, 1.06, 1.38], look: [0, 1.62, 0.92], fov: 62 },
+  ovhd:  { label: 'Overhead',    pos: [0, 1.12, 1.0], look: [0, 1.5, 0.62], fov: 58 },
   fcu:   { label: 'FCU',         pos: [0, 1.04, 0.66], look: [0, 0.93, 0.18], fov: 46 },
   main:  { label: 'Main panel',  pos: [-0.42, 1.06, 0.66], look: [-0.58, 0.72, -0.04], fov: 52 },
   ecam:  { label: 'ECAM',        pos: [0, 1.0, 0.62], look: [0, 0.63, -0.03], fov: 46 },

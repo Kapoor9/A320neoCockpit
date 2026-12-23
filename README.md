@@ -114,3 +114,5 @@ NVIDIA Open Model License; int8 ONNX export by k2-fsa/sherpa-onnx. Starter:
 [wordfreq](https://github.com/rspeer/wordfreq) (data CC BY-SA 4.0). Calls are answered by rule-based ATC logic in the page.
 
 Night street lighting over the photo scenery is drawn from OpenStreetMap road data (© OpenStreetMap contributors, ODbL), fetched at run time from the Overpass API.
+
+- Overhead panel lettering: a renamed subset of Routed Gothic by Darren Embry (SIL OFL 1.1, `vendor/fonts/LICENSE-CockpitEngraved.txt`).

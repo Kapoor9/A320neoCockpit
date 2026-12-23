@@ -113,6 +113,12 @@ for (const p of ['acpPed', 'acpPed#2']) panel(p, acp('', 'tx', 'rx', { intRad: T
 panel('audio', { audioSw: S('AUDIO SWITCHING', ['CAPT 3', 'NORM', 'F/O 3'], 1), fadecGnd1: P('ENG 1 FADEC GND PWR', false), fadecGnd2: P('ENG 2 FADEC GND PWR', false), apuExtTest: M('APU AUTO EXTING TEST'), apuExtReset: M('APU AUTO EXTING RESET') });
 panel('maint', { bluePumpOvrd: P('BLUE PUMP OVRD', false), oxyTmrReset: M('OXYGEN TMR RESET'), leakG: P('HYD LEAK MEASUREMENT G'), leakB: P('HYD LEAK MEASUREMENT B'), leakY: P('HYD LEAK MEASUREMENT Y'), svceInt: P('SVCE INT OVRD', false), avncLt: P('AVIONICS COMPT LT', false), cvrMic: S('CVR MIC', ['OFF', 'ON'], 0) });
 
+panel('elt', { eltSw: T('ELT', ['ON', 'ARMED'], 1), eltTest: M('ELT TEST / RESET') });
+panel('readL', { readLt: R('READING LT (CAPT)', 0) }); panel('readR', { readLt: R('READING LT (F/O)', 0) });
+panel('audio', { toilet: I('TOILET OCCUPIED') }); panel('maint', { cvrHeadset: M('CVR HEADSET') });
+panel('data', { dlNEXT: M('DATA LOAD NEXT'), dlPREV: M('DATA LOAD PREV'), 'dlSEL CTL': M('DATA LOAD SEL CTL'), dlSw: T('DATA LOADING SELECTOR', ['ON', 'OFF'], 1), dlScreen: I('DATA LOADING SELECTOR display') });
+panel('signsIntLt', { emerExitOff: I('EMER EXIT LT OFF light') });
+
 // ------------------------------------------------------------------ glareshield
 panel('FCU', {
   spdMach: M('SPD / MACH'), kSPD: F('SPD knob'), kHDG: F('HDG knob'), LOC: L('LOC'), hdgvs: M('HDG-V/S / TRK-FPA'),

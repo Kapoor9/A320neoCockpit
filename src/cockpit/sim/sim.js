@@ -107,8 +107,11 @@ export class Sim {
         this.animate(o.rotation, 'z', -angs[c.value] * D2R, now, 14); break;
       }
       case 'rot': {
-        const a = it.ticks && it.ticks.length === 2 ? it.ticks : [-(it.arc ?? 130), it.arc ?? 130];
+        const a = it.range || (it.ticks && it.ticks.length === 2 ? it.ticks : [-(it.arc ?? 130), it.arc ?? 130]);
         this.animate(o.rotation, 'z', -(a[0] + (a[1] - a[0]) * c.value) * D2R, now, 14); break;
+      }
+      case 'alt': {   // an alternate-action button pushed in stays a little deeper than one that is out
+        const cap = o.userData.cap; if (!cap || !o.userData.deep) break; cap.userData.z0 = c.value ? -o.userData.deep : 0; this.animate(cap.position, 'z', cap.userData.z0, now, 22); break;
       }
       case 'spring': this.animate(o.rotation, 'z', -(c.value * 30) * D2R, now, 14); break;
       case 'tog': {

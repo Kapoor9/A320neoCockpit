@@ -11,7 +11,8 @@ import { makeSidestick, makeTiller, makeThrustQuadrant, makeTrimWheel } from './
 import { fcuPanel, efisPanel, glareSidePanel } from './parts/glareshield.js';
 import * as PED from './parts/pedestal.js';
 import * as MP from './parts/mainpanel.js';
-import { makeOverheadPanels, makeAftPanels } from './parts/overhead.js';
+import { makeOverheadPanels, makeAftPanels, OVHD } from './parts/overhead.js';
+import { buildRealPanel, dayLift } from './parts/realpanel.js';
 import { buildPanel } from './parts/panel.js';
 
 // ---------------------------------------------------------------- windshield glass
@@ -778,6 +779,7 @@ function buildOverheadSurround(M) {
   const F = new THREE.Vector3(0, O.front[1], O.front[0]), R = new THREE.Vector3(0, O.rear[1], O.rear[0]);
   const P = (t) => F.clone().lerp(R, t);
   const ceil = addGrain(new THREE.MeshStandardMaterial({ color: 0x7a8e98, roughness: 0.7, side: THREE.DoubleSide }), 'lining');   // one blue-grey with the panels
+  dayLift(ceil);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1f2329, roughness: 0.55 });
   const edgeX = O.halfWidth + 0.035;
   // up-dip from overhead plane to its housing top (overhead plane normal)
@@ -852,37 +854,35 @@ function buildOverhead(M, refs) {
   const housing = rbox(O.halfWidth * 2 + 0.06, len + 0.04, 0.09, 0.015, M.panel);
   housing.position.set(0, 0, -0.045 - 0.006); frame.add(housing);
   refs.overhead = frame;
-  // real A320 system panels: three columns, aft at the top as read; they fill the forward
-  // O.systemLen of the overhead, the aft remainder carries circuit breakers and maintenance items
+  // the panels hang on the frame in the aircraft's proportions: the forward edge of the centre column at yF, the circuit
+  // breaker and maintenance panels behind the main ones, blank plates for the last hand's breadth to the ceiling
   refs.overheadPanels = {};
-  const sysTop = -len / 2 + O.systemLen;
-  for (const { panel, x, yFromTop, key } of makeOverheadPanels(M, refs.atlas, O.systemLen)) {
-    panel.position.set(x, sysTop - yFromTop, 0.0); frame.add(panel); refs.overheadPanels[key] = panel;
-  }
-  // forward of the system panels: blank fillers step the panel field forward in a V (centre deepest),
-  // backed by the housing, and a dark rubber band closes the V from that edge to the windshield header
-  { const rub = new THREE.MeshStandardMaterial({ color: 0x1b222c, roughness: 0.85, side: THREE.DoubleSide });
-    const dOf = (ax) => (ax < 0.1475 ? 0.062 : 0.034);
-    for (const [x, w, d] of [[0, 0.29, 0.062], [-0.235, 0.17, 0.034], [0.235, 0.17, 0.034]]) {
-      const fp = buildPanel({ w, h: d, items: [], name: 'ovFill', bg: '#7d919b' }, M, refs.atlas); fp.position.set(x, -len / 2 - 0.003 - d / 2, 0); frame.add(fp);
-      const hx = rbox(w + 0.006, d + 0.008, 0.09, 0.006, rub); hx.position.set(x, -len / 2 - d / 2 - 0.002, -0.051); frame.add(hx);
-    }
+  const S = OVHD.S, yF = -len / 2 - 0.058, mainY = (u) => yF + (OVHD.mainFwd - u) * S, aftY = (u) => mainY(OVHD.mainAft) + (12 + 627 - u) * S;
+  for (const [L, Y] of [[makeOverheadPanels(), mainY], [makeAftPanels(), aftY]]) for (const { panel, x, u, key } of L) { panel.position.set(x, Y(u), 0); frame.add(panel); refs.overheadPanels[key] = panel; }
+  { const y0 = aftY(-1), y1 = len / 2 - 0.004, h = y1 - y0; if (h > 0.02) for (const [x, w] of [[(259.5 - 566) * S, 175 * S], [0, 431 * S], [(872.5 - 566) * S, 177 * S]]) {
+    const q = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]], e = 0.006, f = Math.min(0.012, h / 3);
+    const bp = buildRealPanel({ name: 'aftBlank' + x.toFixed(2), shape: q, items: [], fasteners: [[-w / 2 + e, -h / 2 + f, true], [w / 2 - e, -h / 2 + f, true], [-w / 2 + e, h / 2 - f, true], [w / 2 - e, h / 2 - f, true]] }); bp.position.set(x, (y0 + y1) / 2, 0); frame.add(bp); } }
+  // near-black structure behind the plates, seen in the gaps between them
+  { const bk = new THREE.Mesh(new THREE.PlaneGeometry(0.652, len + 0.02), new THREE.MeshStandardMaterial({ color: 0x0a0c0f, roughness: 0.9 })); bk.position.z = -0.0058; frame.add(bk); }
+  // forward of the panels a dark padded band follows their edge (centre column deepest, the sides cut away outboard)
+  // and closes to the windshield header
+  { const rub = dayLift(new THREE.MeshStandardMaterial({ color: 0x1b222c, roughness: 0.7, side: THREE.DoubleSide }));
+    const cW = 216 * S, sIn = mainY(1222) + len / 2, sOut = mainY(1165) + len / 2;   // half width of the centre column; the side columns' forward edge, inboard and outboard
+    const edgeY = (ax) => (ax < cW ? -0.058 : sIn + (sOut - sIn) * Math.min(1, (ax - cW) / (0.319 - cW)));
+    const under = new THREE.Shape(); under.moveTo(-0.325, 0.06); under.lineTo(0.325, 0.06); under.lineTo(0.325, edgeY(0.32) - 0.004); under.lineTo(cW + 0.002, edgeY(cW + 1e-4) - 0.004); under.lineTo(cW + 0.002, -0.062); under.lineTo(-cW - 0.002, -0.062); under.lineTo(-cW - 0.002, edgeY(cW + 1e-4) - 0.004); under.lineTo(-0.325, edgeY(0.32) - 0.004); under.closePath();
+    const hx = new THREE.Mesh(new THREE.ExtrudeGeometry(under, { depth: 0.085, bevelEnabled: false }), rub); hx.position.set(0, -len / 2, -0.0915); frame.add(hx);
     frame.updateMatrixWorld(true);
     const WS = D.WINDSHIELD; const hwB = O.halfWidth + 0.04;
     const xs = []; for (let i = 0; i <= 48; i++) xs.push(-hwB + (2 * hwB * i) / 48);
-    for (const e of [-0.1475, 0.1475]) { xs.push(e - 0.0001, e + 0.0001); } xs.sort((p, q) => p - q);
+    for (const e of [-cW, cW]) { xs.push(e - 0.0001, e + 0.0001); } xs.sort((p, q) => p - q);
     const Fa = [], Fb = [];
     for (const x of xs) { const ax = Math.abs(x);
       const hz = wsTopZ(ax) + 0.03, hy = WS.innerTop[1] + (ax / WS.outerTop[0]) * (WS.outerTop[1] - WS.innerTop[1]) + 0.035;
       Fa.push(frame.worldToLocal(new THREE.Vector3(x, hy, hz)));
-      Fb.push(new THREE.Vector3(Math.max(-0.352, Math.min(0.352, x)), -len / 2 - dOf(ax) - 0.006, -0.004)); }
+      Fb.push(new THREE.Vector3(Math.max(-0.352, Math.min(0.352, x)), -len / 2 + edgeY(ax) - 0.006, -0.002)); }
     const band = stripMesh(Fa, Fb, rub); band.receiveShadow = true; frame.add(band);
-    // a rolled rubber edge along the stepped front of the panel field
-    for (const [x, w, d] of [[0, 0.296, 0.062], [-0.235, 0.176, 0.034], [0.235, 0.176, 0.034]]) { const ed = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, w, 16).rotateZ(Math.PI / 2), rub); ed.position.set(x, -len / 2 - d - 0.006, -0.002); frame.add(ed); } }
-  const aftLen = len / 2 - sysTop - 0.006 - 0.004;
-  for (const { panel, x, key } of makeAftPanels(M, refs.atlas, aftLen)) {
-    panel.position.set(x, sysTop + 0.006 + aftLen / 2, 0.0); frame.add(panel); refs.overheadPanels[key] = panel;
-  }
+    // a rolled edge along the front of the panel field
+    for (const [xa, xb] of [[-cW, cW], [cW, 0.33], [-0.33, -cW]]) { const m = (x) => new THREE.Vector3(x, -len / 2 + (xa === -cW ? -0.058 : edgeY(Math.abs(x) + (Math.abs(x) <= cW ? 1e-4 : 0))) - 0.006, -0.001); const p = m(xa), q = m(xb); const ed = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, p.distanceTo(q), 16), rub); ed.position.copy(p).add(q).multiplyScalar(0.5); ed.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), q.clone().sub(p).normalize()); ed.castShadow = true; frame.add(ed); } }
   return frame;
 }
 

@@ -7,7 +7,7 @@ export const FONT_SCREEN = '"B612", Arial, sans-serif';                   // dis
 
 export async function loadFonts() {
   if (!document.fonts) return;
-  await Promise.all(['500 20px Panel', '600 20px Panel', '400 20px B612', '700 20px B612', '400 20px "B612 Mono"', '700 20px "B612 Mono"']
+  await Promise.all(['400 20px Engraved', '500 20px Panel', '600 20px Panel', '400 20px B612', '700 20px B612', '400 20px "B612 Mono"', '700 20px "B612 Mono"']
     .map((f) => document.fonts.load(f).catch(() => null)));
 }
 

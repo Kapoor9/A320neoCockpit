@@ -59,7 +59,7 @@ export function setFaceLights(mat, top, bot, night = 0) {
   const T = mat.userData.legendTex; if (!T) return;
   const t = mat.userData.hasTop ? top : 0, b = mat.userData.hasBot ? bot : 0;
   let map, k;
-  if (t > 0 && b > 0) { map = T.both; k = Math.max(t, b); } else if (t > 0) { map = T.top; k = t; } else if (b > 0) { map = T.bot; k = b; } else { map = T.both; k = night; }
+  if (t > 0 && b > 0) { map = T.both; k = Math.max(t, b); } else if (t > 0) { map = T.top; k = t; } else if (b > 0) { map = T.bot; k = b; } else { map = T.both; k = night * (mat.userData.nightK ?? 1); }
   if (mat.emissiveMap !== map) { mat.emissiveMap = map; mat.needsUpdate = true; }
   mat.emissive.setScalar(k);
 }

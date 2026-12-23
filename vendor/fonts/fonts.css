@@ -6,3 +6,5 @@
 @font-face{font-family:"B612 Mono";font-weight:700;src:url("./b612-mono-latin-700-normal.woff2") format("woff2")}
 @font-face{font-family:"Panel";font-weight:500;src:url("./barlow-semi-condensed-latin-500-normal.woff2") format("woff2")}
 @font-face{font-family:"Panel";font-weight:600;src:url("./barlow-semi-condensed-latin-600-normal.woff2") format("woff2")}
+/* Cockpit Engraved: single-stroke engraving-machine lettering for the overhead panels (SIL OFL 1.1, renamed subset). */
+@font-face{font-family:"Engraved";font-weight:400;src:url("./cockpit-engraved.woff2") format("woff2")}

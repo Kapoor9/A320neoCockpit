@@ -48,13 +48,14 @@ export class CockpitSound {
     if (ev === 'guard') type = c.guardOpen ? 'guard_open' : 'guard_close';
     else if (ev === 'push' || ev === 'pull') type = 'knob_pushpull';
     else if (ev === 'turn') type = 'knob_detent';
-    else if (ev === 'down') type = id.startsWith('mcdu') ? 'mcdu_key' : c.ctl?.kind === 'pb' ? 'korry' : 'pushbutton';
+    else if (ev === 'down') type = id.startsWith('mcdu') ? 'mcdu_key' : c.ctl?.kind === 'pb' ? 'korry_dn' : 'pushbutton';
+    else if (ev === 'up') type = id.startsWith('mcdu') ? null : c.ctl?.kind === 'pb' ? 'korry_up' : 'pushbutton_up';   // the button springs back
     else if (ev === 'change') {
       if (id.startsWith('engPanel.master')) type = 'eng_master';
       else if (id.startsWith('thrust.')) type = Number.isInteger(c.value) && [-14, 0, 22, 33, 45].includes(c.value) ? 'thrust_detent' : null;
       else if (/^(flaps|speedbrake|gear\.lever|parkBrake)/.test(id)) type = 'lever_heavy';
       else if (k === 'alt' || k === 'latch' || k === 'radio') type = c.ctl?.kind === 'pb' ? 'korry' : 'pushbutton';
-      else if (k === 'tog') type = 'toggle';
+      else if (k === 'tog') type = /ribbed|tbar|lock/.test(c.ctl?.style || '') ? 'toggle_heavy' : 'toggle';
       else if (k === 'sel') type = 'selector';
       else if (k === 'rx') type = 'knob_pushpull';
       if (/signsIntLt\.(seatBelts|noSmoking)$/.test(id) && this.sys.s.elec.dcEss) setTimeout(() => a.signsChime?.(), 350);

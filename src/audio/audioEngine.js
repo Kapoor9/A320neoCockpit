@@ -9,7 +9,7 @@ const START_SILENCE = 3.45;                                 // the start recordi
 
 const CLICK_TYPES = [
   'pushbutton', 'toggle', 'guard_open', 'guard_close', 'knob_detent', 'knob_pushpull',
-  'selector', 'eng_master', 'thrust_detent', 'mcdu_key', 'sidestick_btn', 'lever_heavy', 'korry',
+  'selector', 'eng_master', 'thrust_detent', 'mcdu_key', 'sidestick_btn', 'lever_heavy', 'korry', 'korry_dn', 'korry_up', 'toggle_heavy', 'pushbutton_up',
 ];
 
 import { buildEngines } from './leapEngine.js';
