@@ -101,8 +101,10 @@ export class AtcPilot {
     let e = 0; for (let i = 0; i < pcm.length; i++) e += pcm[i] * pcm[i];
     if (pcm.length < 16000 * 0.35 || Math.sqrt(e / Math.max(1, pcm.length)) < 0.004) { this.release(tx.ch.pos, 400); return; }
     if (!this.earsReady) this.say('note', 'Speech recognition still loading…');
+    const t0 = performance.now(), sec = pcm.length / 16000;
     const text = (await this.hear(pcm).catch(() => '')).replace(/\[[^\]]*\]|\([^)]*\)/g, '').trim();
-    this.call(text, tx.ch);
+    if (this.pro?.state === 'ready') this.pace = (performance.now() - t0) / 1000 / sec;
+    this.call(text, tx.ch, performance.now() - t0);
   }
 
   // your words appear while you are still talking, when this computer hears fast enough for it not to hold up the answer
@@ -110,12 +112,12 @@ export class AtcPilot {
     const tx = this.tx; let line = null;
     while (this.tx === tx) {
       await wait(700); if (this.tx !== tx) break;
-      if (this.pro?.state !== 'ready' || this.hearMs > 700) continue;
+      if (this.pro?.state !== 'ready' || !(this.pace < 0.12)) continue;   // (seconds of work per second of speech, from your earlier calls)
       const pcm = await this.to16k(tx.chunks.slice()); if (pcm.length < 16000) continue;
-      const t0 = performance.now(), text = await this.hear(pcm).catch(() => ''); this.hearMs = performance.now() - t0;
+      const text = await this.hear(pcm).catch(() => '');
       if (text && this.tx === tx) { if (!line?.isConnected) line = this.say('you', text); else line.lastChild.textContent = text + ' …'; }
     }
-    line?.remove(); setTimeout(() => { this.hearMs = 0; }, 100);
+    line?.remove();
   }
   // the sim turns itself down while you hold SPACE, so the engines do not reach the microphone
   duck(on) {
@@ -123,7 +125,7 @@ export class AtcPilot {
   }
 
   // what you said -> the controller's answer, spoken on that station
-  async call(text, ch) {
+  async call(text, ch, took = 0) {
     if (text) this.say('you', text);
     const pos = ch.pos, brain = this.brain;
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
@@ -136,7 +138,7 @@ export class AtcPilot {
     if (!r?.say) { this.release(pos, QUIET_AFTER); return; }
     this.busy = true; this.say('atc', plain(r.say));
     try {
-      await Promise.race([this.radio.atcSay(pos, r.say, rnd(350, 750)), wait(60000)]);   // voicing starts now; the pause is the controller keying the mic
+      await Promise.race([this.radio.atcSay(pos, r.say, Math.max(0, rnd(350, 750) - took)), wait(60000)]);   // voicing starts now; the pause is the controller keying the mic
     } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(pos, QUIET_AFTER); }
   }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
