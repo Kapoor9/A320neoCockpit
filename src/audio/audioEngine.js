@@ -229,7 +229,7 @@ class LeapSound {
     this.synthG = c.createGain(); this.synthG.gain.value = 0;   // the engines' own sound, faded under the start recording
     this.eng._E.forEach((E) => { E.RV.dimG.disconnect(); E.RV.dimG.connect(this.synthG); });
     this.synthG.connect(this.eng.input);
-    this.eng.out.connect(this.talk);
+    this.eng.out.connect(this.a.talk);   // (the level that goes down while you talk on the radio belongs to the audio engine, not to this class)
     this.n1 = this.n1Prev = this.n1In; this.last = performance.now();
     this.timer = setInterval(() => this._tick(), 40);
   }

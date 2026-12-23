@@ -116,7 +116,7 @@ export class CockpitSound {
     this.airOn = want; P.apuAir = apuAir;
     const engRun = engOn;
     P.both = both; P.ac = ac; P.engRun = engRun;
-    this.radioUpdate(S); this.rainUpdate(t);
+    for (const f of [() => this.radioUpdate(S), () => this.rainUpdate(t)]) try { f(); } catch (e) { if (!this._extraErr) { this._extraErr = true; console.error('sound extra', e); } }   // neither may ever silence the engines
     if (!a.ready) return;
     // APU: start recording when the start begins, running loop if it is already running, wind-down when it stops
     const A = S.apu;
