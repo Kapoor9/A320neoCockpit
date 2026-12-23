@@ -24,7 +24,7 @@ export function buildSky() {
   const m = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: { ...U },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }',
-    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos, sunCol, skyCol, gndCol, sunDisc; uniform float night, time, volClouds; varying vec3 vD;
+    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos, sunCol, skyCol, gndCol, sunDisc; uniform float night, time, volClouds, rain; varying vec3 vD;
       ${ATMO_GLSL}
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -36,7 +36,7 @@ export function buildSky() {
         vec3 c = skyRad(d), hz = fogCol;
         if (y < 0.0) c += texture2D(trTex, skyUV(d)).rgb * gndCol;
         // the sun: its disc (limb-darkened, reddened by the air it shines through) and a tight bright aureole
-        float sd = max(dot(d, sunDir), 0.0), ang = acos(min(sd, 1.0)); vec3 sunC = sunDisc;
+        float sd = max(dot(d, sunDir), 0.0), ang = acos(min(sd, 1.0)); vec3 sunC = sunDisc * (1.0 - ovc);
         float sdisc = 1.0 - smoothstep(0.0040, 0.0050, ang), mu = sqrt(max(0.0, 1.0 - pow(ang / 0.0047, 2.0)));
         c += sunC * sdisc * 70.0 * (1.0 - 0.6 * (1.0 - mu)) * step(-0.01, y);
         c += sunC * (pow(sd, 900.0) * 1.6 + pow(sd, 90.0) * 0.12) * step(-0.01, y);
@@ -46,9 +46,10 @@ export function buildSky() {
           float cov = fbm(w) * 0.7 + fbm(w * 3.1 + 7.0) * 0.3; float cl = smoothstep(0.55, 0.78, cov) * smoothstep(0.015, 0.12, y) * (1.0 - volClouds);   // (the 3D clouds replace these)
           float lit = 0.75 + 0.35 * fbm(w * 3.1 + sunDir.xz * 0.4);
           vec3 cc = (sunCol * max(sunDir.y, 0.0) * mix(0.55, 1.0, lit) * 0.8 + skyCol * 1.1) * (1.0 + 0.6 * pow(sd, 6.0));
+          cc = mix(cc, ovcCol * (0.80 + 0.30 * lit), ovc);
           c = mix(c, mix(cc, hz, smoothstep(0.25, 0.015, y) * 0.75), cl * 0.92);
           vec2 q2 = camPos.xz + d.xz * ((9000.0 - camPos.y) / y); float ci = smoothstep(0.5, 0.85, fbm(q2 / vec2(9000.0, 2500.0))) * smoothstep(0.03, 0.3, y);
-          c = mix(c, sunCol * max(sunDir.y, 0.05) * 0.7 + skyCol, ci * 0.35);
+          c = mix(c, sunCol * max(sunDir.y, 0.05) * 0.7 + skyCol, ci * 0.35 * (1.0 - ovc));
           // ice crystals in the cirrus: the 22-degree halo round the sun (reddish inside, fading out to white-blue) and
           // the two sun dogs beside it at the sun's height - only where the veil is, only with the sun up
           if (sunDir.y > -0.02 && ci > 0.0) {
@@ -71,8 +72,8 @@ export function buildSky() {
         //  - the Moon: a small sharp disc with its phase and a soft halo
         float yy = max(y, 0.0);
         vec3 nc = mix(vec3(0.016, 0.017, 0.026), vec3(0.0035, 0.0055, 0.014), smoothstep(0.0, 0.55, yy));
-        float glow = exp(-yy * 9.0);   // skyglow from the city below, strongest at the horizon
-        nc += vec3(0.11, 0.06, 0.035) * glow * 0.75 + vec3(0.03, 0.02, 0.018) * exp(-yy * 2.5);
+        float glow = exp(-yy * 9.0) * (1.0 - 0.8 * rain);   // skyglow from the city below, strongest at the horizon
+        nc += vec3(0.11, 0.06, 0.035) * glow * 0.75 + vec3(0.03, 0.02, 0.018) * exp(-yy * 2.5) * (1.0 - 0.5 * rain);
         nc += vec3(0.004, 0.011, 0.006) * exp(-pow((yy - 0.17) / 0.07, 2.0));   // airglow
         float ext = smoothstep(0.0, 0.25, yy);   // atmospheric extinction low down
         // stars: two grids of cells, each may hold one star at a random spot; brightness from a magnitude law

@@ -11,6 +11,16 @@
 import { CockpitAudio } from '../../audio/audioEngine.js';
 import { RadioChatter, STATIONS } from '../../audio/radio.js';
 
+import { RAIN_U } from '../../world/weather.js';
+
+// rain on the metal and glass over your head: single drops, each a short dull tick (a few big ones, many small), not a hiss
+function patterBuffer(c, sec = 5) {
+  const sr = c.sampleRate, n = Math.floor(sr * sec), b = c.createBuffer(2, n, sr);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch), drops = Math.floor(sec * 210);
+    for (let i = 0; i < drops; i++) { const big = Math.random() < 0.12, t0 = Math.floor(Math.random() * n), f = big ? 260 + Math.random() * 420 : 900 + Math.pow(Math.random(), 1.6) * 2600, tau = (big ? 0.011 : 0.0028) * (0.6 + 0.9 * Math.random()), a = (big ? 0.34 : 0.13) * Math.pow(Math.random(), 1.5), L = Math.floor(tau * 7 * sr), w = 2 * Math.PI * f / sr;
+      for (let k = 0; k < L; k++) { const e = Math.exp(-k / (tau * sr)) * Math.min(1, k / 12); d[(t0 + k) % n] += a * e * (Math.sin(w * k * (1 - 0.12 * k / L)) * 0.75 + (Math.random() - 0.5) * 0.5); } } }
+  return b;
+}
 export class CockpitSound {
   constructor(sim, systems) {
     this.sim = sim; this.sys = systems; this.audio = new CockpitAudio(); this.enabled = true;
@@ -106,7 +116,7 @@ export class CockpitSound {
     this.airOn = want; P.apuAir = apuAir;
     const engRun = engOn;
     P.both = both; P.ac = ac; P.engRun = engRun;
-    this.radioUpdate(S);
+    this.radioUpdate(S); this.rainUpdate(t);
     if (!a.ready) return;
     // APU: start recording when the start begins, running loop if it is already running, wind-down when it stops
     const A = S.apu;
@@ -129,6 +139,18 @@ export class CockpitSound {
     a.masterWarning(!!S.crc && !!S.elec.dcEss);
     if (S.masterCaut && !P.mc && S.elec.dcEss) a.masterCaution();
     P.mc = S.masterCaut;
+  }
+  // the rain on the shell and the wipers: the motor's low whirr, the rubber on the glass, a soft thump where it turns round
+  rainUpdate(t) {
+    const a = this.audio, c = a.ctx, W = window.cockpit?.wipers, inside = window.cockpit?.scene?.visible !== false, r = RAIN_U.rainAmt.value; if (!a.bus) return;
+    if (r > 0.02 && !this.patter) { const s = c.createBufferSource(); s.buffer = patterBuffer(c); s.loop = true; const g = c.createGain(), lp = c.createBiquadFilter(); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 3200; s.connect(lp).connect(g).connect(a.bus.ambience); s.start(); this.patter = { g }; }
+    if (this.patter) this.patter.g.gain.setTargetAtTime(r * (inside ? 0.8 : 0.45), t, 0.5);
+    if (!W) return; const run = W.sides.some((S) => Math.abs(S.rate) > 0.05) && inside;
+    if (run && !this.wipe) { const g = c.createGain(); g.gain.value = 0; g.connect(a.bus.ambience); const mk = (f, v, type) => { const o = c.createOscillator(), k = c.createGain(), l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 420; o.type = type; o.frequency.value = f; k.gain.value = v; o.connect(l).connect(k).connect(g); o.start(); return o; };
+      const oA = mk(74, 0.05, 'sawtooth'), oB = mk(149, 0.02, 'triangle'); this.wipe = { g, oA, oB, n: W.sides.map((S) => S.strokes) }; }
+    if (this.wipe) { const w = this.wipe, sp = Math.max(...W.sides.map((S) => Math.abs(S.spd || 0))); w.g.gain.setTargetAtTime(run ? 1 : 0, t, 0.06); w.oA.frequency.setTargetAtTime(52 + sp * 6, t, 0.1); w.oB.frequency.setTargetAtTime(104 + sp * 12, t, 0.1);
+      W.sides.forEach((S, i) => { if (S.strokes === w.n[i]) return; w.n[i] = S.strokes; if (!inside) return; const o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : null; o.type = 'sine'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.09);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.32, t + 0.006); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16); if (p) { p.pan.value = S.s * 0.45; o.connect(g).connect(p).connect(a.bus.ambience); } else o.connect(g).connect(a.bus.ambience); o.start(t); o.stop(t + 0.2); }); }
   }
   // VHF reception: VHF 1 (DC ESS, so it works on batteries) tuned by RMP 1, VHF 2 (DC 2) by RMP 2. A station is heard
   // when a powered transceiver is on its frequency and that side's ACP has the reception knob out; the level is the

@@ -42,7 +42,7 @@ function dirtTexture() {
 export const GLASS_U = {
   gSun: { value: new THREE.Vector3(0, 0.5, -1) }, gSunCol: { value: new THREE.Color(1.6, 1.4, 1.1) },
   gSky: { value: new THREE.Color(0.3, 0.4, 0.6) }, gHz: { value: new THREE.Color(0.6, 0.6, 0.6) }, gNight: { value: 0 },
-  gRain: { value: 0 }, gSpeed: { value: 0 }, gTime: { value: 0 }, gWipe: { value: 0 },
+  gRain: { value: 0 }, gSpeed: { value: 0 }, gTime: { value: 0 },   // (the rain itself: wipers.js)
 };
 
 // windshield: laminated glass ~32 mm (faceply 3 mm + structural plies 8 mm + interlayers); refl = night display map
@@ -53,7 +53,7 @@ export function windshieldMaterial(reflMap) {
     uniforms: { ...GLASS_U, dirt: { value: dirtTexture() }, refl: { value: reflMap }, thick: { value: 0.032 }, paneSize: { value: new THREE.Vector2(0.85, 0.62) } },
     vertexShader: /* glsl */`varying vec2 vUv; varying vec3 vP; varying vec3 vN; varying vec3 vV;
       void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: /* glsl */`uniform sampler2D dirt, refl; uniform vec3 gSun, gSunCol, gSky, gHz; uniform float gNight, thick, gRain, gSpeed, gTime, gWipe; uniform vec2 paneSize;
+    fragmentShader: /* glsl */`uniform sampler2D dirt, refl; uniform vec3 gSun, gSunCol, gSky, gHz; uniform float gNight, thick; uniform vec2 paneSize;
       varying vec2 vUv; varying vec3 vP; varying vec3 vN; varying vec3 vV;
       ${GLASS_GLSL}
       void main(){
@@ -88,32 +88,6 @@ export function windshieldMaterial(reflMap) {
         vec3 scat = sc * (gSunCol * (0.035 * sunSide + 0.8 * sunAhead) * (1.0 - gNight) + (gSky + gHz) * 0.018);
         vec3 col = rc * F * 4.0 + scat + edgeCol * edgeA;
         float a = clamp(absorb * 0.12 + F * 0.25 + sc * 0.04 + edgeA, 0.0, 1.0);
-        // rain on the glass: beads of water, each a tiny lens showing the world upside down (sky at its bottom,
-        // ground at its top) with a glint; parked they sit and slowly run down, with speed they're blown back and up
-        if (gRain > 0.01) {
-          float run = clamp(gSpeed / 40.0, 0.0, 1.0);
-          for (int L = 0; L < 2; L++) {
-            float sz = L == 0 ? 34.0 : 70.0;
-            vec2 q = vUv * vec2(paneSize.x / paneSize.y, 1.0) * sz;
-            q.y += gTime * mix(-0.15, 9.0, run) * (L == 0 ? 1.0 : 0.6);   // down when parked, up and back when moving
-            vec2 ci = floor(q), cf = fract(q) - 0.5;
-            float h1 = fract(sin(dot(ci, vec2(12.9898, 78.233)) + float(L) * 3.1) * 43758.5453);
-            if (h1 < gRain * (L == 0 ? 0.55 : 0.8)) {
-              vec2 o = (vec2(fract(h1 * 13.7), fract(h1 * 71.3)) - 0.5) * 0.5; float rad = 0.12 + 0.2 * fract(h1 * 5.3);
-              vec2 dq = (cf - o) * vec2(1.0, mix(1.0, 0.55, run)); float dd = length(dq) / rad;
-              float drop = 1.0 - smoothstep(0.82, 1.0, dd);
-              // wiped clean where the blade just passed
-              drop *= 1.0 - gWipe;
-              vec3 inside = mix(gSky * 1.3 + gHz * 0.5, gHz * 0.35, smoothstep(-1.0, 1.0, dq.y / rad)) * (1.0 - gNight * 0.85) + vec3(0.02) * gNight;
-              float rim = smoothstep(0.6, 0.95, dd) * drop, glint = smoothstep(0.35, 0.0, length(dq / rad - vec2(-0.3, 0.35)));
-              col += (inside * 0.9 + gSunCol * glint * 0.6 * (1.0 - gNight) + vec3(0.3) * glint * gNight) * drop - inside * rim * 0.4;
-              a = max(a, drop * (0.55 + 0.3 * rim));
-              // the wet trail a running drop leaves behind it
-              if (run > 0.2) { float tr = smoothstep(rad * 0.6, 0.0, abs(cf.x - o.x)) * step(cf.y, o.y) * 0.25 * run; col += inside * tr * 0.3; a = max(a, tr * 0.3); }
-            }
-          }
-          a = max(a, 0.06 * gRain);   // the whole pane filmed with water
-        }
         gl_FragColor = vec4(col, a);
       }`,
   });

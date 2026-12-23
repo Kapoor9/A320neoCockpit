@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -27,6 +27,7 @@ import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { makeSeeThrough } from './seeThrough.js';
+import { Wipers, RAIN_GLASS, rainPane } from './wipers.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
 import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
@@ -127,6 +128,7 @@ const controls = new CockpitCamera(camera, canvas, scene);
 if (window.__world) window.__cam = controls;   // test hook
 
 // Post-processing: multisampled render + ambient occlusion + tone mapping
+let wipers = null;   // windshield wipers and the water on the glass (wipers.js)
 let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, slowGpu = false;
 if (!LITE) {
   const OFF = (k) => new RegExp('[?&]no' + k + '\\b').test(location.search);   // ?nomsaa ?nogtao ?nobloom ?noair ?noshadow: switch one thing off (to find what a graphics card can't take)
@@ -142,6 +144,13 @@ if (!LITE) {
   { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView) return; r.setRenderTarget(np.renderToScreen ? null : read);
       const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(world.scene, world.nearCam); r.autoClear = ac; world.scene.background = bg; };
     composer.addPass(np); }
+  // the view outside, at half size, for the drops on the windshield to bend (only while the glass is wet)
+  { const vp = new Pass(); vp.needsSwap = false; let rt2 = null; const q = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(min(max(texture2D(t, vUv).rgb, 0.0), 40.0), 1.0); }' }));
+    vp.render = (r, w, read) => { const on = scene.visible && wipers?.wet; RAIN_GLASS.gSceneOn.value = on ? 1 : 0; if (!on) return; const W2 = read.width >> 1, H2 = read.height >> 1;
+      if (!rt2) { rt2 = new THREE.WebGLRenderTarget(W2, H2, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); RAIN_GLASS.gScene.value = rt2.texture; } else if (rt2.width !== W2 || rt2.height !== H2) rt2.setSize(W2, H2);
+      RAIN_GLASS.gRes.value.set(read.width, read.height); q.material.uniforms.t.value = read.texture; r.setRenderTarget(rt2); q.render(r); r.setRenderTarget(read); };   // (the cockpit pass clears the depth of whatever is bound: hand it back the picture)
+    composer.addPass(vp); }
   { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; composer.addPass(cp); }
   // a bad pixel (not a number, or infinite) would be smeared into a black square by the bloom and AO passes: zero it
   composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -296,7 +305,7 @@ function lightCockpit(dt) {
   const ls = lum(LIGHT.sun), lk = lum(LIGHT.sky), n = LIGHT.night;
   lighting?.setSpill?.(n * Math.max(0, 1 - (world.pose.h || 0) / 150));
   if (n > 0.55 && !night) cockpitNight(true); else if (n < 0.45 && night) cockpitNight(false);
-  const cs = WU.cloudSh.value, ks = (ls / 1.55) * cs, kk = lk / 0.42;   // under cloud the sun's direct light goes
+  const cs = WU.cloudSh.value, ks = (ls / 1.55) * cs, kk = (lk / 0.42) * (1 - 0.3 * WU.ovc.value);   // under cloud the sun's direct light goes
   sun.intensity = 3.0 * ks * (1 - n); if (ls > 1e-4) sun.color.setRGB(LIGHT.sun[0] / ls, LIGHT.sun[1] / ls, LIGHT.sun[2] / ls).multiplyScalar(1).lerp(new THREE.Color(1, 0.945, 0.865), 0.15);
   hemi.intensity = Math.max(0.007 + 0.13 * (lighting?.spill || 0), 1.0 * Math.min(1.3, kk)); if (lk > 1e-4) hemi.color.setRGB(LIGHT.sky[0] / lk, LIGHT.sky[1] / lk, LIGHT.sky[2] / lk).lerp(new THREE.Color(0xdde3e8), 0.5);
   NIGHT_U.value = night ? 1 : 0; const ev = night ? envNight : envDay; if (scene.environment !== ev) scene.environment = ev;
@@ -305,7 +314,7 @@ function lightCockpit(dt) {
   DAYLIFT.value = night ? 0.06 * (lighting?.glow || 0) : 2.75 * Math.min(1.15, kk);
   bounce.intensity = Math.max(night ? 0.15 * (lighting?.glow || 0) + 0.002 : 0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
-  const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
+  const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum * (1 - 0.42 * WU.ovc.value), 1e-4), 0.6))) * (1 - n) + 1.25 * n;
   expo += (target - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
   // the glass sees the same light: the sun in the cockpit frame, its colour, sky and horizon
   world.sunInCockpit(GLASS_U.gSun.value); GLASS_U.gSunCol.value.setRGB(...LIGHT.sun).multiplyScalar(WU.cloudSh.value); GLASS_U.gSky.value.setRGB(...LIGHT.sky);
@@ -337,7 +346,8 @@ function lightCockpit(dt) {
   }
   if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
-  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.weather.update(dt, ias); if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000; }
+  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.viewH = renderer.domElement.height; { const I = own?.fm.info(); world.weather.update(dt, ias, I ? { spd: I.u, onGround: I.onGround } : null); } if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000;
+    if (wipers && sim) { const sel = [sim.val('callsWiper.wiperL') || 0, sim.val('wiperR.wiperR') || 0]; wipers.sel = sel; wipers.step(dt, GLASS_U.gTime.value, sel, systems?.s?.elec?.dcEss !== false && !!systems?.s?.elec?.ac, RAIN_U.rainAmt.value, ias); if (!wipers.outside && world.ownModel) wipers.addOutside(world); } }
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
 // hold-to-look while flying turns your head in the cockpit, or at a window seat; the wheel zooms either way
@@ -371,6 +381,10 @@ var updTod = () => {};
   sel.style.cssText = 'font:12px system-ui;background:#1b2128;color:#dfe6ee;border:1px solid #3a434d;border-radius:6px;padding:4px 6px;margin:0 6px';
   for (const [k, v] of Object.entries(WX)) { const o = document.createElement('option'); o.value = k; o.textContent = v.label; sel.appendChild(o); }
   sel.onchange = () => { world.weather.set(sel.value); dirty = 3; }; bar.appendChild(sel); }
+// both wipers at once (the real selectors are on the overhead: WIPER, one for each pilot)
+{ const b = document.createElement('button'); b.id = 'wiper-btn'; b.title = 'Windshield wipers: off, slow, fast (the same as the two WIPER selectors on the overhead panel)';
+  const show = () => { const w = wipers?.sel?.[0] || 0; b.textContent = 'Wipers: ' + ['off', 'slow', 'fast'][w]; b.classList.toggle('sel', w > 0); }; show(); setInterval(show, 300);
+  b.onclick = () => { if (!sim) return; const v = ((wipers?.sel?.[0] || 0) + 1) % 3; sim.set('callsWiper.wiperL', v); sim.set('wiperR.wiperR', v); if (wipers) wipers.sel = [v, v]; show(); dirty = 3; }; bar.appendChild(b); }
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
@@ -491,6 +505,10 @@ sim = new Sim(); sim.attachPanels(); registerPhysical(sim, refs);
 { const keep = [...sim.controls.values()].map((c) => c.obj).concat(Object.values(refs.screens || {}), refs.dcdu || [], refs.clock ? [refs.clock] : [], refs.gearIndMeshes || []);
   const rc = batchControls([...sim.controls.values()].map((c) => c.obj));
   const r = batchStatic(scene, { keep }); console.info(`batched ${r.merged} static + ${rc.merged} control meshes into ${r.made + rc.made}`); renderer.shadowMap.needsUpdate = true; }
+wipers = new Wipers(scene);
+// the side windows get the rain too (no wipers there)
+if (refs.sideGlass) { const g = refs.sideGlass.geometry.clone(), P = g.attributes.position, q = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) q.set([P.getZ(i), P.getY(i)], i * 2);
+  g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); wipers.sideFlow = new THREE.Vector2(0, -1); scene.add(rainPane(g, { flow: wipers.sideFlow, seed: 21, clip: refs.sideGlass.userData.clip })); } window.cockpit.wipers = wipers;
 lighting = makeLighting(scene, { dome, flood, invalidate: () => (dirty = Math.max(dirty, 2)) });
 if (screens) screens.onChange = contentChanged;
 systems = new Systems(sim, { ...lighting, screens }); sim.systems = systems;
@@ -525,7 +543,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '23-Dec-l';
+{ const BUILD = '23-Dec-m';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

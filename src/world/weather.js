@@ -1,11 +1,10 @@
 // Weather: clear, overcast or rain. Each sets the cloud deck (cover, base, tops), the visibility (the haze in the
 // physical atmosphere), and the rain. The ground gets wet over a minute of rain and dries over a few minutes after.
-// Rain itself: streaks falling round the camera, slanted by the wind and by your speed, lit by the sky and, at
-// night, by your landing and taxi lights; drops on the windshield (glass.js) running back as you speed up.
-import * as THREE from 'three';
+// The falling rain, its splashes and the tyre spray are in rain.js, the water on the windshield in cockpit/wipers.js.
 import { U } from './shade.js';
 import { CLOUD } from './clouds.js';
-import { setVisibility, setFog } from './atmosphere.js';
+import { setVisibility, setFog, LIGHT } from './atmosphere.js';
+import { Rain } from './rain.js';
 
 export const WX = {
   clear: { cov: 0.42, base: 1600, top: 3300, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
@@ -18,37 +17,10 @@ export const RAIN_U = { rainAmt: { value: 0 } };   // for the windshield drops
 export class Weather {
   constructor(world) {
     this.world = world; this.mode = 'clear'; this.cur = { ...WX.clear }; this.rainVis = 0;
-    // rain streaks: a box of short lines round the camera, moved in the shader (one draw call)
-    const n = 2600, pos = new Float32Array(n * 2 * 3), seed = new Float32Array(n * 2 * 4);
-    for (let i = 0; i < n; i++) { const s = [Math.random(), Math.random(), Math.random(), Math.random()];
-      for (let e = 0; e < 2; e++) { pos.set([0, e, 0], (i * 2 + e) * 3); seed.set(s, (i * 2 + e) * 4); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 4));
-    this.u = { time: U.time, camPos: U.camPos, amt: { value: 0 }, wind: { value: new THREE.Vector3(3, -9, 1) }, skyCol: U.skyCol, fogCol: U.fogCol, night: U.night,
-      olPos: U.olPos, olCol: U.olCol, spPos: U.spPos, spCol: U.spCol, spDir: U.spDir, olOn: U.olOn };
-    const m = new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: /* glsl */`attribute vec4 seed; uniform float time, amt; uniform vec3 camPos, wind; varying float vA; varying vec3 vP;
-        void main(){
-          float B = 26.0;   // a 52 m box round the camera
-          vec3 p = vec3(seed.x, fract(seed.y - time * (-wind.y) / (2.0 * B) * (0.85 + 0.3 * seed.w)), seed.z) * 2.0 * B - B;
-          vec3 base = camPos + mod(p - camPos, 2.0 * B) - B;   // wrapped round the camera
-          vec3 dir = normalize(wind); float len = 0.55 + 0.35 * seed.w;
-          vec3 wp = base + dir * len * position.y;
-          vA = step(seed.w, amt) * (1.0 - smoothstep(10.0, B, distance(base, camPos))) * (0.35 + 0.65 * position.y);
-          vP = wp; gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
-        }`,
-      fragmentShader: /* glsl */`uniform vec3 skyCol, fogCol; uniform float night, olOn; uniform vec3 spPos[6]; uniform vec3 spCol[6]; uniform vec3 spDir[6];
-        varying float vA; varying vec3 vP;
-        void main(){
-          vec3 c = (skyCol * 0.5 + fogCol * 0.35) * 0.35;
-          // the landing / taxi beams light the drops in them (bright streaks in the beam, as on a night approach)
-          if (olOn > 0.5) for (int i = 0; i < 6; i++) { vec3 L = spPos[i] - vP; float d2 = dot(L, L) + 1.0; float cs = dot(-L * inversesqrt(d2), spDir[i]); c += spCol[i] * smoothstep(0.9, 0.99, cs) / d2 * 0.02; }
-          gl_FragColor = vec4(c * vA, 1.0);
-        }` });
-    this.mesh = new THREE.LineSegments(g, m); this.mesh.frustumCulled = false; this.mesh.visible = false; this.mesh.renderOrder = 30;
-    world.scene.add(this.mesh);
+    this.fallRain = new Rain(world);   // streaks, splashes and tyre spray (rain.js)
   }
   set(mode) { if (WX[mode]) this.mode = mode; }
-  update(dt, speed = 0) {
+  update(dt, speed = 0, own = null) {
     const T = WX[this.mode], c = this.cur, k = Math.min(1, dt / 6);   // change over a few seconds
     for (const key of ['cov', 'base', 'top', 'vis', 'rain', 'wkt', 'gust']) c[key] += (T[key] - c[key]) * k;
     CLOUD.coverage = c.cov; CLOUD.base = c.base; CLOUD.top = c.top;
@@ -66,8 +38,10 @@ export class Weather {
     const hAgl = Math.max(0, U.camPos.value.y), shear = Math.min(1, 0.55 + 0.45 * Math.log10(1 + hAgl / 10) / 2);
     this.windNED = [-Math.cos(dirFrom) * ms * shear, -Math.sin(dirFrom) * ms * shear, 0]; this.windKt = kt; this.windFrom = dirFrom * 180 / Math.PI;
     U.rain.value = c.rain; RAIN_U.rainAmt.value = c.rain;
-    this.u.amt.value = c.rain; this.mesh.visible = c.rain > 0.02;
-    // the streaks slant with the wind and stream past as you move
-    const f = this.world.own?.matrixWorld; if (f) { const fwd = new THREE.Vector3().setFromMatrixColumn(f, 2).multiplyScalar(-1); this.u.wind.value.set(2.5, -9.0, 0.8).addScaledVector(fwd, -Math.min(speed, 90) * 0.9); }
+    // under a thick deck there is no sun in the sky and no golden glow in the haze: an even grey, a little brighter overhead
+    // (above the clouds it is the open sky again)
+    { const y = U.camPos.value.y, ab = Math.min(1, Math.max(0, (y - c.base) / Math.max(200, c.top - c.base))), L = LIGHT.sky, l = (0.2126 * L[0] + 0.7152 * L[1] + 0.0722 * L[2]) * (1 - LIGHT.night) * (1 - 0.25 * c.rain);
+      U.ovc.value = Math.min(1, Math.max(0, (c.cov - 0.8) / 0.16)) * 0.96 * (1 - ab) * (1 - LIGHT.night); U.ovcCol.value.setRGB(l * 0.58, l * 0.615, l * 0.655); }
+    this.fallRain.update(dt, c.rain, this.windNED, own);
   }
 }

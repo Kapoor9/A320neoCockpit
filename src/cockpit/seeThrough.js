@@ -32,7 +32,7 @@ export function makeSeeThrough(scene, world) {
     cam.matrix.multiplyMatrices(world.own.matrixWorld, FIT).invert().multiply(wc.matrixWorld); cam.matrixWorld.copy(cam.matrix); cam.matrixWorldInverse.copy(cam.matrix).invert(); cam.matrixWorldAutoUpdate = false;
     cam.fov = wc.fov; cam.aspect = wc.aspect; cam.near = Math.max(0.05, d - 3); cam.updateProjectionMatrix();
     // the cockpit's own window panes carry the pilots' reflections: not seen from out here
-    if (!panes) { panes = []; scene.traverse((o) => { if (o.isMesh && o.renderOrder === 10 && o.material.transparent) panes.push(o); }); }
+    if (!panes) { panes = []; scene.traverse((o) => { if (o.isMesh && (o.renderOrder === 10 && o.material.transparent || o.userData.rainPane) || o.name === 'wipers') panes.push(o); }); }   // (the wipers are drawn on the aircraft model)
     // nor the 1,300 smallest parts (switch caps, screws, legends): under a pixel or two from outside, and most of the cost
     if (!small) { small = []; scene.updateMatrixWorld(true); scene.traverse((o) => { if (!o.isMesh || o.isInstancedMesh) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const R = o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(); if (R < 0.03) small.push([R, o]); }); }
     const lim = Math.min(0.03, Math.max(0.014, d * 0.005)), off = []; for (const [R, o] of small) if (R < lim && o.visible) { o.visible = false; off.push(o); }

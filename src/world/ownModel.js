@@ -86,7 +86,7 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
         emis += vec3(0.30, 0.22, 0.13) * 0.30 * night * cabinLt * (0.35 + 0.65 * smoothstep(0.7, 0.1, h));
         if (dgOn > 0.0) {   // close by you look in: the real flight deck through lightly tinted glass, under the sky's reflection
           vec4 dk = texture2D(dgTex, gl_FragCoord.xy / dgRes);
-          alb = mix(alb, vec3(0.004), dgOn); emis = mix(emis, mix(skyCol * 0.3, dk.rgb * mix(1.5, 3.2, night), clamp(dk.a, 0.0, 1.0)), dgOn); } }` : ''}
+          alb = mix(alb, vec3(0.004), dgOn); emis = mix(emis, mix(skyCol * 0.3, dk.rgb * mix(1.5, 3.2, night) * (1.0 - 0.5 * ovc), clamp(dk.a, 0.0, 1.0)), dgOn); } }` : ''}
       ${paint ? `{ // a working airliner's wear (own frame: x right, y up, z aft, nose gear at 0): belly streaks from the
         // drains and gear bays, running aft; soot round the APU exhaust in the tail cone; grime and bug strikes on the
         // wing leading edges; exhaust staining under the wings behind the engines; the darker walkways on the wings;

@@ -137,6 +137,8 @@ const FS = /* glsl */ `
     { float ga = acos(clamp(dot(rd, -sunDir), -1.0, 1.0));
       if (ga < 0.09 && camPos.y > cTop && sunDir.y > 0.0) { vec3 gl = 0.5 + 0.5 * cos(ga * vec3(140.0, 165.0, 195.0) * 1.0 + vec3(0.0, 0.6, 1.2));
         L += sunCol * gl * (1.0 - smoothstep(0.02, 0.09, ga)) * 0.18 * (1.0 - T); } }
+    // a solid deck: the sun is spread evenly through it, grey from below whatever its height
+    L = mix(L, ovcCol * (0.72 + 0.36 * clamp(rd.y * 1.6, 0.0, 1.0) + 0.20 * (dot(L, vec3(0.333)) / max(1.0 - T, 0.05) / max(ovcCol.g, 1e-3) - 0.9)) * (1.0 - T), min(ovc, 0.95) * (1.0 - night));
     // aerial perspective: far clouds sink into the haze
     // (the physical aerial perspective: the air between you and the cloud, scaled by how solid the cloud is)
     { vec3 pc = camPos + rd * tFirst; vec3 a = aerial(L / max(1.0 - T, 1e-3), pc, camPos); L = a * (1.0 - T); }
@@ -149,7 +151,7 @@ export class Clouds {
     const W = weather(); this.w = W;
     this.u = { nTex: { value: noise3D() }, wTex: { value: W.tex }, cBase: { value: CLOUD.base }, cTop: { value: CLOUD.top }, cCov: { value: CLOUD.coverage },
       maxSteps: { value: 64 }, lightSteps: { value: 5 }, wSpan: { value: W_SPAN }, cityMap: CITY_MAP, cityOn: CITY_LIT,
-      camPos: U.camPos, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, time: U.time, fogDen: U.fogDen };
+      camPos: U.camPos, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyTex: U.skyTex, ovc: U.ovc, ovcCol: U.ovcCol, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, time: U.time, fogDen: U.fogDen };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, side: THREE.BackSide, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     this.mesh = new THREE.Mesh(new THREE.BoxGeometry(60000, CLOUD.top - CLOUD.base + 40, 60000), this.mat);

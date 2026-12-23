@@ -123,20 +123,27 @@ vec3 floodLight(vec3 alb, vec3 n, float rough, vec3 wp){
 // rain on the ground: porous surfaces (concrete, asphalt, grass) darken as they soak, everything gets glossier,
 // water gathers in the low spots (puddles: a thin mirror over the darkened surface) and the raindrops ring them
 uniform sampler2D reflTex; uniform mat4 reflMat; uniform float reflOn, reflPass;
-float gPud = 0.0;
+float gPud = 0.0, gWet = 0.0;
 float wetMask(vec3 wp, vec3 n){ return wet * smoothstep(0.55, 0.85, n.y) * step(wp.y, 30.0); }
+// rings: in every cell a drop lands now and then, its ring spreads and fades; the slope of the water (xz)
+vec2 rings(vec2 p, float s, float rate, float sd){
+  vec2 c = floor(p / s), f = p / s - c; float h = h21(c + sd), t = time * rate * (0.7 + 0.6 * h) + h * 13.0, k = floor(t), a = t - k; vec2 o = 0.5 + (vec2(h21(c + k * 1.7 + sd + 3.1), h21(c + k * 2.3 + sd + 7.7)) - 0.5) * 0.36;
+  vec2 d = f - o; float r = length(d), x = (r - a * 0.31) * 46.0; return d / max(r, 1e-3) * sin(x) * exp(-x * x * 0.10) * (1.0 - a) * (1.0 - a) * smoothstep(0.0, 0.05, a);
+}
 vec3 wetten(inout vec3 alb, inout vec3 n, inout float rough, vec3 wp){
   float w = wetMask(wp, n); if (w <= 0.0) return n;
-  float porous = smoothstep(0.35, 0.8, rough);
-  alb *= mix(1.0, 0.52, w * porous); rough = mix(rough, rough * 0.32 + 0.04, w);
-  float pm = smoothstep(0.58, 0.72, fbm(wp.xz * 0.045) * 0.75 + fbm(wp.xz * 0.6) * 0.25 + (w - 1.0) * 0.4) * w;
-  alb *= mix(1.0, 0.4, pm); rough = mix(rough, 0.02, pm); gPud = pm;
-  if (rain > 0.0 && pm > 0.0) {   // ripples: one drop per 0.3 m cell, rings spreading and fading
-    vec2 cp = wp.xz / 0.3, ci = floor(cp), cf = fract(cp) - 0.5; float h = h21(ci), ph = fract(time * 1.3 + h);
-    vec2 o = (vec2(h21(ci + 3.1), h21(ci + 7.7)) - 0.5) * 0.5; float d = length(cf - o), ring = sin((d - ph * 0.45) * 60.0) * smoothstep(0.08, 0.0, abs(d - ph * 0.45)) * (1.0 - ph);
-    n = normalize(n + vec3((cf - o).x, 0.0, (cf - o).y) / max(d, 1e-3) * ring * 0.35 * rain * pm * detailFade(wp.xz, 0.05));
-  }
-  return n;
+  float porous = smoothstep(0.45, 0.8, rough), soil = smoothstep(1.04, 1.16, alb.g / max(alb.r, 1e-3)), ground = (1.0 - soil) * smoothstep(0.6, 0.2, abs(wp.y)) * smoothstep(0.93, 0.98, n.y);   // grass drinks it up; a wing sheds it
+  // the pavement is never quite level: shallow dishes fill first. Water level against a height map of the ground
+  float hgt = fbm(wp.xz * 0.085 + 3.0) * 0.60 + fbm(wp.xz * 0.40 + 11.0) * 0.28 + n21(wp.xz * 1.9) * 0.07 + n21(wp.xz * 7.0) * 0.025 * detailFade(wp.xz, 0.15);
+  float level = 0.445 - 0.10 * (1.0 - wet), dep = (level - hgt) * ground, px = max(fwidth(hgt), 0.0008);
+  float pm = smoothstep(-px, 0.007 + px, dep) * step(0.25, wet), damp = smoothstep(-0.10, 0.0, dep);   // the water's edge is sharp; round it a soaked margin
+  alb *= mix(1.0, mix(0.46, 0.30, damp * ground), w * porous); rough = mix(rough, mix(0.40, 0.26, damp), w * (1.0 - 0.75 * soil)); n = normalize(mix(n, vec3(0.0, 1.0, 0.0), w * 0.35 * ground));
+  alb *= mix(vec3(1.0), vec3(0.62, 0.64, 0.62) * mix(1.0, 0.75, smoothstep(0.0, 0.08, dep)), pm); rough = mix(rough, 0.03, pm); n = normalize(mix(n, vec3(0.0, 1.0, 0.0), pm));   // standing water is flat: a clean mirror
+  if (pm > 0.0) { float f = detailFade(wp.xz, 0.035), dst = distance(wp, camPos); vec2 r = vec2(0.0);
+    if (rain > 0.0 && f > 0.0) r = (rings(wp.xz, 0.23, 1.5, 0.0) + rings(wp.xz + 0.11, 0.37, 1.1, 5.0) * 0.9 + rings(wp.xz + 0.29, 0.16, 1.9, 9.0) * 0.6) * 0.16 * f;
+    vec2 q = wp.xz * 1.3 + time * vec2(0.35, 0.2); r += (vec2(n21(q), n21(q + 5.3)) - 0.5) * 0.010 + (vec2(n21(wp.xz * 9.0 + time * 3.0), n21(wp.xz * 9.0 + 7.0 - time * 3.0)) - 0.5) * 0.05 * rain * (1.0 - f) / (1.0 + dst * 0.02);   // the wind's ruffle; far off the rings blend into a shimmer
+    n = normalize(n + vec3(r.x, 0.0, r.y) * pm); }
+  gPud = pm; gWet = w * (1.0 - 0.8 * soil); return n;
 }
 vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   if (wet > 0.0) n = wetten(alb, n, rough, wp);
@@ -155,20 +162,23 @@ vec3 lit(vec3 alb, vec3 n, float ao, float rough, vec3 wp){
   float fr = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
   // reflections of the real sky (the physical sky table) - a wet runway mirrors the sunset; below the horizon the ground
   vec3 rv = reflect(-v, n);
-  vec3 env = (rv.y > 0.0 ? mix(skyCol * 1.4, skyRad(rv) * (0.4 + 0.6 * cloudSh), (1.0 - rough) * (1.0 - night)) : gndCol) * fr * (1.0 - rough) * ao;
-  float cs = cloudShadowAt(wp, sunDir, time, cloudSh);   // under a cloud the sun's direct light goes, the sky's soft light mostly stays
+  vec3 envL = rv.y > 0.0 ? mix(skyCol * 1.4, skyRad(rv) * (0.4 + 0.6 * max(cloudSh, ovc)), (1.0 - rough) * (1.0 - night)) : gndCol;
+  float glossy = 1.0 - rough;
+  // the mirror image of what stands on the wet ground (reflect.js) hides the sky behind it: sharp in a puddle, smeared
+  // downwards and broken up on merely wet concrete
+  if (reflOn > 0.5 && reflPass < 0.5 && gWet > 0.0) {
+    vec4 rp = reflMat * vec4(wp, 1.0); vec2 uv = rp.xy / rp.w + n.xz * vec2(0.55, 0.9) * min(1.0, 6.0 / rp.w + 0.12) * mix(0.35, 1.0, gPud); vec4 a = vec4(0.0), b = vec4(0.0);
+    if (gPud > 0.0) a = textureLod(reflTex, clamp(uv, 0.001, 0.999), 0.0);
+    if (gPud < 1.0) { float j = h21(floor(gl_FragCoord.xy)) - 0.5; for (int i = 0; i < 5; i++) b += textureLod(reflTex, clamp(uv + vec2(0.0, (float(i) - 2.0 + j) * 0.016), 0.001, 0.999), 2.6); b *= 0.2; }
+    vec4 r = mix(b, a, gPud); r.a = clamp(r.a, 0.0, 1.0); envL = envL * (1.0 - r.a * gWet) + r.rgb * gWet; glossy = mix(glossy, mix(0.42, 1.0, gPud), gWet); }
+  fr = mix(fr, 0.04 + 0.96 * pow(1.0 - nv, 3.4), gWet * mix(0.25, 1.0, gPud));   // a film of water over a rough surface mirrors from steeper angles than smooth glass would
+  vec3 env = envL * fr * glossy * ao;
+  float cs = cloudShadowAt(wp, sunDir, time, cloudSh) * (1.0 - 0.85 * ovc);   // under a cloud the sun's direct light goes, the sky's soft light mostly stays
   vec3 col = alb * (sunCol * nl * sh * cs * (1.0 - night) + amb * mix(0.8, 1.0, cs)) + spec * sh * cs * (1.0 - night) + env * mix(0.75, 1.0, cs);
   #ifndef NO_OWNLIGHT
     col += ownLight(alb, n, rough, wp);
   #endif
   col += floodLight(alb, n, rough, wp);
-  // the mirror image of what stands on the wet ground (reflect.js), blurred by roughness, rippled, Fresnel-weighted
-  if (reflOn > 0.5 && reflPass < 0.5 && wet > 0.0) { float w = wetMask(wp, n);
-    if (w > 0.0) { vec4 rp = reflMat * vec4(wp, 1.0); vec2 uv = rp.xy / rp.w + (n.xz - vec2(0.0)) * 0.04;
-      float br = (1.0 - gPud) * 0.006 + 0.001; vec4 rs = vec4(0.0);
-      for (int i = 0; i < 4; i++) { float a = float(i) * 1.5708 + 0.4; rs += texture2D(reflTex, uv + vec2(cos(a), sin(a) * 2.5) * br); }
-      rs *= 0.25; float fr2 = 0.04 + 0.96 * pow(1.0 - max(dot(n, normalize(camPos - wp)), 0.0), 5.0);
-      col += rs.rgb * w * mix(0.55, 1.0, gPud) * mix(fr2, 1.0, 0.4) * 2.2; } }
   return col;
 }
 // haze: the physical aerial perspective (atmosphere.js) - blue and white veiling of distance, warm towards a low
@@ -179,7 +189,7 @@ vec3 haze(vec3 c, vec3 wp){
     vec3 v = wp - camPos; float d = length(v);
     float hf = exp(-max(0.0, min(wp.y, camPos.y)) / 1800.0);
     float f = 1.0 - exp(-pow(d * fogDen, 1.45) * (0.45 + 0.55 * hf));
-    c = mix(c, fogCol, clamp(f, 0.0, 1.0) * night);
+    c = mix(c, fogCol * (1.0 - 0.72 * rain), clamp(f, 0.0, 1.0) * night);   // (heavy rain swallows most of the city's glow)
   }
   return c;
 }

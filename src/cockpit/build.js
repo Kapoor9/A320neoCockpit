@@ -212,6 +212,7 @@ function glslPoly(name, poly) {
     bool c=false; for(int i=0;i<${n};i++){ int j=(i==0)?${n - 1}:i-1;
       if(((v[i].y>p.y)!=(v[j].y>p.y)) && (p.x < (v[j].x-v[i].x)*(p.y-v[i].y)/(v[j].y-v[i].y)+v[i].x)) c=!c; } return c; }`;
 }
+const SIDE_GLASS = { mesh: null };
 function openingGLSL() {
   const W = D.WINDSHIELD, S = D.SIDE_WINDOWS; const f = (v) => v.toFixed(4);
   return `
@@ -264,7 +265,7 @@ function buildShell(M) {
   const grp = new THREE.Group();
   const wallMat = (m, kind) => addOpeningClip(addGrain(m.clone(), kind), 'wall');
   grp.add(mk(idx.lining, wallMat(M.lining, 'paint')));   // one lining; darker below the sills (blended in the shader)
-  const sideGlass = mk(idx.glass, addOpeningClip(M.glass.clone(), 'glass')); sideGlass.renderOrder = 10; grp.add(sideGlass);
+  const sideGlass = mk(idx.glass, addOpeningClip(M.glass.clone(), 'glass')); sideGlass.renderOrder = 10; grp.add(sideGlass); SIDE_GLASS.mesh = sideGlass; sideGlass.userData.clip = openingGLSL() + '\nbool visible(vec3 p){ return inSideWin(p); }';
 
   // floor
   const fw = hullHW(1.0, 0.0) * 2;
@@ -999,7 +1000,8 @@ function buildOutside(scene) {
 export function buildCockpit(scene) {
   const M = finish(makeMaterials()); const refs = { atlas: new LabelAtlas(2048) };
   const root = new THREE.Group(); root.name = 'cockpit';
-  root.add(buildShell(M), buildMainPanel(M, refs), buildGlareshield(M, refs), buildPedestal(M, refs),
+  const shell = buildShell(M); refs.sideGlass = SIDE_GLASS.mesh;
+  root.add(shell, buildMainPanel(M, refs), buildGlareshield(M, refs), buildPedestal(M, refs),
     buildOverhead(M, refs), buildOverheadSurround(M), buildConsolesAndSeats(M, refs), buildFittings(M, refs), buildSides(M, refs));
   root.traverse((o) => { if (o.isMesh && o.material !== M.glass) { o.castShadow ??= true; o.receiveShadow = true; } });
   scene.add(root);

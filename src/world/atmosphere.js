@@ -25,6 +25,7 @@ const SUN_RADIUS = 0.00465;   // radians
 export const ATMO = {   // uniforms for the sky dome and the aerial perspective
   skyTex: { value: null }, trTex: { value: null }, sunAz: { value: 0 }, camH: { value: 0 }, exposureSky: { value: 1 },
   mieK: { value: 14 }, fogE: { value: 0 }, sunDisc: { value: new THREE.Vector3(1, 1, 1) },
+  ovc: { value: 0 }, ovcCol: { value: new THREE.Color(0.4, 0.42, 0.45) },   // under a solid cloud deck: how grey, and which grey (weather.js)
   cloudSun: { value: new THREE.Color(1.6, 1.4, 1.1) },   // sunlight at cloud height (above most of the haze): brighter and later at sunset
 };
 
@@ -250,7 +251,9 @@ vec2 skyUV(vec3 d){
   float v = 0.5 + sign(el) * sqrt(abs(el) / 1.5707963) * 0.5;
   return vec2(az / 3.14159265 * (1.0 - 1.0 / ${SW}.0) + 0.5 / ${SW}.0, v * (1.0 - 1.0 / ${SH}.0) + 0.5 / ${SH}.0);
 }
-vec3 skyRad(vec3 d){ return texture2D(skyTex, skyUV(d)).rgb * ${(SUN_E * Math.PI).toFixed(4)}; }
+uniform float ovc; uniform vec3 ovcCol;
+vec3 deck(vec3 c, vec3 d){ return ovc > 0.0 ? mix(c, ovcCol * (0.82 + 0.38 * max(d.y, 0.0)), ovc) : c; }
+vec3 skyRad(vec3 d){ return deck(texture2D(skyTex, skyUV(d)).rgb * ${(SUN_E * Math.PI).toFixed(4)}, d); }
 // aerial perspective: the haze and blue between you and a surface. The sky table holds the light scattered into
 // the whole view ray and that ray's transmittance; a surface d km away gets the share of it that lies in front of
 // it, worked out from the air's density along the slant (exponential in height, Rayleigh and haze separately)
@@ -264,7 +267,7 @@ vec3 odSlant(float h0, float dy, float d){   // optical depth (per colour) over 
 }
 vec3 aerial(vec3 c, vec3 wp, vec3 cam){
   vec3 v = wp - cam; float dm = length(v); vec3 d = v / max(dm, 1e-3); float dk = dm * 0.001;
-  vec2 uv = skyUV(d); vec4 tr = texture2D(trTex, uv); vec3 Lfull = texture2D(skyTex, uv).rgb * ${(SUN_E * Math.PI).toFixed(4)};
+  vec2 uv = skyUV(d); vec4 tr = texture2D(trTex, uv); vec3 Lfull = deck(texture2D(skyTex, uv).rgb * ${(SUN_E * Math.PI).toFixed(4)}, d);
   vec3 Td = exp(-odSlant(max(camH, 0.0), d.y, dk)), Tf = tr.rgb;
   vec3 share = clamp((1.0 - Td) / max(1.0 - Tf, vec3(1e-4)), 0.0, 1.0);
   return c * Td + Lfull * share;

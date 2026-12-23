@@ -11,7 +11,7 @@ import { U } from './shade.js';
 export class WetReflections {
   constructor(world) {
     this.world = world; this.on = false;
-    this.rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthBuffer: true });
+    this.rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
     this.cam = new THREE.PerspectiveCamera(); this.cam.layers.set(1);
     U.reflTex.value = this.rt.texture;
     this.dummy = new THREE.DataTexture(new Uint8Array(4), 1, 1); this.dummy.needsUpdate = true;   // bound while drawing into the real one (no feedback loop)
