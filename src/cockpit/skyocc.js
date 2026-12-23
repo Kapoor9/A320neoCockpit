@@ -40,18 +40,26 @@ float skyVis(vec3 p, vec3 n) {
   // surfaces facing down (overhead, glareshield underside) see the sunlit pedestal, seats and floor: bounce light
   return clamp(F * 4.5 + max(-n.y, 0.0) * 0.85 * smoothstep(1.0, 1.35, p.y), 0.0, 1.0);
 }
+// what a satin or glossy surface mirrors: does the reflected ray leave through a window (blurred by the roughness)?
+float softBox(vec3 p, vec3 r, vec3 c, vec3 u, vec3 v, float hu, float hv, float b) {
+  vec3 n = cross(u, v); float d = dot(r, n), t = dot(c - p, n) / (abs(d) < 1e-3 ? 1e-3 : d); if (t < 0.0) return 0.0;
+  vec3 q = p + r * t - c; float k = 0.012 + b * t; vec2 a = vec2(hu, hv) - abs(vec2(dot(q, u), dot(q, v)));
+  vec2 s = smoothstep(vec2(-k), vec2(k), a); return s.x * s.y * min(1.0, (hu * hv) / (k * k * 0.6 + hu * hv * 0.6)); }
+float windowMirror(vec3 p, vec3 r, float rough) { float o = 0.0, b = rough * rough * 1.15;
+  for (int s = -1; s <= 1; s += 2) { float sx = float(s); o += softBox(p, r, vec3(sx * 0.4210, 1.1402, 0.1733), vec3(sx * 0.8631, 0.0406, 0.5035), vec3(sx * -0.3580, 0.7523, 0.5530), 0.4623, 0.3075, b); o += softBox(p, r, vec3(sx * 1.0100, 1.1225, 0.7425), vec3(sx * 0.5270, -0.0909, 0.8450), vec3(sx * -0.2822, 0.9191, 0.2749), 0.2751, 0.2905, b); o += softBox(p, r, vec3(sx * 1.2575, 1.0950, 1.3200), vec3(sx * 0.2734, -0.0189, 0.9617), vec3(sx * -0.3639, 0.9235, 0.1216), 0.2652, 0.2860, b); }
+  return min(o, 1.0); }
 uniform float uRoom; uniform vec2 uDome;
 float underHood(vec3 p, vec3 n) { return smoothstep(0.1, 0.5, n.z) * (1.0 - smoothstep(0.17, 0.27, p.z)) * (1.0 - smoothstep(0.72, 0.84, abs(p.x))) * (1.0 - smoothstep(0.93, 0.97, p.y)); }
 float roomLight(vec3 p, vec3 n) {   // broad light from the windscreen and side windows after a bounce or two; dim low down and up under the hood
   vec3 a = normalize(vec3(p.x * 0.4, 1.25, 0.0) - p), l = normalize(vec3(-1.0, 1.2, 0.95) - p), r = normalize(vec3(1.0, 1.2, 0.95) - p);
-  float k = 0.24 + 0.34 * max(0.0, dot(n, a)) + 0.36 * (max(0.0, dot(n, l)) + max(0.0, dot(n, r))) + 0.08 * n.y;
+  float k = 0.12 + 0.36 * max(0.0, dot(n, a)) + 0.40 * (max(0.0, dot(n, l)) + max(0.0, dot(n, r))) + 0.08 * n.y;
   k *= mix(0.2, 1.0, smoothstep(0.08, 0.6, p.y));                                                            // floor
   k *= mix(0.3, 1.0, smoothstep(0.1, 0.42, p.z + max(0.0, p.y - 0.42) * 2.2));                               // footwells
-  k *= 1.0 - 0.5 * underHood(p, n) * smoothstep(0.72, 0.9, p.y);                    // under the glareshield
+  k *= 1.0 - 0.62 * underHood(p, n) * smoothstep(0.66, 0.9, p.y);                    // under the glareshield
   return max(0.0, k);
 }
 float overheadLight(vec3 n) {   // the overhead faces down and forward: it sees the sunlit seats, floor and glareshield
-  float k = max(0.0, 0.5 + 0.34 * dot(n, normalize(vec3(0.0, -0.55, -0.8))) - 0.2 * n.y); return k * k;
+  float k = max(0.0, 0.5 + 0.34 * dot(n, normalize(vec3(0.0, -0.55, -0.8))) - 0.2 * n.y); return k * k * 0.85;
 }
 vec3 domeLight(vec3 p, vec3 n) {   // two frosted lamps in the ceiling each side of the overhead: wide, soft, almost shadowless
   float e = 0.0;
@@ -81,7 +89,10 @@ export function applySkyOcclusion(root, { floor = 0.3, spec = 0.12 } = {}) {
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL)
           .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
             { float sv = skyVis(vSkyP, inverseTransformDirection(normal, viewMatrix));
-              irradiance *= mix(${floor.toFixed(3)}, 1.0, sv); iblIrradiance *= mix(${floor.toFixed(3)}, 1.0, sv); radiance *= mix(mix(${spec.toFixed(3)}, 1.0, sv), 1.0, uNightK * 0.85); }`)
+              irradiance *= mix(${floor.toFixed(3)}, 1.0, sv); iblIrradiance *= mix(${floor.toFixed(3)}, 1.0, sv); 
+              vec3 rw = inverseTransformDirection(reflect(-geometryViewDir, normal), viewMatrix); float wm = windowMirror(vSkyP, rw, material.roughness);
+              float ins = length(vSkyP - vec3(0.0, 1.0, 0.6)) > 4.0 ? 1.0 : ${spec.toFixed(3)} * 0.55 + 2.3 * wm;
+              radiance *= mix(ins, 1.0, uNightK * 0.85); }`)
           .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
             { vec3 rn = inverseTransformDirection(normal, viewMatrix); vec3 add = domeLight(vSkyP, rn)${lift ? ' + uRoom * vec3(1.02, 1.0, 0.98) * mix(roomLight(vSkyP, rn) * 0.95, overheadLight(rn), ' + (over ? 'smoothstep(1.2, 1.32, vSkyP.y)' : '0.0') + ')' : ''};
               reflectedLight.indirectDiffuse += diffuseColor.rgb * add; }`);

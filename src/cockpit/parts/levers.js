@@ -69,7 +69,7 @@ function gripGeometry() {
 export function makeSidestick(M, side = -1) {
   const g = new THREE.Group();
   // stepped rubber boot: four thick square tiers with soft edges, dark in the folds, and the grip's flared black foot
-  const plateMat = addGrain(new THREE.MeshStandardMaterial({ color: 0x67798a, roughness: 0.62 }), 'rubber');
+  const plateMat = addGrain(new THREE.MeshStandardMaterial({ color: 0x69727f, roughness: 0.62 }), 'rubber');
   const fold = new THREE.MeshStandardMaterial({ color: 0x35404b, roughness: 0.9 });
   let yy = 0; [[0.17, 0.16], [0.142, 0.133], [0.115, 0.107], [0.088, 0.081]].forEach(([w, d], i) => { const p = rbox(w, 0.0125, d, 0.0055, plateMat); p.position.y = yy + 0.0062; g.add(p); const f = rbox(w - 0.016, 0.004, d - 0.016, 0.0015, fold); f.position.y = yy + 0.0135; g.add(f); yy += 0.0145; });
   const gripMat = addGrain(new THREE.MeshStandardMaterial({ color: 0x0c0d0e, roughness: 0.2 }), 'gloss');   // glossy black grip

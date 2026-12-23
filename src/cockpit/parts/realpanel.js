@@ -18,7 +18,7 @@ const once = (k, f) => (shared[k] ??= f());
 const std = (o) => new THREE.MeshStandardMaterial(o);
 const mesh = (g, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; return o; };
 
-export const PAINT = 0x5f7383;   // the blue-grey of the panels
+export const PAINT = 0x5e6879;   // the blue-grey of the panels
 
 // By day the overhead is lit mostly by light that has bounced off the sunlit seats, floor and glareshield, coming up from
 // ahead and below. The scene's lamps cannot do that; skyocc.js adds it, and this marks the materials that hang up there
@@ -35,8 +35,8 @@ const mats = () => once('mats', () => {
   const m = {
     black: std({ color: 0x141619, roughness: 0.34 }),                       // pushbutton housings, guards' hinges
     rubber: std({ color: 0x131416, roughness: 0.62 }),
-    white: std({ color: 0xc9cdcf, roughness: 0.44 }),                       // moulded grey-white selector knobs
-    skirt: std({ color: 0xb4babd, roughness: 0.4 }),
+    white: addGrain(std({ color: 0xa9a8a2, roughness: 0.46 }), 'plastic'),                       // moulded grey-white selector knobs
+    skirt: addGrain(std({ color: 0x97979a, roughness: 0.42 }), 'plastic'),
     steel: std({ color: 0x9aa1a6, roughness: 0.33, metalness: 0.85 }),      // fasteners
     slot: std({ color: 0x08090a, roughness: 0.9 }),
     nickel: std({ color: 0xb4aca1, roughness: 0.33, metalness: 0.6 }),     // switch levers: satin nickel

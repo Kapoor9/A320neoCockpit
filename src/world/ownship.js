@@ -335,6 +335,7 @@ export class Ownship {
     }
   }
   nose() { const p = this.fm.pose(); return [p.e, p.n]; }
+  forTraffic() { const p = this.fm.pose(), g = !!this.fm.info().onGround; return { p: [p.e, p.n], hdg: p.hdg, alt: g ? 0 : Math.max(0.1, p.h), onGround: g }; }
   sync() {
     const P = this.fm.pose(), I = this.fm.info(), p = this.world.pose;
     // what you see: parked or creeping, the oleos' tiny numerical buzz (a few mm, a few hundredths of a degree at the

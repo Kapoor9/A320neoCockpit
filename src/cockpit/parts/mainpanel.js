@@ -46,6 +46,12 @@ function canvasMat(w, h, draw, { emissive = 0, rough = 0.55 } = {}) {
   const m = new THREE.MeshStandardMaterial({ map: tx, roughness: rough }); if (emissive) { m.emissive = new THREE.Color(0xffffff); m.emissiveMap = tx; m.emissiveIntensity = emissive; } return m;
 }
 
+// registration and SELCAL code, engraved white into the panel's own paint inside a thin outline
+export function engravedId(reg, selcal, w = 0.108, h = 0.026) {
+  const mat = canvasMat(w, h, (c, W, H) => { c.clearRect(0, 0, W, H); c.strokeStyle = c.fillStyle = '#d9dcdc'; c.lineWidth = H * 0.028; c.beginPath(); c.roundRect(H * 0.05, H * 0.05, W - H * 0.1, H * 0.9, H * 0.12); c.stroke(); c.beginPath(); c.moveTo(W * 0.54, H * 0.14); c.lineTo(W * 0.54, H * 0.86); c.stroke();
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `400 ${H * 0.5}px Engraved, Arial`; c.fillText(reg, W * 0.28, H * 0.53, W * 0.46); c.font = `400 ${H * 0.2}px Engraved, Arial`; c.fillText('SELCAL CODE', W * 0.77, H * 0.25, W * 0.4); c.font = `400 ${H * 0.46}px Engraved, Arial`; c.fillText(selcal, W * 0.77, H * 0.63, W * 0.4); }, { rough: 0.6 });
+  mat.transparent = true; mat.depthWrite = false; const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.z = 0.0007; m.receiveShadow = true; const g = new THREE.Group(); g.add(m); return g;
+}
 // white engraved-style placard (registration, SELCAL)
 export function placard(lines, w, h) {
   const g = new THREE.Group();
@@ -61,14 +67,14 @@ export function placard(lines, w, h) {
 export function limitPlacard(w = 0.047, h = 0.053) {
   const rows = [['VLE', '', '280KT/M.67'], ['VLO', 'EXT', '250KT'], ['', 'RET', '220KT'], ['VFE', '1', '230KT'], ['', '1+F', '215KT'], ['', '2', '200KT'], ['', '3', '185KT'], ['', 'FULL', '177KT']];
   const mat = canvasMat(w, h, (c, W, H) => {
-    c.fillStyle = '#7d919b'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#f1f1ec'; c.textBaseline = 'middle'; const rh = H / 9.6; const fs = rh * 0.8;
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = '#d9dcdc'; c.textBaseline = 'middle'; const rh = H / 9.6; const fs = rh * 0.8;
     c.font = `700 ${fs}px "Panel", "Arial Narrow", Arial, sans-serif`; c.textAlign = 'left'; c.fillText('LIMIT', W * 0.06, rh * 0.75); c.fillText('SPD', W * 0.48, rh * 0.75);
     c.font = `600 ${fs * 0.6}px "Panel", "Arial Narrow", Arial, sans-serif`; c.fillText('(IAS)', W * 0.74, rh * 0.8);
     c.strokeStyle = '#f1f1ec'; c.lineWidth = Math.max(1, H * 0.006); c.beginPath(); c.moveTo(W * 0.04, rh * 1.4); c.lineTo(W * 0.96, rh * 1.4); c.stroke();
     rows.forEach(([a, b, v], i) => { const y = rh * (2.1 + i); c.font = `700 ${fs}px "Panel", "Arial Narrow", Arial, sans-serif`; c.textAlign = 'left'; c.fillText(a, W * 0.06, y); c.textAlign = 'right'; c.fillText(b, W * 0.5, y); c.textAlign = 'right';
       let f = fs; c.font = `700 ${f}px "Panel", "Arial Narrow", Arial, sans-serif`; while (c.measureText(v).width > W * 0.44 && f > 5) { f -= 1; c.font = `700 ${f}px "Panel", "Arial Narrow", Arial, sans-serif`; } c.fillText(v, W * 0.96, y); });
-  }, { rough: 0.6 });
+  }, { rough: 0.6 }); mat.transparent = true; mat.depthWrite = false;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.z = 0.0006; m.receiveShadow = true; return m;
 }
 // recessed blank below the ISIS: a shallow rounded pocket
@@ -77,7 +83,7 @@ export function blankPocket(M, w = 0.083, h = 0.104) {
   const rr = (W, H, R) => { const s = new THREE.Shape(); const x = W / 2, y = H / 2; s.moveTo(-x + R, y); s.lineTo(x - R, y); s.quadraticCurveTo(x, y, x, y - R); s.lineTo(x, -y + R); s.quadraticCurveTo(x, -y, x - R, -y); s.lineTo(-x + R, -y); s.quadraticCurveTo(-x, -y, -x, -y + R); s.lineTo(-x, y - R); s.quadraticCurveTo(-x, y, -x + R, y); return s; };
   const ring = rr(w + 0.004, h + 0.004, r + 0.002); ring.holes.push(rr(w, h, r));
   const lip = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: 0.0018, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.0008, bevelSegments: 2 }), M.module); lip.castShadow = true; g.add(lip);
-  const shade = new THREE.Mesh(new THREE.ShapeGeometry(rr(w, h, r)), new THREE.MeshStandardMaterial({ color: 0x566a79, roughness: 0.7 })); shade.position.z = 0.0004; shade.receiveShadow = true; g.add(shade);
+  const shade = new THREE.Mesh(new THREE.ShapeGeometry(rr(w, h, r)), new THREE.MeshStandardMaterial({ color: 0x565f6e, roughness: 0.7 })); shade.position.z = 0.0004; shade.receiveShadow = true; g.add(shade);
   return g;
 }
 // LDG GEAR indicator, AUTO BRK and A/SKID & N/W STRG on one plate (right centre column, top)
@@ -173,7 +179,7 @@ export function brakeIndicator(M, A, size = 0.056) {
 // DCDU: grey housing, screen in the middle, BRT/DIM, MSG-/+ and two blank keys left; PRINT, PGE-/+ and two blank keys right
 export function dcduUnit(M, A) {
   const g = new THREE.Group(); const L = (px, py) => [(px - 372) * 0.00026, -(py - 1340) * 0.00026];
-  const house = plate(0.142, 0.088, 0.008, 0.005, new THREE.MeshStandardMaterial({ color: 0x56697a, roughness: 0.55 })); g.add(house);
+  const house = plate(0.142, 0.088, 0.008, 0.005, new THREE.MeshStandardMaterial({ color: 0x586272, roughness: 0.55 })); g.add(house);
   const surround = RB(0.094, 0.072, 0.002, 0.002, M.bezel); surround.position.z = 0.0058; g.add(surround);
   const sc = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.064), M.screen); sc.position.z = 0.0071; sc.name = 'dcduScreen'; g.add(sc);
   const keyM = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.45 });

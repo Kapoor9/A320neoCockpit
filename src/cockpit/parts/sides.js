@@ -54,8 +54,8 @@ function rounded(poly, r, closed, step = 0.012) {
 export function buildSides(M, refs) {
   const root = new THREE.Group(); root.name = 'sides';
   const two = (m) => { const c = m.clone(); c.side = THREE.DoubleSide; c.onBeforeCompile = m.onBeforeCompile; c.customProgramCacheKey = m.customProgramCacheKey; return c; };
-  const paint = addGrain(new THREE.MeshStandardMaterial({ color: 0x647888, roughness: 0.5, side: THREE.DoubleSide }), 'paint');
-  const paintDk = addGrain(new THREE.MeshStandardMaterial({ color: 0x465562, roughness: 0.55, side: THREE.DoubleSide }), 'paint');
+  const paint = addGrain(new THREE.MeshStandardMaterial({ color: 0x626c7d, roughness: 0.5, side: THREE.DoubleSide }), 'paint');
+  const paintDk = addGrain(new THREE.MeshStandardMaterial({ color: 0x454d5a, roughness: 0.55, side: THREE.DoubleSide }), 'paint');
   const navy = addGrain(new THREE.MeshStandardMaterial({ color: 0x353e50, roughness: 0.5, side: THREE.DoubleSide }), 'leather');
   const navyDk = addGrain(new THREE.MeshStandardMaterial({ color: 0x272e3a, roughness: 0.6, side: THREE.DoubleSide }), 'paint');
   const blk = new THREE.MeshStandardMaterial({ color: 0x111316, roughness: 0.45 });
@@ -227,7 +227,7 @@ export function buildSides(M, refs) {
     }
     // ------------------------------------------------ rudder pedals and their adjustment unit
 { const bk = rbox(1.0, 0.86, 0.01, 0.002, navyDk); bk.position.set(s * 0.5, 0.43, -0.275); S.add(bk); }
-    { const F = new THREE.Group(); F.position.set(s * D.SEAT_X, 0, 0); S.add(F); const cast = addGrain(new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.5 }), 'paint'); const rubberM = addGrain(new THREE.MeshStandardMaterial({ color: 0x515d69, roughness: 0.7 }), 'rubber');
+    { const F = new THREE.Group(); F.position.set(s * D.SEAT_X, 0, 0); S.add(F); const cast = addGrain(new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.5 }), 'paint'); const rubberM = addGrain(new THREE.MeshStandardMaterial({ color: 0x4a515c, roughness: 0.7 }), 'rubber');
       // ribbed plate: real ridges running across, lying in x-y, facing +z
       const ribbed = (w, h, n) => { const sh = new THREE.Shape(); const st = h / n; sh.moveTo(-0.004, -h / 2); for (let i = 0; i < n; i++) { const y = -h / 2 + i * st; sh.lineTo(0, y + st * 0.12); sh.lineTo(0.0019, y + st * 0.3); sh.lineTo(0.0019, y + st * 0.68); sh.lineTo(0, y + st * 0.86); } sh.lineTo(-0.004, h / 2); sh.closePath(); const g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(-Math.PI / 2); const m = new THREE.Mesh(g, rubberM); m.castShadow = m.receiveShadow = true; return m; };
       for (const q of [-1, 1]) {

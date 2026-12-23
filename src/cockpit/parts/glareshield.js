@@ -55,7 +55,7 @@ function fcuWindow(w, h) {
   const mat = new THREE.MeshStandardMaterial({ map: tx, emissiveMap: tx, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.25 });
   mat.userData.draw = draw; return mat;
 }
-const PANEL_BG = '#7d919b', PLATE = new THREE.MeshStandardMaterial({ color: 0x5f7383, roughness: 0.55 }), SCREW = new THREE.MeshStandardMaterial({ color: 0x8a9399, roughness: 0.4, metalness: 0.5 });   // same blue-grey as the surroundings
+const PANEL_BG = '#7d919b', PLATE = new THREE.MeshStandardMaterial({ color: 0x5e6879, roughness: 0.55 }), SCREW = new THREE.MeshStandardMaterial({ color: 0x8a9399, roughness: 0.4, metalness: 0.5 });   // same blue-grey as the surroundings
 const S = 0.000214;   // metres per photo pixel
 
 export function fcuPanel(M, A) {

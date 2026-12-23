@@ -68,20 +68,20 @@ export function makeMaterials() {
   const std = (color, roughness, metalness = 0, extra = {}) =>
     new THREE.MeshStandardMaterial({ color, roughness, metalness, ...extra });
   return {
-    panel: std(0x5f7383, 0.52),          // instrument panel blue-grey
+    panel: std(0x5e6879, 0.52),          // instrument panel blue-grey
     panelDark: std(0x353d4d, 0.5),     // dark navy console tops, pedestal body      // panel frames and seams
-    module: std(0x5f7383, 0.52),         // individual 146 mm system panels
+    module: std(0x5e6879, 0.52),         // individual 146 mm system panels
     seam: std(0x2b3236, 0.8),
     glare: std(0x2b2e34, 0.95, 0, { envMapIntensity: 0.05 }),          // thin dark glareshield cap           // anti-glare finish
-    fcu: std(0x5f7383, 0.52),
+    fcu: std(0x5e6879, 0.52),
     consoleTop: std(0x384051, 0.5),   // dark navy console tops (as photographed)
-    lining: std(0x667a89, 0.6),         // upper sidewall lining
-    lowerWall: std(0x46525e, 0.8),       // lower sidewall, blue-grey
+    lining: std(0x636d7e, 0.6),         // upper sidewall lining
+    lowerWall: std(0x454d59, 0.8),       // lower sidewall, blue-grey
     ceiling: std(0x7d868b, 0.9),
-    trim: std(0x5f7383, 0.54),
-    frame: std(0x667a89, 0.56),     // window frames
+    trim: std(0x5e6879, 0.54),
+    frame: std(0x636d7e, 0.56),     // window frames
     carpet: std(0x222834, 0.98),
-    seatFabric: std(0x6d8ca6, 0.95),   // light blue headrest fabric
+    seatFabric: std(0x5f7c93, 0.95),   // light blue headrest fabric
     seatBlue: std(0x1f2a44, 0.95),     // navy pinstripe cushions
     seatShell: std(0x2f343f, 0.46),     // dark navy shells
     metal: std(0x9aa0a3, 0.35, 0.8),
@@ -90,7 +90,7 @@ export function makeMaterials() {
     // display glass with an anti-glare coating: soft reflections, no hard sun hotspot
     screen: new THREE.MeshPhysicalMaterial({ color: 0x0a0c0d, roughness: 0.45, metalness: 0.0, clearcoat: 0.25, clearcoatRoughness: 0.35, envMapIntensity: 0.35 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0xcfe0ea, roughness: 0.02, transmission: 0, transparent: true, opacity: 0.08, depthWrite: false }),
-    screw: std(0x6f767a, 0.4, 0.7),
+    screw: std(0x6f767a, 0.4, 0.7), railBlack: std(0x15171a, 0.38, 0.35),
     pointer: std(0xd8dbd6, 0.5),
   };
 }
@@ -330,7 +330,7 @@ function buildWindowFrames(M) {
   const grp = new THREE.Group(); const f = M.frame.clone(); f.side = THREE.DoubleSide;
   // stepped mouldings: retainer (metal), then three tiers; risers a shade darker than the ledges
   const metal = new THREE.MeshStandardMaterial({ color: 0x8f979c, roughness: 0.45, metalness: 0.6, side: THREE.DoubleSide });
-  const riser = addGrain(new THREE.MeshStandardMaterial({ color: 0x63778a, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
+  const riser = addGrain(new THREE.MeshStandardMaterial({ color: 0x606a7a, roughness: 0.62, side: THREE.DoubleSide }), 'paint');
   const screwG = new THREE.SphereGeometry(0.0024, 10, 6), screwM = new THREE.MeshStandardMaterial({ color: 0x4a5055, roughness: 0.35, metalness: 0.7 });
   const screw = (p) => { const m = new THREE.Mesh(screwG, screwM); m.position.copy(p); m.scale.set(1, 1, 1); grp.add(m); };
   const loft = (path, outs, ins, prof, matFor) => { const rings = prof.map(() => []);
@@ -428,8 +428,7 @@ function buildMainPanel(M, refs) {
   const Y = D.PANEL_Y; const on = (o, x, y, z = 0.001) => { o.position.set(x, Y(y), z); frame.add(o); return o; };
   // centre columns, laid out from the photo of F-WWIY's centre panel
   const A = refs.atlas;
-  on(MP.placard(['A/C 5962 F-WWIY', 'FAN A'], 0.094, 0.029), -0.181, 0.81, 0.0);
-  on(MP.placard(['SELCAL PROV.', 'AJ-DM'], 0.069, 0.029), -0.216, 0.77, 0.0);
+  on(MP.engravedId('F-WWIY', 'AJ-DM'), -0.181, 0.808, 0.0);
   on(MP.limitPlacard(), -0.149, 0.767, 0.0);
   const st = MP.isis(M, A); on(st, -0.147, 0.694, 0.0); refs.screens.ISIS = st.userData.screen;
   on(MP.blankPocket(M), -0.15, 0.598, 0.0);
@@ -449,14 +448,22 @@ function buildMainPanel(M, refs) {
   on(MP.brakeIndicator(M, A), 0.208, 0.572, 0.0);
   // outboard lighting / loudspeaker panels
   on(MP.lightingPanel(M, refs.atlas, -1), -0.737, 0.75, 0.0); on(MP.lightingPanel(M, refs.atlas, 1), 0.737, 0.75, 0.0);
+  // the raised frames round the outer display pairs: square-edged bars with a sun lip along the top and clamps at the foot
+  for (const s of [-1, 1]) { const xs = s < 0 ? [D.DU_POS.PFD1[0], D.DU_POS.ND1[0]] : [D.DU_POS.ND2[0], D.DU_POS.PFD2[0]], yc = D.DU_POS.PFD1[1], h = D.DU.bezel / 2, mid = (xs[0] + xs[1]) / 2, w = xs[1] - xs[0] + D.DU.bezel;
+    const bar = (x, y, bw, bh, d, mat = M.frame) => { const m = rbox(bw, bh, d, 0.0016, mat); m.position.set(x, y, d / 2 - 0.001); frame.add(m); return m; };
+    bar(mid, yc, 0.0085, h * 2 - 0.004, 0.010); for (const q of [-1, 1]) bar(mid + q * (w / 2 + 0.003), yc, 0.009, h * 2 + 0.012, 0.011);
+    bar(mid, yc + h + 0.004, w + 0.016, 0.011, 0.021); bar(mid, yc + h - 0.0035, w + 0.004, 0.0035, 0.016, M.panelDark); bar(mid, yc - h - 0.004, w + 0.012, 0.009, 0.013);
+    for (const x of [xs[0] - 0.07, xs[0] + 0.07, xs[1] - 0.07, xs[1] + 0.07]) { const c = rbox(0.013, 0.0065, 0.004, 0.0012, M.metal); c.position.set(x, yc - h - 0.004, 0.0135); frame.add(c); } }
   cutSheets();
   { const bk = rbox(P.halfWidth * 2, 0.09, 0.01, 0.002, new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.9 })); bk.position.set(0, P.height + 0.035, -0.045); frame.add(bk); }   // closes the gap up to the glareshield
   // the lip under the PFD/ND pairs
-  for (const s of [-1, 1]) { const lip = rbox(0.53, 0.035, 0.03, 0.006, M.panel); on(lip, s * 0.525, 0.62, 0.012); }
+  for (const s of [-1, 1]) { const lip = rbox(0.53, 0.024, 0.026, 0.0022, M.panel); on(lip, s * 0.525, 0.618, 0.012); }
   for (const s of [-1, 1]) {
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.42, 16).rotateZ(Math.PI / 2), M.metal); on(rail, s * 0.475, 0.598, 0.03);
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.42, 20).rotateZ(Math.PI / 2), M.railBlack); on(rail, s * 0.475, 0.598, 0.03);
     const slot = rbox(0.44, 0.016, 0.01, 0.004, M.panelDark); on(slot, s * 0.475, 0.598, 0.018);
-    for (const [dx, w] of [[-0.16, 0.11], [0, 0.17], [0.16, 0.11]]) { const b = rbox(w, 0.032, 0.07, 0.008, dx ? M.panel : M.panelDark); on(b, s * 0.475 + dx, 0.552, 0.04); }
+    // foot rests: ribbed cast plates sloping towards the pilot, a squared-off black-blue box between them
+    for (const [dx, w] of [[-0.16, 0.112], [0.16, 0.112]]) { const f = new THREE.Group(); f.rotation.x = 0.62; f.add(rbox(w, 0.014, 0.078, 0.002, M.panel)); for (let k = 0; k < 9; k++) { const r = rbox(w - 0.006, 0.0042, 0.0046, 0.0012, M.panel); r.position.set(0, 0.0082, -0.0335 + k * 0.0084); f.add(r); } const sk = rbox(w - 0.004, 0.03, 0.012, 0.002, M.panelDark); sk.position.set(0, -0.016, -0.026); f.add(sk); on(f, s * 0.475 + dx, 0.558, 0.046); }
+    { const c = new THREE.Group(); const b = rbox(0.168, 0.036, 0.062, 0.0025, M.panelDark); c.add(b); const fl = rbox(0.156, 0.028, 0.003, 0.0012, M.panel); fl.position.set(0, -0.001, 0.0315); c.add(fl); on(c, s * 0.475, 0.55, 0.04); }
   }
   return frame;
 }
@@ -494,12 +501,12 @@ function buildGlareshield(M, refs) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals();
     const mesh = new THREE.Mesh(g, mat); mesh.castShadow = true; mesh.receiveShadow = true; return mesh;
   };
-  const gm = M.glare.clone(); gm.side = THREE.DoubleSide;
+  const gm = addGrain(new THREE.MeshStandardMaterial({ color: 0x1d1f23, roughness: 0.72, envMapIntensity: 0.55, side: THREE.DoubleSide }), 'leather');   // stitched black leather-cloth over padding
   grp.add(grid(top, gm), grid(rear, gm), grid(under, gm));
   // the control strip: a housing that stands proud of the rear face, panels on its face
   const S = G.strip; const half = S.half;
   const th = Math.atan(0.1); const cw = 0.27;
-  const hc = rbox(cw * 2, S.h + 0.006, 0.05, 0.008, new THREE.MeshStandardMaterial({ color: 0x4d5f6e, roughness: 0.6 }));   // FCU/EFIS housing: a shade darker, so the panels still read as separate
+  const hc = rbox(cw * 2, S.h + 0.006, 0.05, 0.008, new THREE.MeshStandardMaterial({ color: 0x4c5563, roughness: 0.6 }));   // FCU/EFIS housing: a shade darker, so the panels still read as separate
   hc.position.set(0, S.y, S.faceZ - 0.023); grp.add(hc);
   // outboard housings: one moulded piece each side, flush with the black block, its face easing down
   // the bend and narrowing smoothly toward the window post; rounded top and bottom edges roll back
@@ -629,7 +636,7 @@ function buildPedestal(M, refs) {
   for (const s of [-1, 1]) for (const [z0, z1, hw, y] of [[P.profile[0][0] + 0.05, P.aftZ, P.halfWidth, P.profile[1][1]], [P.aftZ, P.rearZ - 0.03, P.aftHalfWidth, P.profile[2][1]]]) {
     const rail = rbox(0.03, 0.045, z1 - z0, 0.013, pad); rail.position.set(s * (hw + 0.008), y + 0.005, (z0 + z1) / 2); grp.add(rail);
   }
-  const ribM = new THREE.MeshStandardMaterial({ color: 0x5f7380, roughness: 0.7 });
+  const ribM = new THREE.MeshStandardMaterial({ color: 0x5e6878, roughness: 0.7 });
   for (const s of [-1, 1]) {
     const bump = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, P.aftHalfWidth - 0.04, 28).rotateZ(Math.PI / 2), ribM);
     bump.position.set(s * (P.aftHalfWidth / 2 + 0.02), P.profile[2][1] - 0.01, P.rearZ - 0.005); grp.add(bump);
@@ -644,7 +651,7 @@ function buildOverheadSurround(M) {
   const grp = new THREE.Group(); const O = D.OVERHEAD;
   const F = new THREE.Vector3(0, O.front[1], O.front[0]), R = new THREE.Vector3(0, O.rear[1], O.rear[0]);
   const P = (t) => F.clone().lerp(R, t);
-  const ceil = addGrain(new THREE.MeshStandardMaterial({ color: 0x667a89, roughness: 0.7, side: THREE.DoubleSide }), 'lining');   // one blue-grey with the panels
+  const ceil = addGrain(new THREE.MeshStandardMaterial({ color: 0x636d7e, roughness: 0.7, side: THREE.DoubleSide }), 'lining');   // one blue-grey with the panels
   dayLift(ceil);
   const dark = new THREE.MeshStandardMaterial({ color: 0x1f2329, roughness: 0.55 });
   const edgeX = O.halfWidth + 0.035;

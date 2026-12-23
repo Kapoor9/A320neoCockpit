@@ -69,7 +69,7 @@ function hw() {
   if (HW.bezel) return HW;
   HW.bezel = new THREE.MeshStandardMaterial({ color: 0xaeb2b2, roughness: 0.38, metalness: 0.55 });      // satin silver Korry bezel
   HW.knob = new THREE.MeshStandardMaterial({ color: 0xd2d6d8, roughness: 0.42, metalness: 0.15 });   // white-grey Airbus selector knobs
-  HW.fcuKnob = new THREE.MeshStandardMaterial({ color: 0xbcc0c3, roughness: 0.4, metalness: 0.3 });   // silver-white FCU knobs
+  HW.fcuKnob = new THREE.MeshStandardMaterial({ color: 0xa3a4a3, roughness: 0.42, metalness: 0.25 });   // silver-white FCU knobs
   HW.amber = new THREE.MeshStandardMaterial({ color: 0xe8963a, roughness: 0.4, emissive: 0xd8923a, emissiveIntensity: 0.55 });   // amber ring around each FCU knob         // light grey selector knobs
   HW.knobDark = new THREE.MeshStandardMaterial({ color: 0x232628, roughness: 0.55 });
   HW.ringDark = new THREE.MeshStandardMaterial({ color: 0x3e4347, roughness: 0.35, metalness: 0.5 });

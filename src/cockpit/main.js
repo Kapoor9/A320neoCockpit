@@ -242,7 +242,8 @@ if (!LITE) {
                sw = texture2D(tDiffuse, vUv + vec2(-1.0, 1.0) * px).rgb, se = texture2D(tDiffuse, vUv + vec2(1.0, 1.0) * px).rgb;
           float lm = L(m), lnw = L(nw), lne = L(ne), lsw = L(sw), lse = L(se);
           float lo = min(lm, min(min(lnw, lne), min(lsw, lse))), hi = max(lm, max(max(lnw, lne), max(lsw, lse)));
-          if (hi - lo < max(0.0312, hi * 0.125)) { gl_FragColor = vec4(m, 1.0); return; }
+          vec3 crisp = clamp(m + (m - 0.25 * (nw + ne + sw + se)) * 0.42, min(m, min(min(nw, ne), min(sw, se))) - 0.02, max(m, max(max(nw, ne), max(sw, se))) + 0.02);   // brings back the texture and lettering the smoothing takes
+          if (hi - lo < max(0.0312, hi * 0.125)) { gl_FragColor = vec4(crisp, 1.0); return; }
           vec2 dir = vec2(-((lnw + lne) - (lsw + lse)), (lnw + lsw) - (lne + lse));
           float rd = 1.0 / (min(abs(dir.x), abs(dir.y)) + max((lnw + lne + lsw + lse) * 0.03125, 0.0078125));
           dir = clamp(dir * rd, -8.0, 8.0) * px;
@@ -301,7 +302,7 @@ function lightCockpit(dt) {
   NIGHT_U.value = night ? 1 : 0; const ev = night ? envNight : envDay; if (scene.environment !== ev) scene.environment = ev;
   // the reflections follow the lamps that make them: none in a dark, unpowered aircraft
   scene.environmentIntensity = night ? 0.02 + 0.5 * (lighting?.glow || 0) : Math.max(0.03, 0.5 * Math.min(1.3, kk)); bounce.color.setHex(night ? 0xe8c9a6 : 0xe9e3d8); bounce.position.set(0, night ? 1.18 : 0.75, night ? 1.04 : 0.75); bounce.distance = night ? 1.3 : 2.6;   // night: the panels' own glow on the overhead
-  DAYLIFT.value = night ? 0.06 * (lighting?.glow || 0) : 3.1 * Math.min(1.15, kk);
+  DAYLIFT.value = night ? 0.06 * (lighting?.glow || 0) : 2.75 * Math.min(1.15, kk);
   bounce.intensity = Math.max(night ? 0.15 * (lighting?.glow || 0) + 0.002 : 0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum, 1e-4), 0.6))) * (1 - n) + 1.25 * n;
@@ -461,7 +462,7 @@ renderer.setAnimationLoop(() => {
     const c = sim.get('sidestick.capt'), v = [stick.x * 0.3, stick.y * 0.28];
     if (c && (Math.abs(c.value[0] - v[0]) > 0.002 || Math.abs(c.value[1] - v[1]) > 0.002)) sim.set(c, v);
   }
-  try { world.step(dt, own?.nose()); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
+  try { world.step(dt, own ? own.forTraffic() : null); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
   if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
   controls.update();
@@ -524,7 +525,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '23-Dec-k';
+{ const BUILD = '23-Dec-l';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

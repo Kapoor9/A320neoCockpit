@@ -28,7 +28,8 @@ vec3 gPerturb(vec3 pos, vec3 n, vec2 dH, float fd){
 `;
 
 const PRESETS = {
-  paint:   { scale: 900,  rough: 0.08, bump: 0.0026, tint: 0.04, broad: 0.05, wear: 0.22, dust: 0.05 },
+  paint:   { scale: 380,  rough: 0.10, bump: 0.0046, tint: 0.05, broad: 0.07, wear: 0.42, dust: 0.06, peel: 1.0 },
+  plastic: { scale: 700,  rough: 0.08, bump: 0.0016, tint: 0.04, broad: 0.08, wear: 0.10, dust: 0.05, peel: 1.0 },
   matte:   { scale: 1400, rough: 0.06, bump: 0.0025, tint: 0.02,  broad: 0.03, wear: 0.03, dust: 0.22 },
   fabric:  { scale: 760,  rough: 0.08, bump: 0.014,  tint: 0.20,  broad: 0.05, weave: 1.0 },
   carpet:  { scale: 650,  rough: 0.04, bump: 0.02,   tint: 0.16,  broad: 0.08 },
@@ -57,6 +58,10 @@ export function addGrain(material, kind) {
          float gh = mix(0.5, mix(gA * (0.6 + 0.4 * gB), gB * (0.6 + 0.4 * gA), gOver), gFine) + 0.25 * (gNoise(vGrainPos * 900.0) - 0.5);`
       : P.pebble ? `float gFine = clamp(1.7 - length(fwidth(${pos})) * 0.9, 0.0, 1.0);
          float gh = mix(0.62, smoothstep(0.0, 0.2, abs(gNoise(${pos}) - 0.5)) * 0.7 + smoothstep(0.0, 0.14, abs(gNoise(${pos} * 0.53 + 7.0) - 0.5)) * 0.3, gFine);`
+      : P.peel ? `float gFine = clamp(1.7 - length(fwidth(${pos})) * 0.75, 0.0, 1.0);   // powder coat: a tight orange peel, two millimetres across
+         float gh = mix(0.5, 0.68 * gNoise(${pos}) + 0.32 * gNoise(${pos} * 2.7 + 5.0), gFine);
+         float gMot = 0.5 * gNoise(vGrainPos * 17.0) + 0.3 * gNoise(vGrainPos * 52.0) + 0.2 * gNoise(vGrainPos * 140.0);   // years of hands, cleaning cloths and light
+         float gScuff = smoothstep(0.90, 0.97, gNoise(vec3(vGrainPos.x * 70.0 + vGrainPos.y * 240.0, vGrainPos.y * 640.0 - vGrainPos.x * 150.0, vGrainPos.z * 420.0))) * smoothstep(0.5, 0.75, gNoise(vGrainPos * 9.0 + 4.0));`
       : `float gh = gFbm(${pos});`;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + NOISE)
@@ -64,22 +69,24 @@ export function addGrain(material, kind) {
         ${height}
         float gBroad = gNoise(vGrainPos*7.0);
         diffuseColor.rgb *= 1.0 + (gh-0.5)*${P.tint.toFixed(3)} + (gBroad-0.5)*${P.broad.toFixed(3)};
+        ${P.peel ? 'diffuseColor.rgb *= 0.90 + 0.20 * gMot; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.45, 0.48), gScuff * 0.30);' : ''}
         ${P.stripe ? `{ float sx = abs(fract(vGrainPos.x * 62.0) - 0.5), sw = fwidth(vGrainPos.x * 62.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.38, 0.52), (1.0 - smoothstep(0.035, 0.035 + sw + 0.02, sx)) * (0.55 + 0.45 * gh)); }` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (gh-0.5)*${P.rough.toFixed(3)} + (gBroad-0.5)*0.12, 0.04, 1.0);
+        roughnessFactor = clamp(roughnessFactor + (gh-0.5)*${P.rough.toFixed(3)} + (gBroad-0.5)*0.12${P.peel ? ' + (gMot - 0.5) * 0.30 - gScuff * 0.12' : ''}, 0.04, 1.0);
         ${P.wear ? `{ float hand = smoothstep(0.58, 0.8, gNoise(vGrainPos * 26.0 + 3.0)); roughnessFactor = max(0.12, roughnessFactor - hand * 0.10); }   // satin patches polished by hands and sleeves` : ''}
         ${P.scratch ? `{ float a1 = gNoise(vec3(vGrainPos.x * 900.0, vGrainPos.y * 60.0, vGrainPos.z * 60.0)), a2 = gNoise(vec3(vGrainPos.x * 50.0, vGrainPos.y * 700.0, vGrainPos.z * 90.0) + 11.0);
           float scr = smoothstep(0.86, 0.93, a1) + smoothstep(0.88, 0.94, a2); float finger = smoothstep(0.45, 0.75, gNoise(vGrainPos * 45.0)); roughnessFactor = clamp(roughnessFactor + scr * 0.22 + finger * 0.09, 0.04, 1.0); }` : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 gN0 = normal;   // the part's own shape, before the texture
         { vec2 dH = vec2(dFdx(gh), dFdy(gh)) * ${P.bump.toFixed(4)} * 60.0;
           normal = gPerturb(-vViewPosition, normal, dH, faceDirection); }
         ${P.wear ? `{ // use and age: rubbed, slightly polished edges; a film of dust on upward-facing surfaces; grime in low corners
           vec3 wn = inverseTransformDirection(normal, viewMatrix);
-          float edge = clamp(length(fwidth(normal)) * 2.2, 0.0, 1.0) * smoothstep(0.35, 0.75, gNoise(vGrainPos * 160.0));
-          diffuseColor.rgb *= 1.0 + edge * ${P.wear.toFixed(3)}; roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.5, edge);
-          float dust = smoothstep(0.7, 0.97, wn.y) * (0.55 + 0.45 * gFbm(vGrainPos * 35.0));
+          float edge = clamp(length(fwidth(gN0)) * 2.4 - 0.12, 0.0, 1.0) * smoothstep(0.45, 0.8, gNoise(vGrainPos * 38.0) * 0.6 + gNoise(vGrainPos * 310.0) * 0.4) * clamp(1.55 - length(fwidth(vGrainPos)) * 700.0, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.53, 0.56), edge * ${P.wear.toFixed(3)}); roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.5, edge);
+          float dust = smoothstep(0.7, 0.97, wn.y) * (0.45 + 0.55 * gNoise(vGrainPos * 35.0));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.55, 0.52), dust * ${(P.dust || 0).toFixed(3)}); roughnessFactor = min(1.0, roughnessFactor + dust * 0.12);
-          float low = 1.0 - smoothstep(0.05, 0.5, vGrainPos.y); diffuseColor.rgb *= 1.0 - low * 0.06 * gFbm(vGrainPos * 12.0); }` : ''}`);
+          float low = 1.0 - smoothstep(0.05, 0.5, vGrainPos.y); diffuseColor.rgb *= 1.0 - low * 0.10 * gNoise(vGrainPos * 12.0); }` : ''}`);
   };
   material.customProgramCacheKey = () => 'grain-' + kind;
   return material;

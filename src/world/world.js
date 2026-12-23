@@ -136,8 +136,8 @@ export class World {
     this._qs.setFromEuler(this._es.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ')).invert();
     return out.copy(U.sunDir.value).applyQuaternion(this._qs);
   }
-  // moving things: other aircraft and cars (`ownNose`: your nose wheel position, so taxiing traffic keeps clear)
-  step(dt, ownNose) { this.parked.userData.fleet?.refresh(); this.traffic.step(dt, ownNose || [this.pose.e, this.pose.n]); this.placeOwn(); }
+  // moving things: other aircraft and cars (`own`: your aircraft, so traffic keeps clear of you and off the runway you are using)
+  step(dt, own) { this.parked.userData.fleet?.refresh(); this.traffic.step(dt, own || { p: [this.pose.e, this.pose.n], hdg: this.pose.hdg || 0, alt: 0, onGround: true }); this.placeOwn(); }
   showOwn(on) {
     this.ownShown = on; this.own.traverse((o) => { if (o.isMesh) on ? o.layers.enable(0) : o.layers.disable(0); });
     if (on) this.loadOwn();
