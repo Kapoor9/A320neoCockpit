@@ -11,7 +11,7 @@ const BOX = []; for (const x of [-1.65, 1.65]) for (const y of [4.55, 5.27]) for
 export function makeSeeThrough(scene, world) {
   const cam = new THREE.PerspectiveCamera(60, 1, 0.3, 120); cam.matrixAutoUpdate = false;
   const inv = new THREE.Matrix4(), mvp = new THREE.Matrix4(), v = new THREE.Vector4(), p = new THREE.Vector3(), size = new THREE.Vector2(), cc = new THREE.Color();
-  let rt = null, panes = null;
+  let rt = null, panes = null, small = null;
   return (renderer, target) => {
     DECK_GLASS.on.value = 0;
     if (scene.visible || world.cabinView || !world.ownModel || !world.ownShown) return;
@@ -33,11 +33,14 @@ export function makeSeeThrough(scene, world) {
     cam.fov = wc.fov; cam.aspect = wc.aspect; cam.near = Math.max(0.05, d - 3); cam.updateProjectionMatrix();
     // the cockpit's own window panes carry the pilots' reflections: not seen from out here
     if (!panes) { panes = []; scene.traverse((o) => { if (o.isMesh && o.renderOrder === 10 && o.material.transparent) panes.push(o); }); }
+    // nor the 1,300 smallest parts (switch caps, screws, legends): under a pixel or two from outside, and most of the cost
+    if (!small) { small = []; scene.updateMatrixWorld(true); scene.traverse((o) => { if (!o.isMesh || o.isInstancedMesh) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const R = o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis(); if (R < 0.03) small.push([R, o]); }); }
+    const lim = Math.min(0.03, Math.max(0.014, d * 0.005)), off = []; for (const [R, o] of small) if (R < lim && o.visible) { o.visible = false; off.push(o); }
     const vis = panes.map((o) => o.visible); panes.forEach((o) => (o.visible = false)); scene.visible = true;
     const old = renderer.getRenderTarget(), ac = renderer.autoClear, a = renderer.getClearAlpha(); renderer.getClearColor(cc);
     renderer.setClearColor(0x000000, 0); renderer.autoClear = true; renderer.setRenderTarget(rt); renderer.render(scene, cam);
     renderer.setRenderTarget(old); renderer.autoClear = ac; renderer.setClearColor(cc, a);
-    scene.visible = false; panes.forEach((o, i) => (o.visible = vis[i]));
+    scene.visible = false; off.forEach((o) => (o.visible = true)); panes.forEach((o, i) => (o.visible = vis[i]));
     DECK_GLASS.on.value = k; DECK_GLASS.tex.value = rt.texture; DECK_GLASS.rt = rt; DECK_GLASS.res.value.set(W, H);
   };
 }
