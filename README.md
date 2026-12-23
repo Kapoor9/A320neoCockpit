@@ -41,7 +41,9 @@ Any static server works, e.g. `python3 -m http.server` in this folder, then open
   speakers give every crew a voice of its own), weights stored as float16, the speaker as an input vector (rebuild with
   `tools/audio/atc/pack_piper.py`); onnxruntime-web and phonemizer.js. It runs on the processor alone (no graphics
   card), several times faster than real time on one core, so it can say anything the moment it is needed
-- `vendor/stt/` — in-browser speech recognition of your radio calls: NVIDIA Parakeet TDT-CTC 110M (int8, CTC branch)
+- Speech recognition of your radio calls runs in the browser (`src/audio/sttWorker.js`): NVIDIA Parakeet Unified 0.6B (663 MB, fetched once
+  from Hugging Face and kept by the browser), steered by `vendor/stt/lm-pro.json` (`tools/audio/atc/pilot_corpus.py`, `pack_lm.py`). Until it is
+  there, and on phones, the starter in `vendor/stt/` is used: NVIDIA Parakeet TDT-CTC 110M (int8, CTC branch)
   and its language model (`lm.json`: general English mixed with aviation radio phrasing, so any sentence can be heard
   while callsigns, numbers and radio phrases come out right); decoding in `src/audio/sttWorker.js`. Rebuild with
   `tools/audio/atc/pack_ears.py` (aviation text from `dump_corpus.mjs`)
@@ -105,6 +107,8 @@ stands, taxiways, fixes and SIDs are invented. Runway ends: [OurAirports](https:
 
 - Photo scenery: Google Photorealistic 3D Tiles streamed through [Cesium ion](https://cesium.com/platform/cesium-ion/) (free Community plan, personal non-commercial use; the Google logo and data credits are shown on screen while it is on), rendered with [3d-tiles-renderer](https://github.com/NASA-AMMOS/3DTilesRendererJS) (Apache 2.0, bundled in `vendor/tiles/`). Inside the airport fence the photo ground is pressed flat under our own runways, taxiways and buildings (`src/world/photo.js`). The **Scenery** button switches it off; Shift+click it to use a different Cesium ion token. `tools/world/make_test_tiles.py` builds a small local tileset for testing offline (`cockpit.html?phototest=...`).
 Your own radio calls are recognised by
+Good recogniser: [NVIDIA Parakeet Unified EN 0.6B](https://huggingface.co/nvidia/parakeet-unified-en-0.6b), licensed by NVIDIA Corporation under the
+NVIDIA Open Model License; int8 ONNX export by k2-fsa/sherpa-onnx. Starter:
 [NVIDIA Parakeet TDT-CTC 110M](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) (CC BY 4.0), int8 ONNX export from
 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0); word frequencies for the language model from
 [wordfreq](https://github.com/rspeer/wordfreq) (data CC BY-SA 4.0). Calls are answered by rule-based ATC logic in the page.

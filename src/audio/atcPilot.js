@@ -11,6 +11,9 @@ import { PLACE } from '../world/airport.js';
 const ORT = new URL('../../vendor/tts/ort.wasm.min.mjs', import.meta.url).href;
 const STT = new URL('../../vendor/stt/', import.meta.url).href;
 const rnd = (a, b) => a + Math.random() * (b - a), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// the good recogniser (sttWorker.js): 663 MB once, straight from its public home, then kept by the browser
+const PRO = 'https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming/resolve/8c3a10fb13408c7a7054f6898958bf1c64a8d6c7/';
+const canPro = () => !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) && !(navigator.deviceMemory < 8) && !navigator.connection?.saveData && !/[?&]lite\b/.test(location.search);
 const QUIET_AFTER = 1500;   // ms of quiet on the frequency after the controller's answer before other traffic resumes
 
 const CSS = `
@@ -47,8 +50,9 @@ export class AtcPilot {
     if (this.ears) return;
     try {
       this.ears = new Worker(new URL('./sttWorker.js', import.meta.url), { type: 'module' });
-      this.earsPct = 0; this.ears.onmessage = (e) => { const m = e.data; if (m.type === 'ready') { this.earsReady = true; this.show(); this.tellEars(); return; } if (m.type === 'progress') { this.earsPct = m.pct; return; } if (m.type === 'error' && !m.id) { this.earsFailed = m.msg; console.warn('radio ears', m.msg); return; } const j = this.jobs.get(m.id); if (!j) { if (m.type === 'error') console.warn('radio ears', m.msg); return; } this.jobs.delete(m.id); j(m.type === 'text' ? m.text : ''); };
-      this.ears.postMessage({ type: 'init', ort: ORT, base: STT });
+      this.earsPct = 0; this.ears.onmessage = (e) => { const m = e.data; if (m.type === 'ready') { this.earsReady = true; this.show(); this.tellEars(); return; } if (m.type === 'progress') { this.earsPct = m.pct; return; } if (m.type === 'pro') { this.pro = m; if (m.state === 'failed') console.warn('radio ears', m.msg); if (m.state === 'ready') this.say('note', 'Better speech recognition is ready.'); this.show(); return; } if (m.type === 'error' && !m.id) { this.earsFailed = m.msg; console.warn('radio ears', m.msg); return; } const j = this.jobs.get(m.id); if (!j) { if (m.type === 'error') console.warn('radio ears', m.msg); return; } this.jobs.delete(m.id); j(m.type === 'text' ? m.text : ''); };
+      const pro = canPro() ? (window.__sttPro || PRO) : null; if (pro) navigator.storage?.persist?.().catch(() => {});
+      this.ears.postMessage({ type: 'init', ort: ORT, base: STT, pro });
     } catch (e) { console.warn('radio ears', e); }
   }
   hear(pcm) {
@@ -86,17 +90,36 @@ export class AtcPilot {
     if (!this.earsReady) this.say('note', `Speech recognition still loading (${this.earsPct || 0}%), first visit only. Your call will be answered once it is ready.`);
     this.tx = { ch, chunks: (this.ring || []).splice(0), t: performance.now() }; this.hud.classList.add('on');
     if (ch.pos) this.radio?.holdFor(ch.pos, 30000);   // frequency busy while you talk (capped)
+    this.duck(true); this.live();
   }
   async pttUp() {
     const tx = this.tx; if (!tx) return;
     await wait(300);   // the last syllable (SPACE is often let go a moment early)
-    this.tx = null; this.hud.classList.remove('on');
+    await this.flushMic?.();
+    this.tx = null; this.hud.classList.remove('on'); this.duck(false);
     const pcm = await this.to16k(tx.chunks);
     let e = 0; for (let i = 0; i < pcm.length; i++) e += pcm[i] * pcm[i];
     if (pcm.length < 16000 * 0.35 || Math.sqrt(e / Math.max(1, pcm.length)) < 0.004) { this.release(tx.ch.pos, 400); return; }
     if (!this.earsReady) this.say('note', 'Speech recognition still loading…');
     const text = (await this.hear(pcm).catch(() => '')).replace(/\[[^\]]*\]|\([^)]*\)/g, '').trim();
     this.call(text, tx.ch);
+  }
+
+  // your words appear while you are still talking, when this computer hears fast enough for it not to hold up the answer
+  async live() {
+    const tx = this.tx; let line = null;
+    while (this.tx === tx) {
+      await wait(700); if (this.tx !== tx) break;
+      if (this.pro?.state !== 'ready' || this.hearMs > 700) continue;
+      const pcm = await this.to16k(tx.chunks.slice()); if (pcm.length < 16000) continue;
+      const t0 = performance.now(), text = await this.hear(pcm).catch(() => ''); this.hearMs = performance.now() - t0;
+      if (text && this.tx === tx) { if (!line?.isConnected) line = this.say('you', text); else line.lastChild.textContent = text + ' …'; }
+    }
+    line?.remove(); setTimeout(() => { this.hearMs = 0; }, 100);
+  }
+  // the sim turns itself down while you hold SPACE, so the engines do not reach the microphone
+  duck(on) {
+    const a = this.sys.sound?.audio; a?.talk?.gain.setTargetAtTime(on ? 0.15 : 1, a.ctx.currentTime, on ? 0.04 : 0.12);
   }
 
   // what you said -> the controller's answer, spoken on that station
@@ -134,12 +157,20 @@ export class AtcPilot {
     if (this.mic) return true;
     const ctx = this.sys.sound?.audio?.ctx; if (!ctx || !navigator.mediaDevices?.getUserMedia) return false;
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-      const src = ctx.createMediaStreamSource(s), sp = ctx.createScriptProcessor(4096, 1, 1), z = ctx.createGain(); z.gain.value = 0;
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true, channelCount: 1 } });
+      const src = ctx.createMediaStreamSource(s), z = ctx.createGain(); z.gain.value = 0;
       // the mic stays open: the last half second is always kept, so a word begun just before SPACE is not cut
-      const ring = []; this.ring = ring; const keep = Math.ceil((0.5 * ctx.sampleRate) / 4096);
-      sp.onaudioprocess = (e) => { const c = new Float32Array(e.inputBuffer.getChannelData(0)); if (this.tx) this.tx.chunks.push(c); else { ring.push(c); if (ring.length > keep) ring.shift(); } };
-      src.connect(sp); sp.connect(z); z.connect(ctx.destination);
+      const ring = []; this.ring = ring; let held = 0; const keep = 0.5 * ctx.sampleRate;
+      const take = (c) => { if (this.tx) { this.tx.chunks.push(c); held = 0; } else { ring.push(c); held = ring.reduce((n, x) => n + x.length, 0); while (ring.length > 1 && held - ring[0].length >= keep) held -= ring.shift().length; } };
+      let node;
+      try {   // on the audio thread (micWorklet.js): the drawing can never break up your voice
+        await ctx.audioWorklet.addModule(new URL('./micWorklet.js', import.meta.url)); node = new AudioWorkletNode(ctx, 'pilot-mic', { numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+        let flushed = null; node.port.onmessage = (e) => { if (e.data === 'flushed') flushed?.(); else take(e.data); };
+        this.flushMic = () => Promise.race([new Promise((r) => { flushed = r; node.port.postMessage('flush'); }), wait(400)]);
+      } catch (e) {   // very old browsers
+        console.warn('mic worklet', e); node = ctx.createScriptProcessor(4096, 1, 1); node.onaudioprocess = (ev) => take(new Float32Array(ev.inputBuffer.getChannelData(0)));
+      }
+      src.connect(node); node.connect(z); z.connect(ctx.destination);
       this.mic = { s, sr: ctx.sampleRate }; return true;
     } catch (e) { console.warn('microphone', e); return false; }
   }
@@ -155,12 +186,12 @@ export class AtcPilot {
   show(ch = this.txStation()) {
     const name = { ground: PLACE.ground, tower: PLACE.tower }[ch.pos] || '';
     this.hud.querySelector('.fq').textContent = `${ch.name} ${ch.f || ''}${name ? ' · ' + name : ''}`;
-    this.hud.querySelector('.cs').textContent = this.b?.callsign ? '· ' + this.b.callsign : '· SPACE to talk';
+    this.hud.querySelector('.cs').textContent = (this.b?.callsign ? '· ' + this.b.callsign : '· SPACE to talk') + (this.pro?.state === 'loading' ? ` · better hearing ${this.pro.pct}%` : '');
   }
   say(who, text) {
     const lines = this.hud.querySelector('.lines'), d = document.createElement('div'); d.className = who;
     const b = document.createElement('b'); b.textContent = who === 'you' ? 'YOU  ' : who === 'atc' ? 'ATC  ' : ''; d.append(b, document.createTextNode(text));
     lines.appendChild(d); while (lines.children.length > 3) lines.firstChild.remove();
-    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 700); }, 12000);
+    setTimeout(() => { d.style.opacity = '0'; setTimeout(() => d.remove(), 700); }, 12000); return d;
   }
 }

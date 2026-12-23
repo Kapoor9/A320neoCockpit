@@ -34,7 +34,8 @@ export class CockpitAudio {
     this.out = c.createGain(); this.out.gain.value = 0.9;
     const comp = c.createDynamicsCompressor();
     comp.threshold.value = -10; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
-    this.out.connect(comp).connect(c.destination);
+    this.talk = c.createGain(); this.talk.connect(c.destination);   // everything passes here: turned down while you talk on the radio
+    this.out.connect(comp).connect(this.talk);
     const bus = (v) => { const g = c.createGain(); g.gain.value = v; g.connect(this.out); return g; };
     // engines: the takeoff recording has idle ~10 dB under CL / FLX and sits low overall - lifted ~8 dB, with a gentle
     // compressor of their own so idle is clearly heard and the high-thrust modes stay clean (still ~6 dB louder)
@@ -228,7 +229,7 @@ class LeapSound {
     this.synthG = c.createGain(); this.synthG.gain.value = 0;   // the engines' own sound, faded under the start recording
     this.eng._E.forEach((E) => { E.RV.dimG.disconnect(); E.RV.dimG.connect(this.synthG); });
     this.synthG.connect(this.eng.input);
-    this.eng.out.connect(c.destination);
+    this.eng.out.connect(this.talk);
     this.n1 = this.n1Prev = this.n1In; this.last = performance.now();
     this.timer = setInterval(() => this._tick(), 40);
   }
