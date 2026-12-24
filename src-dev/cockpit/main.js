@@ -169,7 +169,7 @@ if (!LITE) {
   // ... and they only change when something in the cockpit moves or you look elsewhere: until then the finished ones are
   // laid over the new picture (drawing the whole cockpit again for them, every frame, was a fifth of all the work)
   { const draw = gtao.render.bind(gtao), was = [], key = new Float64Array(24); gtao.render = (r, w, read, ...a) => {
-      const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements; let same = AO.age++ < 240 && AO.w === read.width && AO.h === read.height; for (let i = 0; i < 16; i++) { if (Math.abs(key[i] - e[i]) > 1e-6) same = false; } for (let i = 0; i < 2; i++) if (key[16 + i] !== p[i * 5]) same = false;
+      const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements; let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(key[i] - e[i])); let same = AO.age++ < 240 && AO.w === read.width && AO.h === read.height && (d < 0.0005 || d < 0.003 && AO.age < 3);   // (the head's slight sway: under half a pixel nothing is redone; a small shake every third frame) for (let i = 0; i < 2; i++) if (key[16 + i] !== p[i * 5]) same = false;
       if (same && !AO.moved) { const c = gtao.copyMaterial, b = gtao.blendMaterial; c.uniforms.tDiffuse.value = read.texture; c.blending = THREE.NoBlending; gtao.renderPass(r, c, w); b.uniforms.intensity.value = gtao.blendIntensity; b.uniforms.tDiffuse.value = gtao.pdRenderTarget.texture; gtao.renderPass(r, b, w); return; }
       for (let i = 0; i < 16; i++) key[i] = e[i]; key[16] = p[0]; key[17] = p[5]; AO.moved = false; AO.age = 0; AO.w = read.width; AO.h = read.height;
       PANES.forEach((q, i) => { was[i] = q.visible; q.visible = false; }); draw(r, w, read, ...a); PANES.forEach((q, i) => { q.visible = was[i]; }); }; }
