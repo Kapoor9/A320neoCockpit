@@ -6,9 +6,10 @@
 // the displays, the lights, the engine sound, the callouts, the tyre smoke - from any camera. The live flight waits,
 // untouched, and carries on from where it was when you leave.
 import * as THREE from 'three';
+import { U } from '../world/shade.js';
 
-const HZ = 20, N = 40, ROWS = HZ * 60, KEEP = 240;   // a chunk is a minute; four hours are kept
-const FM = ['flaps', 'gear', 'spoil', 'gndSpl', 'da', 'de', 'dr', 'ih', 'nz', 'buffet'];
+const HZ = 20, N = 48, ROWS = HZ * 60, KEEP = 240;   // a chunk is a minute; four hours are kept
+const FM = ['flaps', 'gear', 'spoil', 'gndSpl', 'da', 'de', 'dr', 'ih', 'nz', 'buffet', 'aProt', 'aMaxD', 'blend', 'airT', 'stall'];
 const SKIP = new Set(['nav', 'mcdu', 'calls']);      // (the MCDUs keep their live pages; nav follows from the position)
 const enc = (v) => JSON.stringify(v, (k, x) => (x instanceof Set ? { __set: [...x] } : x)), dec = (s) => (s === undefined ? undefined : JSON.parse(s, (k, x) => (x && x.__set ? new Set(x.__set) : x)));
 const hms = (s) => { s = Math.max(0, Math.round(s)); const h = (s / 3600) | 0, m = ((s / 60) | 0) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
@@ -51,19 +52,19 @@ export class Replay {
     const P = this.own.ap; for (const k of Object.keys(P)) { const v = P[k]; if (k === 'own' || typeof v === 'function' || (v && typeof v === 'object' && !Array.isArray(v) && !(v instanceof Set) && Object.getPrototypeOf(v) !== Object.prototype)) continue; let s; try { s = typeof v === 'number' ? enc(+v.toFixed(4)) : enc(v); } catch { continue; } if (s && s.length < 3000) this.ap.put(k, t, s); }
   }
   traffic(t) { const T = this.world.traffic?.sim; if (!T) return; this.traf.t.push(t); this.traf.v.push(T.ac.map((a) => ({ id: a.id, slot: a.slot, state: a.state, stand: a.stand, m: a.m, alt: a.alt, hdg: a.hdg, pitch: a.pitch, v: a.v, kind: a.kind }))); }
-  weather(t) { const w = this.world.weather; this.env.put('hours', t, Math.round(this.world.hours * 1000) / 1000); for (const k of ['mode', 'cover', 'rainS', 'groundSet']) this.env.put(k, t, w[k] ?? null); }
+  weather(t) { const w = this.world.weather; this.env.put('hours', t, Math.round(this.world.hours * 1000) / 1000); for (const k of ['mode', 'cover', 'rainS', 'groundSet']) this.env.put(k, t, w[k] ?? null); this.env.put('wet', t, Math.round(U.wet.value * 200) / 200); this.env.put('pool', t, Math.round(U.pool.value * 200) / 200); }
 
   // ------------------------------------------------------------------ playing back
   // (the live flight's own objects are set aside, not changed: playing back puts fresh ones in their place)
   open() {
     if (this.on || this.n < HZ * 3) return; const o = this.own, fm = o.fm, S = this.systems.s, T = this.world.traffic?.sim, w = this.world.weather; this.controls(this.end); this.state(this.end);
-    this.live = { fm: { ...fm, pos: [...fm.pos], vel: [...fm.vel], w: [...fm.w], q: [...fm.q] }, nav: { lat: o.nav.lat, lon: o.nav.lon, gamma: o.nav.gamma }, groundY: o.groundY, brakeT: o.brakeT, t: this.systems.t, touch: fm.touch, ac: T?.ac, own: T?.own, hours: this.world.hours, wx: [w.mode, w.cover, w.rainS, w.groundSet], S: Object.fromEntries(Object.keys(S).filter((k) => !SKIP.has(k)).map((k) => [k, S[k]])), C: new Map([...this.sim.controls.values()].filter((c) => c.kind !== 'ind').map((c) => [c, c.value !== null && typeof c.value === 'object' ? enc(c.value) : c.value])), ap: { ...o.ap }, view: [this.drone.active, this.drone.mode, this.drone.cab?.seat] };
+    this.live = { fm: { ...fm, pos: [...fm.pos], vel: [...fm.vel], w: [...fm.w], q: [...fm.q] }, nav: { lat: o.nav.lat, lon: o.nav.lon, gamma: o.nav.gamma }, groundY: o.groundY, brakeT: o.brakeT, t: this.systems.t, touch: fm.touch, ac: T?.ac, own: T?.own, hours: this.world.hours, wx: [w.mode, w.cover, w.rainS, w.groundSet], wet: [U.wet.value, U.pool.value], S: Object.fromEntries(Object.keys(S).filter((k) => !SKIP.has(k)).map((k) => [k, S[k]])), C: new Map([...this.sim.controls.values()].filter((c) => c.kind !== 'ind').map((c) => [c, c.value !== null && typeof c.value === 'object' ? enc(c.value) : c.value])), ap: { ...o.ap }, view: [this.drone.active, this.drone.mode, this.drone.cab?.seat] };
     this.on = true; this.systems.replaying = true; this.play = true; this.speed = 1; const last = this.marks.filter((m) => m.name === 'New start').pop(); this.pt = Math.max(this.t0, last && this.end - last.t > 20 ? last.t + 0.2 : this.t0); this.last = this.pt; this.bar.style.display = 'flex'; document.body.classList.add('rp-on'); this.btn?.classList.add('sel'); if (!this.drone.active) this.drone.view(6); this.apply(this.pt, true); this.show(true);
   }
   close() {
     if (!this.on) return; const L = this.live, o = this.own, fm = o.fm, S = this.systems.s, T = this.world.traffic?.sim, w = this.world.weather; this.on = false; this.systems.replaying = false; this.mute(false);
     Object.assign(fm, L.fm); fm.touch = L.touch; o.lastTouch = L.touch; this.world.weather.fallRain.lastT = L.touch; Object.assign(o.nav, L.nav); o.groundY = L.groundY; o.groundFt = o.groundY * 3.28084; o.brakeT = L.brakeT; for (const k in L.S) S[k] = L.S[k]; this.systems.t = L.t; Object.assign(o.ap, L.ap);
-    for (const [c, v] of L.C) this.setCtl(c, v); if (T) { T.ac = L.ac; T.own = L.own; } this.setTime(L.hours); [w.mode, w.cover, w.rainS, w.groundSet] = L.wx; o._vis = null; o.sync();
+    for (const [c, v] of L.C) this.setCtl(c, v); if (T) { T.ac = L.ac; T.own = L.own; } this.setTime(L.hours); [w.mode, w.cover, w.rainS, w.groundSet] = L.wx; [U.wet.value, U.pool.value] = L.wet; o._vis = null; o.sync();
     this.bar.style.display = 'none'; document.body.classList.remove('rp-on'); this.btn?.classList.remove('sel'); if (!L.view[0]) this.drone.view(1); this.sim.dirty = true;
   }
   setCtl(c, v) { const obj = typeof v === 'string' && /^[[{]/.test(v), cur = c.value !== null && typeof c.value === 'object' ? enc(c.value) : c.value; if (v === undefined || cur === v) return; c.value = obj ? dec(v) : v; try { this.sim.visual(c); } catch { /* a control without a moving part */ } this.sim.dirty = true; }
@@ -73,12 +74,12 @@ export class Replay {
     const u = Math.hypot(B[b] - A[a], B[b + 1] - A[a + 1]) > 60 ? 0 : u0, L = (k) => A[a + k] + (B[b + k] - A[a + k]) * u, h = 1 / HZ, u2 = u * u, u3 = u2 * u;   // (a jump to another start is not flown through)
     for (let k = 0; k < 3; k++) fm.pos[k] = u ? (2 * u3 - 3 * u2 + 1) * A[a + k] + (u3 - 2 * u2 + u) * h * A[a + 7 + k] + (3 * u2 - 2 * u3) * B[b + k] + (u3 - u2) * h * B[b + 7 + k] : A[a + k];   // along the flown curve, not from point to point
     { const s = A[a + 3] * B[b + 3] + A[a + 4] * B[b + 4] + A[a + 5] * B[b + 5] + A[a + 6] * B[b + 6] < 0 ? -1 : 1, q = [3, 4, 5, 6].map((k) => A[a + k] * (1 - u) + s * B[b + k] * u), l = Math.hypot(...q) || 1; fm.q = q.map((x) => x / l); }
-    for (let k = 0; k < 3; k++) { fm.vel[k] = L(7 + k); fm.w[k] = L(10 + k); } let k = 13; for (const n of FM) fm[n] = L(k++);
+    for (let k = 0; k < 3; k++) { fm.vel[k] = L(7 + k); fm.w[k] = L(10 + k); } let k = 13; for (const n of FM) fm[n] = L(k++); fm.stall = A[a + k - 1] > 0.5;
     const wow = A[a + k++]; fm.wow = [!!(wow & 1), !!(wow & 2), !!(wow & 4)]; fm.crashed = null; o.nav.lat = L(k++); o.nav.lon = L(k++); o.nav.gamma = L(k++); o.groundY = L(k++); o.groundFt = o.groundY * 3.28084; o.brakeT = L(k++); const S = this.systems.s; this.eng = [L(k), L(k + 1), L(k + 2), L(k + 3)]; fm.wind = [L(k + 4), L(k + 5), 0];
     o.m = fm.mainGear(); { const I = fm.info(); o.hdg = I.hdg; o.u = I.u; }
     for (const [id, X] of this.ctl.m) { const c = this.sim.get(id); if (c) this.setCtl(c, this.ctl.at(X, t)); }
     this.setState(t); for (const [n, X] of this.ap.m) { const v = this.ap.at(X, t); if (v !== undefined && X.s !== v) { X.s = v; o.ap[n] = dec(v); } } if (!(o.ap.vertArm instanceof Set)) o.ap.vertArm = new Set();
-    for (const [n, X] of this.env.m) { const v = this.env.at(X, t); if (v === undefined) continue; if (n === 'hours') { if (Math.abs(v - this.world.hours) > 0.002) this.setTime(v); } else this.world.weather[n] = v; }
+    for (const [n, X] of this.env.m) { const v = this.env.at(X, t); if (v === undefined) continue; if (n === 'hours') { if (Math.abs(v - this.world.hours) > 0.002) this.setTime(v); } else if (n === 'wet' || n === 'pool') U[n].value = v; else this.world.weather[n] = v; }
     { const T = this.traf, sim = this.world.traffic?.sim; if (sim && T.t.length) { let j = T.i; if (T.t[j] > t) j = 0; while (j + 1 < T.t.length && T.t[j + 1] <= t) j++; T.i = j; const X = T.v[j], Y = T.v[j + 1], g = Y ? Math.min(1, Math.max(0, (t - T.t[j]) / (T.t[j + 1] - T.t[j]))) : 0; this.sm ??= new Map();
       sim.ac = X.map((x) => { const y = Y?.find((q) => q.id === x.id), z = this.sm.get(x.id) || {}; this.sm.set(x.id, z); const smk = z.state === x.state ? z.smk : false; Object.assign(z, x); z.smk = smk; if (y && Math.hypot(y.m[0] - x.m[0], y.m[1] - x.m[1]) < 300) { z.m = [x.m[0] + (y.m[0] - x.m[0]) * g, x.m[1] + (y.m[1] - x.m[1]) * g]; z.alt = x.alt + (y.alt - x.alt) * g; z.pitch = x.pitch + (y.pitch - x.pitch) * g; z.hdg = (x.hdg + (((y.hdg - x.hdg + 540) % 360) - 180) * g + 360) % 360; } return z; }); } }
     if (!jump && this.play && t > this.last) for (const m of this.touches) if (m.t > this.last && m.t <= t) fm.touch = { v: m.v, i: m.i, at: performance.now() };

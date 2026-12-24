@@ -5,8 +5,8 @@
 //    drop moves in one camera exposure - so they lengthen and lean as you speed up - never thinner than a pixel, just
 //    fainter; none inside your own aircraft
 //  - splashes: every drop that hits the ground near you throws up a few droplets
-//  - tyre spray: each tyre throws up water only while it runs through a puddle
-//  - touchdown smoke: burnt rubber where the wheels first meet a dry runway (yours and the other aircraft's)
+//  - tyre spray: each tyre throws up water where it runs through a puddle, and a thin low mist off a merely wet surface
+//  - touchdown smoke: burnt rubber where the wheels first meet the runway (on a wet one, less of it: a puff of steam and mist) (yours and the other aircraft's)
 import * as THREE from 'three';
 import { U } from './shade.js';
 
@@ -74,7 +74,7 @@ export class Rain {
         float T = 1.1 / (0.8 + 0.4 * seed.w), a = fract(time / T + seed.x), age = a * T, gear = seed.y < 0.42 ? -1.0 : seed.y < 0.84 ? 1.0 : 0.0, ty = fract(seed.z * 17.3) < 0.5 ? -1.0 : 1.0;
         vec3 w = vec3(gear * 3.8 + ty * (gear == 0.0 ? 0.25 : 0.46), 0.05, gear == 0.0 ? 0.4 : 12.9), fw = -normalize(own[2].xyz);
         vec2 at = (own * vec4(w, 1.0)).xz - fw.xz * spd * age;   // where the tyre was when it threw this drop up
-        float k = smoothstep(5.0, 50.0, spd) * smoothstep(0.0, 0.05, deep(at)) * smoothstep(0.0, 0.04, pool), out_ = ty * (0.6 + 2.4 * fract(seed.w * 5.1)), up = (1.0 + 3.6 * fract(seed.w * 7.3)) * (0.35 + 0.65 * k);
+        float k = smoothstep(5.0, 50.0, spd) * max(smoothstep(0.0, 0.05, deep(at)) * smoothstep(0.0, 0.04, pool), 0.42 * smoothstep(0.12, 0.75, wetS)), out_ = ty * (0.6 + 2.4 * fract(seed.w * 5.1)), up = (1.0 + 3.6 * fract(seed.w * 7.3)) * (0.35 + 0.65 * k);
         vec3 q = vec3(w.x + out_ * age * (0.5 + 0.5 * k) + (seed.z - 0.5) * 0.4, max(0.04, 0.08 + up * age - 3.2 * age * age), w.z + 0.45 + spd * age * 0.72);
         float s = 0.05 + 0.75 * a * (0.5 + seed.w); vec4 mv = viewMatrix * (own * vec4(q, 1.0)); vQ = vec2(position.x, position.y * 2.0 - 1.0);
         vec3 al = (viewMatrix * vec4(-fw + vec3(0.0, 0.25 - 0.35 * a, 0.0), 0.0)).xyz; float sl = length(al.xy); vec2 ad = al.xy / max(sl, 1e-3); mv.xy += ad * vQ.x * s * (1.0 + 2.6 * sl) + vec2(-ad.y, ad.x) * vQ.y * s; /* drawn out along the way it flies */ vH = q.y / (0.05 + 0.3 * s); vS = seed.w; vL = k > 0.0 ? lamps((own * vec4(q, 1.0)).xyz, camPos) : vec3(0.0);
@@ -97,7 +97,7 @@ export class Rain {
   // burning rubber, frame by frame, while the wheels spin up
   touchdowns(dt, own, wind) {
     const P = this.pf, F = own?.fm, t = U.time.value; this.u.wnd.value.set((wind?.[1] || 0), -(wind?.[0] || 0));
-    const dry = 1 - Math.min(1, U.wet.value * 1.8), start = (k, spd, src) => { if (spd > 25 && k * dry > 0.05) P.burn.push({ t: 0, dur: 0.10 + 0.30 * Math.min(1, spd / 75), k: k * dry, src }); };
+    const dry = Math.max(0.5, 1 - U.wet.value * 0.8), start = (k, spd, src) => { if (spd > 25 && k * dry > 0.05) P.burn.push({ t: 0, dur: 0.10 + 0.30 * Math.min(1, spd / 75), k: k * dry, src }); };
     if (F?.touch && F.touch !== this.lastT) { const T = this.lastT = F.touch; if (performance.now() - T.at < 1500) start(Math.min(1, 0.4 + T.v * 0.45) * (T.i ? 1 : 0.6), own.spd, { leg: T.i }); }
     for (const a of this.world.traffic?.ac || []) { if (a.state !== 'rollout') a.smk = false; else if (!a.smk) { a.smk = true; if (a.alt < 0.2 && a.v > 40) for (const leg of [1, 2]) start(0.8, a.v, { a, leg }); } }
     if (!P.burn.length) { this.smoke.visible = t - (this.lastPuff ?? -99) < 5; return; }
@@ -118,7 +118,7 @@ export class Rain {
     const u = this.u, cam = this.world.camera, on = amt > 0.02; this.fall.visible = on; this.hit.visible = on && U.camPos.value.y < 40; u.amt.value = amt; { const f = u.fat.value = Math.min(1.65, Math.max(0.55, Math.pow(Math.max(amt, 0.1), 0.52))); this.vt = 8.2 * Math.pow(f, 0.55); this.fall.geometry.instanceCount = Math.min(NF, Math.round(15000 * Math.pow(amt, 0.80))); this.hit.geometry.instanceCount = Math.min(NH, Math.round(2600 * amt)); }
     const O = this.world.own; if (O) { u.own.value.copy(O.matrixWorld); u.ownInv.value.copy(O.matrixWorld).invert(); }
     this.touchdowns(dt, own, wind);
-    const spd = own?.onGround ? Math.abs(own.spd || 0) : 0, wetS = Math.min(1, U.wet.value * 1.6); this.spray.visible = U.pool.value > 0.01 && spd > 5; u.spd.value = spd; u.wetS.value = wetS;
+    const spd = own?.onGround ? Math.abs(own.spd || 0) : 0, wetS = Math.min(1, U.wet.value * 1.6); this.spray.visible = (U.pool.value > 0.01 || wetS > 0.12) && spd > 5; u.spd.value = spd; u.wetS.value = wetS;
     if (!on) { this.last.x = 1e9; return; }
     // the drops fall at ~8 m/s and drift with the wind (north-east-down -> x east, z south)
     const v = this._v ??= new THREE.Vector3(); v.set((wind?.[1] || 0) * 0.85, -this.vt, -(wind?.[0] || 0) * 0.85); this.drift.addScaledVector(v, dt); for (const k of 'xyz') this.drift[k] = ((this.drift[k] % BIG) + BIG) % BIG;

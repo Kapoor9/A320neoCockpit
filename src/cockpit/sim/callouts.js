@@ -40,7 +40,7 @@ export class Callouts {
     if (!air) return;
     const vs = N.vs, fm = this.own?.()?.fm;
     // ---- stall: past the critical angle of attack
-    if (fm?.stall && ra > 20) { this.every('stall', 1.15, () => this.say('stall', 3)); this.every('cricket', 0.96, () => (this.effect('cricket', 0.45), true)); }
+    if (fm?.stall && ra > 20 && !fm.wow.some(Boolean) && fm.info().ias > 60) { this.every('stall', 1.15, () => this.say('stall', 3)); this.every('cricket', 0.96, () => (this.effect('cricket', 0.45), true)); }
     // ---- GPWS mode 1: rate of descent too high for the height (the outer 'pull up' boundary of the EGPWS)
     const sink = -vs; if (ra > 30 && ra < 2450 && sink > 1482 && ra < (sink < 1710 ? -1620 + 1.1133 * sink : -400 + 0.4 * sink) && !this.off('gpws.gpws228')) { this.every('pull', 1.35, () => this.say(['whoop', 'pull_up'], 3)); }
     // ---- low energy: slow, flaps 2 or more, between 100 and 2000 ft, thrust not at TOGA
