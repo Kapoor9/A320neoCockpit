@@ -112,7 +112,7 @@ export class FlightModel {
     const idle = inp.thrust.every((t) => t <= 0.06 * 110000) || inp.reverse;
     if ((this.wow[1] && this.wow[2] && (inp.sbArmed || inp.reverse) && idle && gs > 20) || (this.gndSpl > 0 && onGround && gs > 3 && idle)) this.gndSpl = approach(this.gndSpl, 1, 3, dt);
     else this.gndSpl = approach(this.gndSpl, 0, 1, dt);
-    this.spoil = Math.max(this.gndSpl, inp.sbLever / 2 * (onGround ? 1 : 0.6));
+    this.spoil = Math.max(this.gndSpl, inp.sbLever / 2 * (onGround ? 1 : 0.6) * (this.secs ?? 1));
     // ---- flight controls
     this.laws(dt, inp, A, E, onGround);
     // ---- aerodynamics (body axes)
@@ -218,8 +218,9 @@ export class FlightModel {
     const landed = this.mode === 'flight' && onGround, rollOut = landed || (onGround && this.derot);
     this.derot = rollOut && !this.wow[0];
     const rotOn = onGround && !rollOut && ias * KT > 80 && (sy > 0.015 || theta > 1.5 * D2R);
+    const law = this.law || 'normal', direct = law === 'direct' || law === 'mech';   // alternate: no protections; direct: stick to surfaces, trim by hand
     const free = this.mode === 'ground' && !onGround;   // the first instant after lift-off
-    this.fbw = approach(this.fbw ?? 0, this.mode === 'flight' || rotOn || this.derot || free ? 1 : 0, 4, dt);
+    this.fbw = approach(this.fbw ?? 0, !direct && (this.mode === 'flight' || rotOn || this.derot || free) ? 1 : 0, 4, dt);
     const dnz = sy >= 0 ? 1.5 * sy : 2.0 * sy;                                    // load factor demand: -1 ... +2.5 g
     const qRot = sy * 11 * D2R, qFly = (G * dnz) / Vs;                             // rotation: 3 deg/s at about a quarter of the travel
     let qStick = qRot + (qFly - qRot) * this.blend;                                // blended over 5 s after lift-off, continuous in the stick
@@ -237,10 +238,10 @@ export class FlightModel {
     const lim = (v) => { if (v < qCmd) { qCmd = v; prot = true; } }, limLo = (v) => { if (v > qCmd) { qCmd = v; prot = true; } };
     if (onGround && theta > 6 * D2R) lim((10.2 * D2R - theta) * 1.2);              // tail strike protection
     const thMax = (ias * KT < 160 && this.flaps < 3.5 ? 25 : this.flaps >= 3.5 ? 20 : 30) * D2R;   // pitch limit, less at low speed
-    if (theta > thMax - 6 * D2R) lim((thMax - theta) * 0.8);
-    if (theta < -9 * D2R) limLo((-15 * D2R - theta) * 0.8);
+    if (law === 'normal' && theta > thMax - 6 * D2R) lim((thMax - theta) * 0.8);
+    if (law === 'normal' && theta < -9 * D2R) limLo((-15 * D2R - theta) * 0.8);
     const f0 = Math.min(4, Math.floor(this.flaps)), f1 = Math.min(4, f0 + 1), aStall = (CONF[f0].amax + (CONF[f1].amax - CONF[f0].amax) * (this.flaps - f0)) * D2R, aProt = aStall - 3 * D2R, aMax = aStall - 1 * D2R;
-    if (!onGround) {   // alpha protection: the stick then asks for an angle of attack, from alpha prot (neutral) to alpha max (full back)
+    if (!onGround && law === 'normal') {   // alpha protection: the stick then asks for an angle of attack, from alpha prot (neutral) to alpha max (full back)
       const aT = aProt + (aMax - aProt) * clamp(sy / 0.5, 0, 1), aDot = q - (G / Vs) * (this.nz - Math.cos(gam) * Math.cos(phi));
       if (alpha > aProt - 3 * D2R) { const v = (aT - alpha) * 0.9 - (aDot - q); if (v < qCmd) { qCmd = v; prot = alpha > aProt - 0.5 * D2R || prot; } }
     }
@@ -251,12 +252,13 @@ export class FlightModel {
     this.iq = clamp(this.iq + eq * dt * this.fbw, -0.6, 0.6);
     const deLaw = -(2.6 * eq + 2.2 * this.iq);
     // auto-trim: the stabiliser slowly takes over what the integrator holds (flight mode only)
-    if (this.blend > 0.99 && !onGround) {
+    if (this.blend > 0.99 && !onGround && !direct) {
       const d = clamp(this.iq * 0.3 * dt, -0.004 * dt, 0.004 * dt), ihN = clamp(this.ih - (1.6 * 2.2 * d) / 2.4, -11 * D2R, 4 * D2R);
       this.iq -= ((this.ih - ihN) * 2.4) / (1.6 * 2.2); this.ih = ihN;
     }
     if (onGround && this.fbw < 0.01) { this.ih = approach(this.ih, 0.5 * D2R, 0.5 * D2R, dt); this.iq = 0; }   // take-off trim: the aircraft stays on its wheels until you rotate
-    this.de = clamp(deDirect * (1 - this.fbw) + deLaw * this.fbw, -30 * D2R, 17 * D2R);
+    const soft = direct ? Math.min(1, (140 / Math.max(60, ias * KT)) ** 2) : 1;   // direct law: less surface the faster you go
+    this.de = law === 'mech' ? approach(this.de, 0, 1, dt) : clamp(deDirect * soft * (1 - this.fbw) + deLaw * this.fbw, -30 * D2R, 17 * D2R);
     // ---- roll: rate demand, bank hold, 33 / 67 degree limits
     let pCmd = sx * 15 * D2R;
     if (inp.ap && inp.ap.bank != null && this.mode === 'flight') { this.phiRef = approach(this.phiRef, clamp(inp.ap.bank, -30 * D2R, 30 * D2R), 4 * D2R, dt); pCmd = clamp((this.phiRef - phi) * 1.0, -5 * D2R, 5 * D2R); }
@@ -266,12 +268,12 @@ export class FlightModel {
     if (phi > 67 * D2R) pCmd = Math.min(pCmd, 0); if (phi < -67 * D2R) pCmd = Math.max(pCmd, 0);
     const ep = pCmd - p; this.ip = clamp(this.ip + ep * dt * this.blend, -0.3, 0.3);
     const daLaw = 2.2 * ep + 1.0 * this.ip, daDirect = sx * 25 * D2R;
-    this.da = clamp(daDirect * (1 - this.blend) + daLaw * this.blend, -25 * D2R, 25 * D2R);
+    const rb = law === 'normal' ? this.blend : 0; this.da = law === 'mech' ? 0 : clamp(daDirect * (law === 'normal' ? 1 : 0.6 * Math.min(1, 180 / Math.max(60, ias * KT))) * (1 - rb) + daLaw * rb, -25 * D2R, 25 * D2R);   // roll is direct in every law but normal
     // ---- yaw: pedals, plus turn coordination and yaw damping in flight
     const rTurn = (G * Math.sin(clamp(phi, -67 * D2R, 67 * D2R))) / Vs;
-    const drAuto = (2.0 * beta - 1.6 * (r - rTurn)) * this.blend;
+    const drAuto = (2.0 * beta - 1.6 * (r - rTurn)) * this.blend * (this.yawDamper === false ? 0 : 1);
     const vmax = ias * KT < 160 ? 30 : Math.max(4, 30 - (ias * KT - 160) * 0.13);   // rudder travel limit falls with speed
-    this.dr = clamp(inp.pedal * vmax * D2R + drAuto, -vmax * D2R, vmax * D2R);
+    this.dr = clamp((inp.pedal * vmax + (this.rudTrim || 0) * 0.6) * D2R + drAuto, -vmax * D2R, vmax * D2R);
   }
 
   // ------------------------------------------------------------------ outputs

@@ -164,13 +164,13 @@ const PAGES = {
     title(c, 'COND'); txt(c, 'TEMP :', 360, 70, C.w, 16); txt(c, '°C', 420, 70, C.c, 14, 'left');
     c.strokeStyle = C.w; c.lineWidth = 2.5; c.beginPath(); c.moveTo(60, 230); c.quadraticCurveTo(80, 140, 150, 130); c.lineTo(470, 130); c.lineTo(470, 230); c.closePath(); c.stroke();
     line(c, [[200, 130], [200, 230]], C.w, 2); line(c, [[335, 130], [335, 230]], C.w, 2);
-    [['CKPT', 125], ['FWD', 268], ['AFT', 402]].forEach(([n, x], i) => { txt(c, n, x, 150, C.w, 17); txt(c, S.packs?.some(Boolean) ? String(22 + i) : '22', x, 180, C.g, 22); txt(c, String(21 + i), x, 208, C.c, 16); });
+    [['CKPT', 125], ['FWD', 268], ['AFT', 402]].forEach(([n, x], i) => { txt(c, n, x, 150, C.w, 17); txt(c, String(Math.round(S.zone?.[i] ?? 22)), x, 180, C.g, 22); txt(c, String(21 + i), x, 208, C.c, 16); });
     txt(c, 'HOT AIR', 400, 300, C.w, 14);
   },
   PRESS(c, S) {
-    title(c, 'CAB PRESS'); txt(c, 'LDG ELEV', 330, 64, C.w, 15); txt(c, 'AUTO', 410, 64, C.g, 15); txt(c, '200', 470, 64, C.g, 16, 'right'); txt(c, 'FT', 480, 64, C.c, 13, 'left');
-    const g = (x, label, val, unit) => { c.strokeStyle = C.w; c.lineWidth = 3; c.beginPath(); c.arc(x, 150, 50, Math.PI * 0.8, Math.PI * 2.2); c.stroke(); line(c, [[x, 150], [x - 44, 160]], C.g, 3); txt(c, label, x, 92, C.w, 16); txt(c, val, x + 14, 190, C.g, 19, 'right'); txt(c, unit, x + 18, 191, C.c, 13, 'left'); };
-    g(100, 'ΔP', '0.0', 'PSI'); g(256, 'V/S', '0', 'FT/MIN'); g(412, 'CAB ALT', '0', 'FT');
+    title(c, 'CAB PRESS'); txt(c, 'LDG ELEV', 330, 64, C.w, 15); txt(c, S.press?.ldgAuto === false ? 'MAN' : 'AUTO', 410, 64, C.g, 15); txt(c, String(Math.round((S.press?.ldg ?? 200) / 50) * 50), 470, 64, C.g, 16, 'right'); txt(c, 'FT', 480, 64, C.c, 13, 'left');
+    const g = (x, label, val, unit, k = 0) => { c.strokeStyle = C.w; c.lineWidth = 3; c.beginPath(); c.arc(x, 150, 50, Math.PI * 0.8, Math.PI * 2.2); c.stroke(); { const q = Math.PI * (0.8 + 1.4 * Math.max(0, Math.min(1, k))); line(c, [[x, 150], [x + Math.cos(q) * 45, 150 + Math.sin(q) * 45]], C.g, 3); } txt(c, label, x, 92, C.w, 16); txt(c, val, x + 14, 190, C.g, 19, 'right'); txt(c, unit, x + 18, 191, C.c, 13, 'left'); };
+    { const P = S.press || { dp: 0, vs: 0, alt: 0 }; g(100, 'ΔP', Math.max(0, P.dp).toFixed(1), 'PSI', P.dp / 9); g(256, 'V/S', String(Math.round(P.vs / 50) * 50), 'FT/MIN', 0.5 + P.vs / 4000); g(412, 'CAB ALT', String(Math.round(P.alt / 50) * 50), 'FT', P.alt / 11000); if (P.man) txt(c, 'MAN', 256, 226, C.g, 15); }
     box(c, 160, 300, 192, 120, C.w, 2); txt(c, 'SAFETY', 256, 330, C.w, 15); txt(c, 'PACK 1', 120, 440, S.packs?.[0] ? C.w : C.a, 15); txt(c, 'PACK 2', 392, 440, S.packs?.[1] ? C.w : C.a, 15);
     txt(c, 'VENT', 90, 300, C.w, 15); txt(c, 'INLET', 90, 330, C.w, 13); txt(c, 'EXTRACT', 90, 360, C.w, 13);
   },
@@ -207,8 +207,8 @@ const PAGES = {
     txt(c, 'L AIL', 70, 150, C.w, 16); txt(c, 'R AIL', 440, 150, C.w, 16); txt(c, 'L ELEV', 70, 330, C.w, 16); txt(c, 'R ELEV', 440, 330, C.w, 16);
     for (const x of [70, 440]) { line(c, [[x, 170], [x, 260]], C.w, 2); line(c, [[x, 350], [x, 430]], C.w, 2); }
     txt(c, 'RUD', 256, 370, C.w, 16); c.strokeStyle = C.w; c.lineWidth = 2.5; c.beginPath(); c.arc(256, 380, 60, Math.PI * 0.25, Math.PI * 0.75); c.stroke();
-    txt(c, 'PITCH TRIM', 256, 230, C.w, 15); txt(c, '0.0°', 256, 252, C.g, 17);
-    for (const [x, s] of [[150, 'ELAC'], [300, 'SEC']]) { txt(c, s, x, 190, C.w, 14); [1, 2, 3].slice(0, s === 'ELAC' ? 2 : 3).forEach((n, i) => { box(c, x + 22 + i * 22, 180, 18, 22, C.g, 1.5); txt(c, String(n), x + 31 + i * 22, 191, C.g, 13); }); }
+    txt(c, 'PITCH TRIM', 256, 230, C.w, 15); txt(c, Math.abs(S.pitchTrimDeg ?? 0).toFixed(1) + '°' + ((S.pitchTrimDeg ?? 0) > 0.05 ? ' UP' : (S.pitchTrimDeg ?? 0) < -0.05 ? ' DN' : ''), 256, 252, C.g, 17);
+    for (const [x, s] of [[150, 'ELAC'], [300, 'SEC']]) { txt(c, s, x, 190, C.w, 14); [1, 2, 3].slice(0, s === 'ELAC' ? 2 : 3).forEach((n, i) => { const up = (s === 'ELAC' ? S.fc?.elac : S.fc?.sec)?.[i] !== false, k = up ? C.g : C.a; box(c, x + 22 + i * 22, 180, 18, 22, k, 1.5); txt(c, String(n), x + 31 + i * 22, 191, k, 13); }); }
     txt(c, ok ? 'G B Y' : 'G B Y', 256, 300, ok ? C.g : C.a, 16);
   },
 };

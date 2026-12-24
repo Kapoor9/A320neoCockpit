@@ -7,7 +7,7 @@
 import { SPD } from '../../world/autopilot.js';
 const HEIGHTS = [2500, 2000, 1000, 500, 400, 300, 200, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5];
 const NAMES = ['v1', 'stall', 'cricket', 'speed', 'whoop', 'pull_up', 'priority_right', 'priority_left', 'dual_input', 'hundred_above', 'minimum', 'retard', ...HEIGHTS.map((h) => 'n' + h)];
-export const DH = 220;   // decision height (ft, radio) used for HUNDRED ABOVE and MINIMUM: a CAT I approach
+const DH0 = 220;   // decision height (ft, radio) used for HUNDRED ABOVE and MINIMUM: a CAT I approach
 
 export class Callouts {
   constructor(audio, sim, own) { this.a = audio; this.sim = sim; this.own = own; this.v = null; this.prio = 0; this.until = 0; this.ra = 0; this.done = new Set(); this.next = {}; this.log = []; this.load(); }
@@ -26,7 +26,7 @@ export class Callouts {
   effect(n, gain = 0.8) { if (this.a.buffers.has('co_' + n)) { this.a.play('co_' + n, { bus: 'warnings', gain }); this.log.push(n); } }   // over the voice
   every(key, sec, f) { const t = this.a.ctx.currentTime; if (t < (this.next[key] || 0)) return; if (f()) this.next[key] = t + sec; }
   update(S) {
-    const N = S.nav; this.retard(S); if (!N || !S.elec.dcEss) return;
+    const N = S.nav, DH = S.fms?.dh ?? DH0; this.retard(S); if (!N || !S.elec.dcEss) return;
     const air = !N.onGround, ra = N.ra, fl = Math.round(N.flaps ?? 0), was = this.ra, t = this.a.ctx.currentTime; this.ra = ra;
     // ---- take-off
     if (N.onGround && N.gs < 60) { this.v1 = false; this.done.clear(); this.flown = false; }

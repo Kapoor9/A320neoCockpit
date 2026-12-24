@@ -173,6 +173,7 @@ export class Wipers {
   step(dt, t, sel, pwr, rain, ias) {
     let moved = false; const wetK = Math.min(1, Math.max(rain, GLASS_WET.v - dt / 25)); RAIN_GLASS.gPour.value = Math.min(1, Math.max(0, (rain - 1) / 1.6)); GLASS_WET.v = wetK; RAIN_GLASS.gWetG.value = wetK;
     this.sides.forEach((S, i) => {
+      if (S.phys) S.phys.slick = (globalThis.__rainRepel?.[i] ?? 0) > performance.now() / 1000;   // rain repellent: the drops hardly hold on
       const want = pwr ? sel[i] || 0 : 0, two = Math.PI * 2, prev = S.th;
       // OFF: it finishes the stroke and lies down at the bottom; without power it stops where it is
       const goal = want === 2 ? two / 0.92 : want === 1 ? two / 1.45 : pwr && S.phase % two > 1e-3 ? two / 1.45 : 0;

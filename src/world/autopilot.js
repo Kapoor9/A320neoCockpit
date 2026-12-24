@@ -38,6 +38,7 @@ export class Autopilot {
   managedSpeed(I, alt, ra) {
     const lev = this.own.sim.val('flaps.lever') ?? Math.round(I.flaps), fl = Math.max(lev, Math.round(I.flaps - 0.4));
     if (this.vert === 'SRS') return this.phase === 'ga' ? this.gaSpd : SPD.V2 + 10;
+    if (this.exped) return this.vert === 'OP CLB' ? SPD.O : fl > 0 ? SPD.VFE[fl] - 7 : 340;
     if (this.phase === 'appr') return [SPD.O, SPD.S, SPD.F, 145, SPD.VAPP][lev];
     const m = alt < 10000 ? 250 : 290;   // (climbing: held below the flaps' limit until you raise them)
     return fl > 0 ? Math.min(m, SPD.VFE[fl] - 7) : m;
@@ -97,6 +98,9 @@ export class Autopilot {
     if (edge('altVal', F.alt) && (this.vert === 'ALT*')) { revert('V/S'); F.vs = Math.round(I.vs / 100) * 100; }   // turning the altitude away during the capture: reverts to V/S
     if (['OP CLB', 'CLB'].includes(this.vert) && F.alt < alt - 250) { revert('V/S'); F.vs = Math.round(I.vs / 100) * 100; }
     if (['OP DES', 'DES'].includes(this.vert) && F.alt > alt + 250) { revert('V/S'); F.vs = Math.round(I.vs / 100) * 100; }
+    // EXPED: climb at green dot, descend at 340 kt, until the altitude is captured
+    const ex = !!sim.val('FCU.EXPED'); if (edge('exped', ex) && ex && air) { if (up) this.vert = 'OP CLB'; else if (dn) this.vert = 'OP DES'; else sim.set('FCU.EXPED', false); }
+    if (ex && !['OP CLB', 'OP DES'].includes(this.vert)) sim.set('FCU.EXPED', false); this.exped = ex && ['OP CLB', 'OP DES'].includes(this.vert);
     const locBtn = !!sim.val('FCU.LOC'), apprBtn = !!sim.val('FCU.APPR'), onLoc = this.lat === 'LOC' || this.lat === 'LOC*';
     if (edge('locBtn', locBtn)) { if (locBtn) { if (!onLoc) this.latArm = 'LOC'; if (apprBtn) sim.set('FCU.APPR', false); } else if (this.latArm === 'LOC') this.latArm = null; }
     if (edge('apprBtn', apprBtn)) { if (apprBtn) { if (!onLoc) this.latArm = 'LOC'; this.vertArm.add('G/S'); if (locBtn) sim.set('FCU.LOC', false); if (this.phase !== 'appr') this.phase = 'appr'; } else { this.vertArm.delete('G/S'); if (this.latArm === 'LOC') this.latArm = null; } }
@@ -109,9 +113,9 @@ export class Autopilot {
     if (this.vert === 'SRS' && air) {
       if (this.lat === 'RWY' && ra > 30) { this.rwyTrk = trueTrk; if (this.toHdg && F.hdgSel) this.lat = 'HDG'; else this.lat = 'RWY TRK'; this.toHdg = false; }
       if ((this.lat === 'RWY TRK' && ra > 30) || (this.lat === 'GA TRK' && ra > 400)) if (this.latArm === 'NAV' && lnav) { this.lat = 'NAV'; this.latArm = null; }
-      if (agl > 1500 && ra > 400) { this.vert = F.alt > alt + 30 ? (this.lat === 'NAV' ? 'CLB' : 'OP CLB') : 'V/S'; if (this.vert === 'V/S') F.vs = clamp(Math.round(I.vs / 100) * 100, 0, 1500); this.clbArm = false; this.phase = 'clb'; }
+      if (agl > (S.fms?.acc && this.phase === 'to' ? S.fms.acc - own.elev : 1500) && ra > 400) { this.vert = F.alt > alt + 30 ? (this.lat === 'NAV' ? 'CLB' : 'OP CLB') : 'V/S'; if (this.vert === 'V/S') F.vs = clamp(Math.round(I.vs / 100) * 100, 0, 1500); this.clbArm = false; this.phase = 'clb'; }
     }
-    const lvrClb = air && agl > 1500 && flx && this.vert !== null;
+    const lvrClb = air && agl > (S.fms?.red ? S.fms.red - own.elev : 1500) && flx && this.vert !== null;
     // ---- lateral
     let bank = null, pedal = null;
     if (this.latArm === 'LOC' && ils && ils.along > 0 && Math.abs(angDiff(trueTrk, ils.crs)) < 115 && (Math.abs(ils.locDots) < 2.2 || Math.abs(ils.lat) < V * V / (G * 0.42) * (1 - Math.cos(angDiff(trueTrk, ils.crs) * D2R)) + 60)) { this.lat = 'LOC*'; this.latArm = null; this.prevLat = null; own.say(`LOC* - capturing the localizer for runway ${ils.id}.`); }
@@ -156,7 +160,7 @@ export class Autopilot {
     switch (this.vert) {
       case 'SRS': gammaCmd = onGround ? null : spdPath(spdT, Math.max(vsG(120), 0.5 * potential), 12.5 * D2R + 0.03); if (gammaCmd != null) gammaCmd = Math.min(gammaCmd, (18 - I.alpha) * D2R); break;   // at least half the energy into height, never above 18 degrees of pitch
       case 'ALT': case 'ALT*': { const d = F.altHold ?? F.alt; const e = d - alt; vsCmd = Math.sign(e) * profileVs(Math.abs(e)) * 60; if (this.vert === 'ALT*' && Math.abs(e) < 20 && Math.abs(I.vs) < 300) { this.vert = 'ALT'; if (alt > 20000) this.phase = 'crz'; } break; }
-      case 'V/S': { gammaCmd = vsG(F.vs);   // the speed limits still win: it will not climb itself into the stall or dive past the limit
+      case 'V/S': { gammaCmd = F.trk ? clamp(F.vs / 1000, -9.9, 9.9) * D2R : vsG(F.vs);   // the speed limits still win: it will not climb itself into the stall or dive past the limit
         const lo = spdPath(vls - 2, -20 * D2R, 20 * D2R), hi = spdPath(Math.min(345, SPD.VFE[clamp(Math.round(I.flaps), 0, 4)] + 2), -20 * D2R, 20 * D2R);
         if (F.vs > 0 && I.ias < vls + 8) gammaCmd = Math.min(gammaCmd, lo); if (F.vs < 0 && I.ias > SPD.VFE[clamp(Math.round(I.flaps), 0, 4)] - 8) gammaCmd = Math.max(gammaCmd, hi); break; }
       case 'OP CLB': case 'CLB': gammaCmd = spdPath(spdT, Math.max(vsG(300), I.ias < spdT - 5 ? 0.3 * potential : -1), 15 * D2R); break;   // accelerating: about a third of the energy keeps climbing
@@ -220,7 +224,7 @@ export class Autopilot {
     // ---- flight mode annunciator (PFD top and the panel)
     const vArm = [...this.vertArm]; if (this.clbArm) vArm.unshift(this.latArm === 'NAV' || this.lat === 'NAV' ? 'CLB' : 'OP CLB');
     if (guide || !air) this.fma = { athr: this.athr || (P.athr ? 'A/THR' : ''), athrArmed: P.athr && (!this.athr || this.athr.startsWith('MAN')), lvrClb,
-      vert: this.vert === 'V/S' ? `V/S ${F.vs > 0 ? '+' : ''}${F.vs}` : this.vert || '', lat: this.lat || '', armed: (vArm.join(' ') + (this.latArm ? ' ' + this.latArm : '')).trim(), vArm: vArm.join(' '), lArm: this.latArm || '',
+      vert: this.vert === 'V/S' ? (F.trk ? `FPA ${(F.vs / 1000).toFixed(1)}` : `V/S ${F.vs > 0 ? '+' : ''}${F.vs}`) : this.vert || '', lat: this.lat || '', armed: (vArm.join(' ') + (this.latArm ? ' ' + this.latArm : '')).trim(), vArm: vArm.join(' '), lArm: this.latArm || '',
       ap: apNow ? (P.ap1 ? 'AP1' : 'AP2') : '', spdT, spdM: !F.spdSel, altT: F.alt, ils, lnav, loc: this.lat === 'LOC' || this.lat === 'LOC*', gs: ['G/S', 'G/S*', 'LAND', 'FLARE'].includes(this.vert) };
     else this.fma = { athr: this.athr || (P.athr ? 'A/THR' : ''), athrArmed: P.athr && (!this.athr || this.athr.startsWith('MAN')), lvrClb: false, vert: '', lat: '', armed: '', vArm: '', lArm: '', ap: '', spdT, spdM: !F.spdSel, altT: F.alt, ils, lnav };
     Object.assign(this.fma, { fdP: this.fdP, fdR: this.fdR, fd: fd ? (sim.val('EFIS1.FD') ? '1' : '-') + ' FD ' + (sim.val('EFIS2.FD') ? '2' : '-') : '', acc: this.acc * KT, phase: this.phase });

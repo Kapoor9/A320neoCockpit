@@ -15,7 +15,7 @@ function canvas(n = 512) { const cv = document.createElement('canvas'); cv.width
 function txt(c, s, x, y, col, px, align = 'center') { c.fillStyle = col; c.font = `600 ${px}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 
 const FIELD_ELEV = PLACE.elev ?? 13;   // ft, the airfield the aircraft starts at
-function pfd(side, baro = null, nav = null) {
+function pfd(side, baro = null, nav = null, sys = null) {
   const [cv, c] = canvas();
   const G = '#4d5258', thin = 1.4;
   // FMA: five columns
@@ -101,6 +101,13 @@ function pfd(side, baro = null, nav = null) {
   { const vs = nav?.vs ?? 0, a = Math.abs(vs), k = a <= 1000 ? a / 1000 : a <= 2000 ? 1 + (a - 1000) / 1000 : Math.min(3, 2 + (a - 2000) / 4000), y = cy - Math.sign(vs) * k * 34;
     c.strokeStyle = a > 6000 ? C.a : C.g; c.lineWidth = 3; c.beginPath(); c.moveTo(510, cy + (y - cy) * 0.15); c.lineTo(484, y); c.stroke();
     if (a > 200) { c.fillStyle = '#000'; c.fillRect(478, y + (vs > 0 ? -22 : 6), 30, 16); txt(c, String(Math.round(a / 100)).padStart(2, '0'), 493, y + (vs > 0 ? -14 : 14), C.g, 14); } }
+  // the flight path vector (TRK / FPA selected): where the aircraft is really going
+  if (sys?.fcuS.trk && nav && nav.gs > 40) { const x = cx + Math.max(-16, Math.min(16, -(nav.beta ?? 0))) * pp, y = cy + Math.max(-18, Math.min(18, nav.alpha ?? 0)) * pp; c.strokeStyle = C.g; c.lineWidth = 2.6; c.beginPath(); c.arc(x, y, 7, 0, 7); c.moveTo(x - 7, y); c.lineTo(x - 20, y); c.moveTo(x + 7, y); c.lineTo(x + 20, y); c.moveTo(x, y - 7); c.lineTo(x, y - 14); c.stroke(); }
+  // control laws: which trim to use, crosses where a protection is lost
+  if (sys && sys.law !== 'normal' && nav && !nav.onGround) { if (sys.law !== 'alternate') txt(c, sys.law === 'mech' ? 'MAN PITCH TRIM ONLY' : 'USE MAN PITCH TRIM', cx, 84, sys.law === 'mech' ? C.r : C.a, 17); c.strokeStyle = C.a; c.lineWidth = 2; for (const a of [-67, 67]) { const r = THREE.MathUtils.degToRad(a - 90), x = cx + Math.cos(r) * 146, y = cy + Math.sin(r) * 146; c.beginPath(); c.moveTo(x - 5, y - 5); c.lineTo(x + 5, y + 5); c.moveTo(x + 5, y - 5); c.lineTo(x - 5, y + 5); c.stroke(); } }
+  // no air data: the speed and altitude scales go, red flags
+  if (sys?.air && !sys.air[side < 0 ? 0 : 1]) { c.fillStyle = C.bg; c.fillRect(16, 96, 102, 308); c.fillRect(394, 78, 80, 326); c.fillRect(474, 116, 38, 268); txt(c, 'SPD', 62, cy, C.r, 22); txt(c, 'ALT', 430, cy, C.r, 22); txt(c, 'V/S', 494, cy, C.r, 14); }
+  if (sys?.metric && nav?.fma?.altT != null) { txt(c, Math.round(nav.fma.altT * 0.3048) + ' M', 430, 418, C.c, 14); }
   // heading tape
   c.fillStyle = G; c.fillRect(150, 432, 212, 40); c.strokeStyle = C.w; c.lineWidth = thin; c.strokeRect(150, 432, 212, 40);
   { const H = nav ? nav.hdg : 54; for (let hdg = Math.floor((H - 30) / 5) * 5; hdg <= H + 30; hdg += 5) { const x = cx + (hdg - H) * 4.2; if (x < 152 || x > 360) continue; c.beginPath(); c.moveTo(x, 432); c.lineTo(x, hdg % 10 ? 440 : 446); c.stroke(); if (hdg % 10 === 0) txt(c, String((((hdg % 360) + 360) % 360) / 10), x, 458, C.w, 17); } }
@@ -115,7 +122,7 @@ function nd(sys = null, i = 0) {
   const now = performance.now(); LAYER[i].sweep(q.cfg, q.st, (now - SWEPT[i]) / 1000); SWEPT[i] = now;
   drawNd(cv, c, q.st, q.cfg, LAYER[i]); return cv;
 }
-function mcdu(scratch = '') {
+function mcdu(scratch = '', M = null, S = null) {
   // MCDU: 24 columns x 14 rows, large and small font, the A/C STATUS page shown after power-up
   const [cv, c] = canvas(); c.fillStyle = '#030504'; c.fillRect(0, 0, 512, 512);
   const COLS = 24, cw = 492 / COLS, row = (r) => 30 + r * 34.5;
@@ -124,13 +131,8 @@ function mcdu(scratch = '') {
     const start = align === 'right' ? COLS - col - str.length : align === 'center' ? Math.round((COLS - str.length) / 2) : col;
     [...str].forEach((ch, i) => c.fillText(ch, 10 + (start + i + 0.5) * cw, row(r)));
   };
-  put(0, 0, 'A320-251N', C.w, true, 'center');
-  put(1, 1, 'ENG', C.w, false); put(2, 0, 'LEAP-1A26', C.g);
-  put(3, 1, 'ACTIVE NAV DATA BASE', C.w, false); put(4, 1, '27NOV-24DEC', C.c); put(4, 0, 'AB12345678', C.g, true, 'right');
-  put(5, 1, 'SECOND NAV DATA BASE', C.w, false); put(6, 0, '{30OCT-26NOV', C.c);
-  put(9, 1, 'CHG CODE', C.w, false); put(10, 0, '[  ]', C.c);
-  put(11, 1, 'IDLE/PERF', C.w, false); put(11, 1, 'SOFTWARE', C.w, false, 'right');
-  put(12, 0, '+0.0/+0.0', C.g); put(12, 0, 'STATUS/XLOAD>', C.w, true, 'right');
+  if (M && S) for (const [r, col, str, color, big, al] of M.draw(S)) put(r, col, String(str).slice(0, 24), color, big, al);
+  if (M && S && M.msg) { put(13, 0, M.msg, M.msg === 'COPIED' || /ALIGN/.test(M.msg) ? C.w : C.a); return cv; }
   // scratchpad line
   c.fillStyle = C.w; c.font = '400 22px "B612 Mono", monospace'; c.textAlign = 'left'; [...scratch].forEach((ch, i) => c.fillText(ch, 10 + (i + 0.2) * cw, row(13)));
   return cv;
@@ -206,14 +208,14 @@ export function paintDisplays(scene, refs) {
   };
   const S = refs.screens || {};
   const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs), Math.round((sys.nav.pitch ?? 0) * 2), Math.round(sys.nav.roll ?? 0), Math.round(sys.nav.ias ?? 0), Math.round((sys.nav.alt ?? 0) / 10), Math.round((sys.nav.vs ?? 0) / 100), JSON.stringify([sys.nav.fma?.athr, sys.nav.fma?.vert, sys.nav.fma?.lat, sys.nav.fma?.armed, sys.nav.fma?.ap, sys.nav.fma?.fd, sys.nav.fma?.lvrClb && Math.floor(Date.now() / 500) % 2, Math.round((sys.nav.fma?.fdP ?? 99) * 3), Math.round((sys.nav.fma?.fdR ?? 99) * 1.5), Math.round((sys.nav.fma?.acc ?? 0) * 5), sys.nav.fma?.spdM, sys.nav.fma?.spdT, sys.nav.fma?.altT]), sys.nav.fma?.ils ? [Math.round(sys.nav.fma.ils.locDots * 10), Math.round(sys.nav.fma.ils.gsDots * 10)] : 0, Math.round((sys.nav.ra ?? 0) / 10)] : null);   // the aircraft's movement
-  const ir = (sys, i) => sys.adirs[i].aligned || (sys.adirs[i].mode === 2 && sys.adirs[i].aligned);
+  const ir = (sys, i) => (sys.att ? sys.att[i] : sys.adirs[i].aligned);
   // the ND's own reasons to be drawn again: its knobs, the plan, and the sweep (four times a second while it paints)
   const ndKey = (sys, i) => { const own = sys.ownRef; if (!own) return 0; const v = (k) => own.sim.val(k), E = 'EFIS' + (i + 1), side = i ? 1 : -1;
     return [['ndMode', 'ndRange', 'CSTR', 'WPT', 'VOR.D', 'NDB', 'ARPT', 'nav1', 'nav2'].map((k) => v(`${E}.${k}`)), sys.fcuS.hdgSel || sys.fcuS.prevHdg > sys.t ? sys.fcuS.hdg : -1, own.nav.leg, own.nav.plan?.dest.icao, own.nav.plan?.rw?.id, !!own.nav.airports, sys.chrono?.[i], ['wxTilt', 'wxGain', 'wxMode', 'wxSys'].map((k) => v('wxRadar.' + k)),
       (v(`terr${side}.terrOnNd${side}`) || v('wxRadar.wxSys') !== 1) && v(E + '.ndMode') !== 4 ? Math.floor(performance.now() / 250) : 0]; };
   const units = {
-    PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0), navKey(sys)], (sys) => flags(pfd(-1, baroOf(sys, 0), sys.nav), 'pfd', ir(sys, 0))],
-    PFD2: [make(S.PFD2, pfd(1)), (sys) => [ir(sys, 1), baroOf(sys, 1), navKey(sys)], (sys) => flags(pfd(1, baroOf(sys, 1), sys.nav), 'pfd', ir(sys, 1))],
+    PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0), navKey(sys), sys.law, sys.air?.[0], sys.metric, sys.fcuS.trk], (sys) => flags(pfd(-1, baroOf(sys, 0), sys.nav, sys), 'pfd', ir(sys, 0))],
+    PFD2: [make(S.PFD2, pfd(1)), (sys) => [ir(sys, 1), baroOf(sys, 1), navKey(sys), sys.law, sys.air?.[1], sys.metric, sys.fcuS.trk], (sys) => flags(pfd(1, baroOf(sys, 1), sys.nav, sys), 'pfd', ir(sys, 1))],
     ND1: [make(S.ND1, nd()), (sys) => [ir(sys, 0), navKey(sys), ndKey(sys, 0)], (sys) => flags(nd(sys, 0), 'nd', ir(sys, 0))],
     ND2: [make(S.ND2, nd()), (sys) => [ir(sys, 1), navKey(sys), ndKey(sys, 1)], (sys) => flags(nd(sys, 1), 'nd', ir(sys, 1))],
     EWD: [make(S.EWD, ewdDraw(EMPTY)), (sys) => [sys.warnings.map((w) => w.text), sys.memos.map((m) => m.t + m.c), Math.round(sys.fuel.fob / 20), sys.toMemo, (sys.eng || []).map((e) => [e.fadec, e.n1.toFixed(1), Math.round(e.egt), e.n2.toFixed(1), Math.round(e.ff / 10), e.starting, e.ign, e.rev, e.running && sys.t - (sys.engStartedAt?.[0] ?? -99) < 10])], (sys) => ewdDraw(sys)],
@@ -221,7 +223,7 @@ export function paintDisplays(scene, refs) {
     ISIS: [make(S.ISIS, isis(), 0.9), () => [], () => isis()],
   };
   const mc = []; scene.traverse((o) => { if (o.name === 'mcduScreen') mc.push(o); });
-  mc.sort((a, b) => a.getWorldPosition(new THREE.Vector3()).x - b.getWorldPosition(new THREE.Vector3()).x).forEach((o, i) => (units['MCDU' + (i + 1)] = [make(o, mcdu(''), 0.85), (sys) => [sys.mcduScratch[i]], (sys) => mcdu(sys.mcduScratch[i])]));
+  mc.sort((a, b) => a.getWorldPosition(new THREE.Vector3()).x - b.getWorldPosition(new THREE.Vector3()).x).forEach((o, i) => (units['MCDU' + (i + 1)] = [make(o, mcdu(''), 0.85), (sys) => [sys.mcduScratch[i], sys.mcdu?.[i]?.v, sys.mcdu?.[i]?.msg, sys.mcdu?.[i]?.page, sys.ownRef?.nav.leg, Math.floor((sys.t || 0) / (/PROG|FPLN|FUEL|POS/.test(sys.mcdu?.[i]?.page) ? 2 : 20))], (sys) => mcdu(sys.mcduScratch[i], sys.mcdu?.[i], sys)]));
   (refs.dcdu || []).forEach((u, i) => u.traverse((m) => { if (m.name === 'dcduScreen') units['DCDU' + (i + 1)] = [make(m, dcdu(), 0.7), () => [], () => dcdu()]; }));
   // small windows: RMP frequencies, rudder trim, transponder, clock
   const small = {};
@@ -237,7 +239,7 @@ export function paintDisplays(scene, refs) {
   const segTxt = (u, str, w, h) => { if (!u) return; show(u, 'seg:' + str, () => seg(str, w, h)); };
   return Object.assign(mgr, {
     set(name, st) {
-      const e = units[name]; if (!e || !e[0]) return; const [u, keyFn, draw] = e;
+      const e = units[name]; if (!e || !e[0]) return; const src = st.show && st.show !== name && units[st.show] ? units[st.show] : e, u = e[0], keyFn = src === e ? e[1] : (s) => [st.show, src[1](s)], draw = src[2];
       if (!st.on) { if (u.mesh.material !== offMat) { u.mesh.material = offMat; u.last = null; mgr.onChange(); } return; }
       const ei = u.bright * 1.35 * (0.25 + 0.75 * st.brt); if (u.mesh.material !== u.mat || u.mat.emissiveIntensity !== ei) { u.mesh.material = u.mat; u.mat.emissiveIntensity = ei; mgr.onChange(); }
       if (st.test > 0) show(u, name === 'ISIS' ? 'init' + Math.ceil(st.test) : 'test', () => (name === 'ISIS' ? isisInit(st.test) : selfTest(name.startsWith('DCDU') ? 256 : 512)));

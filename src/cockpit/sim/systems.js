@@ -1,4 +1,6 @@
 import { PLACE } from '../../world/airport.js';
+import { Mcdu } from '../mcdu.js';
+import { Aircraft } from './aircraft.js';
 import { spoolStep } from '../../audio/leapEngine.js';
 // A320 aircraft systems, on the ground, engines stopped (engines, autopilot and flight model come in phase 5).
 // Reads controls by their fixed ids, works out what is powered / pressurised / running, and sets every light,
@@ -34,7 +36,8 @@ export class Systems {
       fcuS: { spd: 100, hdg: 0, alt: 5000, vs: 0, spdSel: false, hdgSel: false, vsSel: false, prevSpd: 0, prevHdg: 0, prevVs: 0, mach: false, trk: false, baro: [1013, 1013], std: [false, false], inHg: [false, false] },
       rmp: [0, 1].map(() => ({ ch: 'VHF1', freq: { VHF1: [PLACE.freq.ground.padEnd(7, '0'), PLACE.freq.tower.padEnd(7, '0')], VHF2: ['121.500', '122.800'], VHF3: ['DATA', '131.725'], HF1: ['2.850', '3.016'], HF2: ['5.505', '6.604'] } })),
     };
-    this.screensState = {};
+    S.mcdu = [new Mcdu(0), new Mcdu(1)];
+    this.screensState = {}; this.ac_ = new Aircraft(this);
     sim.on((c, ev, data) => this.onEvent(c, ev, data));
   }
   v(id) { return this.sim.val(id); }
@@ -42,7 +45,7 @@ export class Systems {
 
   // ------------------------------------------------------------------ discrete events (key presses)
   onEvent(c, ev, data) {
-    const S = this.s, id = c.id;
+    const S = this.s, id = c.id; this.ac_.event(c, ev);
     if (c.kind === 'fcu' || /^(FCU|rmp|EFIS)/.test(id)) this.fcuEvent(c, ev, data);
     if (ev === 'down') {
       if (id === 'elec.extPwr' && this.dcOrExt()) { if (S.extAvail) S.extOn = !S.extOn; }
@@ -60,8 +63,9 @@ export class Systems {
       else if (id === 'evac.hornShutOff') S.evacHornOff = true;
       const mk = /^mcdu(1|2)\.(.+)$/.exec(id);
       if (mk && (mk[1] === '1' ? S.elec.acEss : S.elec.ac2)) {   // scratchpad typing (page logic comes with the FMS in phase 5)
-        const i = +mk[1] - 1, k = mk[2]; let sp = S.mcduScratch[i];
-        if (k.length === 1 && /[A-Z0-9./]/.test(k)) sp += k; else if (k === 'SP') sp += ' '; else if (k === 'PLUSMINUS') sp = sp.endsWith('-') ? sp.slice(0, -1) + '+' : sp.endsWith('+') ? sp.slice(0, -1) + '-' : sp + '-'; else if (k === 'CLR') sp = sp.slice(0, -1); else if (k === 'OVFY') sp += 'Δ';
+        const i = +mk[1] - 1, k = mk[2], M = S.mcdu[i]; let sp = S.mcduScratch[i]; if (M.msg) { M.msg = ''; if (k === 'CLR') return; }
+        if (/^(LSK|DIR$|PROG$|PERF$|INIT$|DATA$|F-PLN$|RAD NAV$|FUEL PRED$|SEC F-PLN$|ATC COMM$|MCDU MENU$|AIRPORT$|LEFT$|UP$|RIGHT$|DOWN$)/.test(k)) { if (M.key(k, S)) S.mcduScratch[i] = ''; return; }
+        if (k.length === 1 && /[A-Z0-9./]/.test(k)) sp += k; else if (k === 'SP') sp += ' '; else if (k === 'PLUSMINUS') sp = sp.endsWith('-') ? sp.slice(0, -1) + '+' : sp.endsWith('+') ? sp.slice(0, -1) + '-' : sp + '-'; else if (k === 'CLR') sp = sp === '' ? 'CLR' : sp === 'CLR' ? '' : sp.slice(0, -1); else if (k === 'OVFY') sp += 'Δ';
         S.mcduScratch[i] = sp.slice(0, 22);
       }
     }
@@ -92,7 +96,8 @@ export class Systems {
       spd: F.spdSel || F.prevSpd > now ? (F.mach ? '.' + String(Math.round(F.spd / 5)).padStart(2, '0') : p3(F.spd)) : '---', spdM: !F.spdSel,
       hdg: F.hdgSel || F.prevHdg > now ? p3(F.hdg) : '---', hdgM: !F.hdgSel,
       alt: String(F.alt).padStart(5, '0'), altM: true,
-      vs: F.vsSel || F.prevVs > now ? (F.vs < 0 ? '-' : '+') + String(Math.abs(F.vs) / 100).padStart(2, '0') + 'oo' : '-----', trk: F.trk, mach: F.mach, baro,
+      vs: F.vsSel || F.prevVs > now ? (F.vs < 0 ? '-' : '+') + (F.trk ? (Math.abs(F.vs) / 1000).toFixed(1) : String(Math.abs(F.vs) / 100).padStart(2, '0') + 'oo') : '-----',   // TRK / FPA: a flight path angle, 1000 = 1.0 degree
+      trk: F.trk, mach: F.mach, baro,
     };
     this.s.rmpAct = this.s.rmp.map((R) => R.freq[R.ch]?.[0] || ''); this.s.rmpStby = this.s.rmp.map((R) => R.freq[R.ch]?.[1] || '');
   }
@@ -113,7 +118,7 @@ export class Systems {
       if (P.cont) { P.cont = false; this.sound?.apWarning(false); return; }
       if (P.ap1 || P.ap2) { P.ap1 = P.ap2 = false; P.onceT = this.t; this.sound?.apOnce(); }
       else if (this.t - P.onceT < 9) this.sound?.apOnce();   // second press: silences the remaining tones
-      else if (this.s.nav && !this.s.nav.onGround || this.s.eng.some((e) => e.running)) this.sound?.callout?.(id.startsWith('sidestick.fo') ? 'priority_right' : 'priority_left');   // no autopilot to cut: it takes the controls
+      else if (this.s.nav && !this.s.nav.onGround || this.s.eng.some((e) => e.running)) { this.s.prio = { who: id.startsWith('sidestick.fo') ? 'fo' : 'capt', t: this.t }; this.sound?.callout?.(id.startsWith('sidestick.fo') ? 'priority_right' : 'priority_left'); }   // no autopilot to cut: it takes the controls
     } else if (id === 'FCU.ATHR' || /^thrust\.athrDisc/.test(id)) {
       if (!fcu) return;
       if (P.athr) { P.athr = false; P.athrOffT = this.t; }
@@ -191,7 +196,7 @@ export class Systems {
     if (!S.extAvail) S.extOn = false;
     const apuGenOn = A.avail && this.v('elec.apuGen') && A.n > 95;
     const extSupplies = S.extOn && S.extAvail;
-    const gen = [0, 1].map((k) => S.eng[k].running && S.eng[k].n2 > 57 && !!this.v('elec.gen' + (k + 1)));
+    const gen = [0, 1].map((k) => S.eng[k].running && S.eng[k].n2 > 57 && !!this.v('elec.gen' + (k + 1)) && S.idg[k] && (k || this.v('emerElec.gen1Line') !== false));
     const ac = extSupplies || apuGenOn;   // a ground / APU source is on line
     const E = S.elec; E.gen = gen;
     // each engine generator feeds its own AC bus; EXT PWR / APU GEN (between the two bus tie contactors) feed whatever
@@ -199,7 +204,7 @@ export class Systems {
     const tie = !!this.v('elec.busTie');
     E.ac1 = gen[0] || (tie && (ac || gen[1])); E.ac2 = gen[1] || (tie && (ac || gen[0])); E.ac = E.ac1 || E.ac2;
     E.src1 = gen[0] ? 'GEN 1' : extSupplies ? 'EXT PWR' : apuGenOn ? 'APU GEN' : gen[1] ? 'GEN 2' : null; E.src2 = gen[1] ? 'GEN 2' : extSupplies ? 'EXT PWR' : apuGenOn ? 'APU GEN' : gen[0] ? 'GEN 1' : null;
-    E.acEss = this.v('elec.acEssFeed') ? E.ac1 : E.ac2;
+    E.acEss = (this.v('elec.acEssFeed') ? E.ac1 : E.ac2) || !!S.rat?.on;   // or the emergency generator on the RAT
     E.dc1 = E.ac1; E.dc2 = E.ac2; E.dcBat = E.dc1 || E.dc2 || bat1 || bat2;
     E.dcEss = E.acEss || E.dcBat;          // DC ESS: ESS TR / DC BAT bus, or BAT 2 direct when only batteries
     E.source = gen[0] || gen[1] ? 'GEN' : extSupplies ? 'EXT PWR' : apuGenOn ? 'APU GEN' : (bat1 || bat2) ? 'BAT' : null;
@@ -255,7 +260,7 @@ export class Systems {
     // --- autobrake loses its arming when its conditions go
     if (!this.autobrakeOk()) for (const k of ['abrkLO', 'abrkMED', 'abrkMAX']) { const c = this.c('gearBrake.' + k); if (c && c.value) { c.value = false; } }
     // --- warnings and memos, ECAM page selection, then every light and display
-    this.fcuShow(); S.t = this.t;
+    this.fcuShow(); S.t = this.t; this.ac_.tick(dt);
     this.ecamLogic(dt);
     this.lights();
     this.cockpitLighting();
@@ -369,6 +374,7 @@ export class Systems {
     for (const [id, on] of [['FCU.AP1', S.ap.ap1], ['FCU.AP2', S.ap.ap2], ['FCU.ATHR', S.ap.athr]]) { const c = sim.get(id); if (c) c.lights.top = test ? 1 : (E.dcEss && on ? 1 : 0); }
     // FCU / EFIS / RMP / ACP keys need their own power
     for (const c of sim.controls.values()) if ((c.id.startsWith('FCU.') || c.id.startsWith('EFIS')) && (c.kind === 'latch' || c.kind === 'radio')) { c.lights.top = test ? 1 : (E.dcEss && c.value ? 1 : 0); }
+    this.ac_.lights(setL, flash);
     // battery voltage readouts
     for (const i of [0, 1]) { const c = sim.get('elec.bat' + (i + 1) + 'V'); if (c) c.text = S.batV[i].toFixed(1) + 'V'; }
   }
@@ -381,7 +387,7 @@ export class Systems {
     env.setIntegral?.(ovhd, main);
     const dome = this.v('signsIntLt.dome'); const dl = dome === 0 ? 1 : dome === 1 ? 0.28 : 0; env.setDome?.(E.dcEss ? dl : 0, E.ac ? dl : 0);
     env.setFlood?.(E.ac ? this.v('floodLt-1.floodMain') : 0, E.ac ? this.v('floodLt1.floodPed') : 0);
-    env.setConsole?.(E.ac ? [this.v('lighting-1.console-1'), this.v('lighting1.console1')].map((p) => (p === 0 ? 1 : p === 1 ? 0.4 : 0)) : [0, 0]);
+    env.setConsole?.(E.dcEss ? [this.v('lighting-1.console-1'), this.v('lighting1.console1')].map((p, i) => Math.max(E.ac ? (p === 0 ? 1 : p === 1 ? 0.4 : 0) : 0, 2.2 * (S.cont?.[i] ?? 0) ** 1.6)) : [0, 0]);   // console / floor light, and the reading light over each seat
     env.setCompass?.(E.dcEss && this.v('signsIntLt.iceInd') === 0);
     // exterior lights (seen through the windshield at night)
     S.extLtFlash += 1;
@@ -405,11 +411,11 @@ export class Systems {
     };
     for (const [name, brt] of Object.entries(want)) {
       const st = this.screensState[name] || (this.screensState[name] = { on: false, test: 0, brt: 0 });
-      const powered = brt > 0.02;
-      if (powered && !st.on) { st.on = true; st.test = name === 'ISIS' ? 90 : name.startsWith('MCDU') || name.startsWith('DCDU') ? 3 : 25 + Math.random() * 12; }
+      const powered = brt > 0.02 && !(S.dmcBlank && /^(PFD|ND)/.test(name) && S.dmcBlank[+name.slice(-1) - 1]);
+      if (powered && !st.on) { st.on = true; st.test = S.dmcBlank || this.t - (this.ac_.dmcT ?? -99) < 3 ? 0 : name === 'ISIS' ? 90 : name.startsWith('MCDU') || name.startsWith('DCDU') ? 3 : 25 + Math.random() * 12; }
       if (!powered) { st.on = false; st.test = 0; }
       st.test = Math.max(0, st.test - dt); st.brt = brt;
-      env.screens.set(name, { on: st.on, test: st.test, brt, sys: S });
+      env.screens.set(name, { on: st.on, test: st.test, brt, sys: S, show: S.show?.[name] });
     }
     // small segment windows: FCU, baro, RMPs, transponder, rudder trim, battery readouts
     try { this.sound?.update(S); } catch (e) { if (!this._sndErr) { this._sndErr = true; console.error('sound', e); } }   // sound must never stop the systems

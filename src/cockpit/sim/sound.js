@@ -87,7 +87,7 @@ export class CockpitSound {
     const apuAir = a.apuState === 'running';
     const want = (ac || apuAir) && !engOn;
     if (!this.air && a.buffers.has('ac_air_loop')) { const src = c.createBufferSource(); src.buffer = a.buffers.get('ac_air_loop'); src.loop = true; src.connect(this.airLevel); src.start(t, Math.random() * 12); this.air = src; }
-    const g = this.airLevel.gain, f = this.airTone.frequency;
+    const g = this.airLevel.gain, f = this.airTone.frequency; if (Math.abs((this._ak ?? 1) - (S.airK ?? 1)) > 0.01) { this._ak = S.airK ?? 1; this.airMake.gain.setTargetAtTime(this._ak, t, 1.2); }   // PACK FLOW, fans and extract: how much air rushes in
     if (want && !this.airOn) {
       g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); f.cancelScheduledValues(t); f.setValueAtTime(12000, t);
       if (ac && !P.ac && !engOn) { const ramp = this.airSample('ext_pwr_on'); if (ramp) { g.setValueAtTime(0, t + 1.5); g.linearRampToValueAtTime(1, t + 2.1); } else g.setTargetAtTime(1, t, 0.5); }   // relays + recorded build-up, then the loop
@@ -164,10 +164,11 @@ export class CockpitSound {
     this.radio ??= new RadioChatter(a.ctx, a.out);
     const E = S.elec, R = S.rmp || [], gains = { ground: 0, tower: 0 };
     const vhf = [{ pw: E.dcEss, f: R[0]?.freq.VHF1[0], rx: 'rxVHF 1' }, { pw: E.dc2, f: R[1]?.freq.VHF2[0], rx: 'rxVHF 2' }];
-    for (const [acp, loud, pw] of [['acpPed', 'lighting-1.loud', E.dcEss], ['acpPed#2', 'lighting1.loud', E.dc2]]) {
+    const sw = this.sim.val('audio.audioSw');   // AUDIO SWITCHING: that pilot uses the third panel overhead
+    for (const [acp, loud, pw] of [[sw === 0 ? 'acp' : 'acpPed', 'lighting-1.loud', E.dcEss], [sw === 2 ? 'acp' : 'acpPed#2', 'lighting1.loud', E.dc2]]) {
       if (!pw) continue; const spk = this.sim.val(loud) ?? 0.5;
       for (const ch of vhf) {
-        const st = ch.pw && STATIONS[String(parseFloat(ch.f))]; const rx = this.sim.val(acp + '.' + ch.rx);
+        const st = ch.pw && STATIONS[String(parseFloat(ch.f))]; const rx = this.sim.val(acp + '.' + (acp === 'acp' ? ch.rx.replace('rx', 'acpV') : ch.rx));
         if (st && rx?.on) gains[st] = Math.max(gains[st], 1.6 * Math.pow(rx.vol * spk, 0.8));
       }
     }

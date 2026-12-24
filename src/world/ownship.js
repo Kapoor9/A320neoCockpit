@@ -173,9 +173,10 @@ export class Ownship {
     const sb = this.sim.get('speedbrake.lever');
     const inp = { stickX: this.stick.x, stickY: this.stick.y, pedal: this.pedal, steer: this.steer, brakeL: park ? 1 : this.brake, brakeR: park ? 1 : this.brake,
       thrust: this.engineThrust(), reverse: (this.sys.s?.eng || []).some((E) => E.rev), flapsLever: this.sim.val('flaps.lever') ?? 0, gearLever: this.sim.val('gear.lever') ?? 1,
-      sbLever: this.sim.val('speedbrake.lever') ?? 0, sbArmed: !!sb?.armed, rough: onRwy ? 1.0 : 1.3, groundY: this.groundY, ap: this.ap.cmd };
+      sbLever: this.sim.val('speedbrake.lever') ?? 0, sbArmed: !!sb?.armed && this.fm.gndSplOk !== false, rough: onRwy ? 1.0 : 1.3, groundY: this.groundY, ap: this.ap.cmd };
     if (this.ap.cmd?.pedal != null) { inp.pedal = this.ap.cmd.pedal; inp.steer = this.ap.cmd.pedal * 6; }
     if (this.ap.cmd?.brake) { inp.brakeL = Math.max(inp.brakeL, this.ap.cmd.brake); inp.brakeR = Math.max(inp.brakeR, this.ap.cmd.brake); }
+    if (this.autoBrake) { inp.brakeL = Math.max(inp.brakeL, this.autoBrake); inp.brakeR = Math.max(inp.brakeR, this.autoBrake); }
     if (this.tug) { this.stepTug(dt, park); fm.step(dt, { ...inp, thrust: [0, 0], brakeL: 0, brakeR: 0 }); fm.setGroundPose(this.m[0], this.m[1], this.hdg, this.u); }
     else {
       fm.step(dt, inp);
@@ -224,7 +225,7 @@ export class Ownship {
       this.say(`Lined up on runway ${DEP[0]}, engines at idle, flaps 1, parking brake ON. Release the brake and set thrust to take off.`);
     } else {
       const st = this.stand; this.fm.reset(st.stop[0], st.stop[1], st.hdg);
-      if (S) applyPreset(T, S, 'cold');   // at the gate: cold & dark
+      if (S) { applyPreset(T, S, 'cold'); S.ac_?.reset(); }   // at the gate: cold & dark
       T.set('flaps.lever', 0); T.set('gear.lever', 1); T.set('thrust.lever1', 0); T.set('thrust.lever2', 0); this.say('Back at the gate, cold & dark.');
     }
     this.m = this.fm.mainGear(); this.hdg = this.fm.info().hdg; this.u = 0; this.groundY = 0;

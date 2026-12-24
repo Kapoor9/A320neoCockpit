@@ -63,7 +63,9 @@ export class AtcPilot {
 
   // ---------------------------------------------------------------- which station hears you
   txStation() {
-    const S = this.sys.s, E = S.elec; const vhf2 = this.sim.val('acpPed.txVHF 2');
+    const S = this.sys.s, E = S.elec, k = (n) => this.sim.val('acpPed.tx' + n); const vhf2 = k('VHF 2');
+    for (const [n, name] of [['CAB', 'CABIN'], ['INT', 'GROUND CREW'], ['HF 1', 'HF 1'], ['HF 2', 'HF 2'], ['VHF 3', 'VHF 3 (data)']]) if (k(n)) return { pw: E.dcEss, f: '', name, pos: null, talk: n };
+    if (this.sim.val('acpPed.paKey')) return { pw: E.dcEss, f: '', name: 'PA', pos: null, talk: 'PA' };
     const ch = vhf2 ? { pw: E.dc2, f: S.rmp?.[1]?.freq.VHF2[0], name: 'VHF 2' } : { pw: E.dcEss, f: S.rmp?.[0]?.freq.VHF1[0], name: 'VHF 1' };
     return { ...ch, pos: ch.pw ? STATIONS[String(parseFloat(ch.f))] : null };
   }
@@ -128,6 +130,7 @@ export class AtcPilot {
   async call(text, ch, took = 0) {
     if (text) this.say('you', text);
     const pos = ch.pos, brain = this.brain;
+    if (ch.talk && text) { const A = { CAB: 'Cabin: "Copied, captain."', INT: this.sys.s.nav?.onGround ? 'Ground: "Roger, cockpit."' : null, PA: null }[ch.talk]; if (A) setTimeout(() => this.sys.own?.say?.(A), 1500); return; }
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
     this.radio.holdFor(pos, 20000);
     let r = null;

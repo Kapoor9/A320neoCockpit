@@ -53,7 +53,7 @@ export class Drops {
     for (let i = 0; i < this.n; i++) {
       if (!this.on[i]) continue; let r = this.r[i]; this.age[i] += dt;
       const W = 1000 * 9.81 * 2.0944 * r * r * r, D = q * 0.55 * r * r; let wx = this.w[0] + this.spread * this.x[i], wy = this.w[1];
-      const fx = this.g[0] * W + wx * D, fy = this.g[1] * W + wy * D, F = Math.hypot(fx, fy), grip = 2 * r * SIG * this.grip[i];
+      const fx = this.g[0] * W + wx * D, fy = this.g[1] * W + wy * D, F = Math.hypot(fx, fy), grip = 2 * r * SIG * this.grip[i] * (this.slick ? 0.3 : 1);
       if (!this.move[i]) {
         if (F > grip) { this.move[i] = 1; this.bend[i] = 0; }
         else if ((this.life[i] -= dt) <= 0) { this.kill(i); continue; }
