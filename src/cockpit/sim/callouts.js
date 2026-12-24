@@ -52,12 +52,18 @@ export class Callouts {
     if (cross(DH + 100) && this.flown && !this.done.has('above')) { this.done.add('above'); this.say('hundred_above'); }
     if (cross(DH) && this.flown && !this.done.has('min')) { this.done.add('min'); this.say('minimum', 1.5); }
     for (const h of HEIGHTS) if (cross(h) && this.flown && !this.done.has(h)) { this.done.add(h);
-        const auto = N.fma?.ap && (N.fma?.vert === 'FLARE' || N.fma?.vert === 'LAND'), rt = auto ? 10 : 20;
-        if (h <= rt && tla > 1.5 && h >= 10) { this.ret = true; if (h === 20) this.say(['n20', 'retard']); else this.say(['n10', 'retard'], 1.2); this.next.ret = t + 1.6; }
+        if (h === 20) { this.ret = 0; this.low = []; this.say('n20', 1.2); }        // then RETARD RETARD ... (below)
+        else if (h <= 10) this.low?.push(h);                                      // TEN and FIVE wait for the levers
         else this.say('n' + h, h <= 50 ? 1.1 : 1); break; }
-    if (ra > 60) this.ret = false;
+    if (ra > 60) this.ret = null;
   }
-  // RETARD goes on until the thrust levers are at idle, also with the wheels on the ground
-  retard(S) { const tla = Math.max(...(S.tla || [0])), N = S.nav; if (!this.ret || !N) return; if (tla <= 1.5 || tla > 38 || (N.onGround && N.gs < 70)) { this.ret = false; return; } this.every('ret', 1.0, () => this.say('retard', 1)); }
+  // from 20 ft: RETARD at least twice, and again and again until the thrust levers are at idle; only then TEN and FIVE
+  retard(S) {
+    const N = S.nav, t = this.a.ctx.currentTime, tla = Math.max(...(S.tla || [0])); if (this.ret == null || !N || t < this.until) return;
+    if (tla > 38 || (N.onGround && N.gs < 60)) { this.ret = null; return; }        // go-around, or slowed down
+    if (this.ret < 2 || tla > 1.5) { if (this.say('retard', 1.2)) this.ret++; return; }
+    if (N.onGround || !this.low.length) { if (N.onGround) this.ret = null; return; }
+    const h = this.low.shift(); if (this.low.length && N.ra < 3) return; this.say('n' + h, 1.2);
+  }
   off(id) { const v = this.sim.val(id); return v === false && this.sim.get(id)?.def.init === true; }
 }
