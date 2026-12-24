@@ -247,7 +247,8 @@ export class Clouds {
     r.setRenderTarget(this.B); this.qAcc.render(r); { const t = this.A; this.A = this.B; this.B = t; }
     const o = this.uOut; o.cC.value = this.A.textures[0]; o.cD.value = this.A.textures[1]; { const e = cam.projectionMatrix.elements, m = cam.matrixWorld.elements; o.fwd.value.set(-m[8], -m[9], -m[10]).normalize(); o.pz.value.set(-e[10], e[14]); }
     U.inMed.value = this.near ? 1 : 0; if (this.near) { r.setRenderTarget(this.hereRT); this.qHere.render(r); }
-    const lamps = this.near && U.olOn.value > 0.5; o.lampOn.value = lamps ? 1 : 0; if (lamps) { r.setRenderTarget(this.lRT2); this.qLamp.render(r); o.lamp.value = this.lRT2.texture; }
+    let lit = 0; for (const v of U.spCol.value) lit += v.x + v.y; for (const v of U.olCol.value) lit += v.x + v.y; const lamps = this.near && lit > 0.5 && (U.dusk.value > 0.02 || this.inCloud > 0.3);
+    o.lampOn.value = lamps ? 1 : 0; if (lamps) { r.setRenderTarget(this.lRT2); this.qLamp.render(r); o.lamp.value = this.lRT2.texture; }
     done();
   }
   blank() { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1); t.needsUpdate = true; this.uOut.cD.value = this.uOut.lamp.value = t; return t; }
