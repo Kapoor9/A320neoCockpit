@@ -16,9 +16,9 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { U } from './shade.js';
 import { ATMO, ATMO_GLSL } from './atmosphere.js';
 import { CITY_MAP, CITY_SPAN } from './cityRoads.js';
-import { SPAN, FAR_M, RNG, CloudMap } from './cloudMap.js';
+import { SPAN, FAR_M, RNG, VN, CloudMap } from './cloudMap.js';
 export const CITY_LIT = { value: 0 };   // set by photo.js once the street map is in
-export const CLOUD = { base: 1300, top: 4300, coverage: 0.42, on: true };
+export const CLOUD = { base: 1150, top: 4950, coverage: 0.30, on: true };
 
 const N3 = 128, LV = 256, LH = 32, SM = 512, TAU = 0.06;   // noise cube, light table, ground shadow map; optical depth is stored as exp(-0.06 tau)
 const f1 = (x) => (Number.isInteger(x) ? x + '.0' : String(x));
@@ -44,8 +44,8 @@ const float SPAN = ${f1(SPAN)};
 const float A1 = 100.0, OUT = ${f1(RNG)};
 // metres to the grown shape's surface (positive inside; -OUT: further than the table knows)
 float outline(vec3 p){
-  float h = (p.y - cl.x) / cl.y, e = -OUT; if (cl.z > 0.01) e = (textureLod(vTex, vec3(p.x / SPAN, p.z / SPAN, h), 0.0).r * 2.0 - 1.0) * OUT - (1.0 - cl.z) * 300.0;
-  if (cl.w > 0.001) { float s = textureLod(wTex, p.xz / SPAN, 0.0).b; e = max(e, ((0.34 + 0.40 * s) * smoothstep(0.0, 0.3, cl.w * 1.45 - 0.18 - (1.0 - s) * 0.75) - h) * cl.y); }
+  float h = (p.y - cl.x) / cl.y, e = -OUT; if (cl.z > 0.01) e = (textureLod(vTex, vec3(p.x / SPAN, p.z / SPAN, h), 0.0).r * 2.0 - 1.0) * OUT - (1.0 - cl.z) * 330.0;
+  if (cl.w > 0.001) { float s = textureLod(wTex, p.xz / SPAN, 0.0).b; e = max(e, ((0.26 + 0.40 * s) * smoothstep(0.0, 0.3, cl.w * 1.45 - 0.18 - (1.0 - s) * 0.75) - h) * cl.y); }
   return e;
 }
 // bent and torn on the scale of hundreds of metres: no round balls, no two sides alike
@@ -199,13 +199,13 @@ export class Clouds {
 
   // ---- the same outline on the CPU: for the aircraft (rough air, shade), the rain and to know whether a cloud is near
   at(x, y, z) {   // metres inside (negative: outside), and how far the nearest one is
-    const w = (q) => ((q / SPAN) % 1 + 1) % 1, u = w(x + this.wind.x), v = w(z + this.wind.y), c = this.cl, h = (y - c.x) / c.y, N = 512, o = (Math.floor(v * N) * N + Math.floor(u * N)) * 4, px = this.map.px; let e = c.z > 0.01 ? this.map.at(u, h, v) - (1 - c.z) * 300 : -RNG, dist = Math.max(-e, px[o] / 255 * FAR_M, c.x - y);
-    if (c.w > 0.001) { const s = px[o + 2] / 255, q = Math.min(1, Math.max(0, (c.w * 1.45 - 0.18 - (1 - s) * 0.75) / 0.3)), es = ((0.34 + 0.4 * s) * q * q * (3 - 2 * q) - h) * c.y; e = Math.max(e, es); dist = Math.min(dist, Math.max(-es, c.x - y)); }
+    const w = (q) => ((q / SPAN) % 1 + 1) % 1, u = w(x + this.wind.x), v = w(z + this.wind.y), c = this.cl, h = (y - c.x) / c.y, N = VN, o = (Math.floor(v * N) * N + Math.floor(u * N)) * 4, px = this.map.px; let e = c.z > 0.01 ? this.map.at(u, h, v) - (1 - c.z) * 330 : -RNG, dist = Math.max(-e, px[o] / 255 * FAR_M, c.x - y);
+    if (c.w > 0.001) { const s = px[o + 2] / 255, q = Math.min(1, Math.max(0, (c.w * 1.45 - 0.18 - (1 - s) * 0.75) / 0.3)), es = ((0.26 + 0.4 * s) * q * q * (3 - 2 * q) - h) * c.y; e = Math.max(e, es); dist = Math.min(dist, Math.max(-es, c.x - y)); }
     this.dist = dist; return Math.min(e, (y - c.x) * 1.4);
   }
   update(dt) {
     const c = U.camPos.value, S = U.sunDir.value, cov = CLOUD.coverage, sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    this.wind.set((U.time.value * 6) % SPAN, (U.time.value * 2) % SPAN); this.cl.set(CLOUD.base, CLOUD.top - CLOUD.base, sm(0, 0.4, cov), sm(0.5, 0.94, cov));
+    this.wind.set((U.time.value * 6) % SPAN, (U.time.value * 2) % SPAN); this.cl.set(CLOUD.base, CLOUD.top - CLOUD.base, Math.min(1, Math.max(0, cov / 0.5)) ** 0.7, sm(0.5, 0.94, cov));
     U.cParams.value.set(CLOUD.base, SPAN, this.wind.x, this.wind.y); let s = 1, inside = 0; const live = this.mesh.visible && this.on && cov > 0.01; this.near = false;
     if (live) {
       const e = this.at(c.x, c.y, c.z); this.near = this.dist < 420; inside = sm(-60, 120, e);

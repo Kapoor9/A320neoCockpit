@@ -384,7 +384,12 @@ var updTod = () => {};
 { const sel = document.createElement('select'); sel.id = 'wx'; sel.title = 'Weather';
   sel.style.cssText = 'font:12px system-ui;background:#1b2128;color:#dfe6ee;border:1px solid #3a434d;border-radius:6px;padding:4px 6px;margin:0 6px';
   for (const [k, v] of Object.entries(WX)) { const o = document.createElement('option'); o.value = k; o.textContent = v.label; sel.appendChild(o); }
-  sel.onchange = () => { world.weather.set(sel.value); dirty = 3; }; bar.appendChild(sel); }
+  bar.appendChild(sel);
+  // how much cloud: from an open sky to a closed blanket. Each weather brings its own; the slider changes it from there
+  const box = document.createElement('label'), tx = document.createElement('span'), sl = document.createElement('input'); box.id = 'cloud-box'; box.title = 'How much cloud: none, few, scattered, broken, overcast'; box.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font:12px system-ui;color:#dfe6ee;margin:0 6px';
+  sl.type = 'range'; sl.id = 'cloud-amt'; sl.min = '0'; sl.max = '100'; sl.step = '1'; sl.style.width = '110px'; box.append(tx, sl); bar.appendChild(box);
+  const show = () => { const v = Math.round(world.weather.coverNow * 100); sl.value = String(v); tx.textContent = 'Clouds: ' + (v < 4 ? 'none' : v < 22 ? 'few' : v < 50 ? 'scattered' : v < 84 ? 'broken' : 'overcast'); };
+  sl.oninput = () => { world.weather.setCover(sl.value / 100); show(); dirty = 3; }; sel.onchange = () => { world.weather.set(sel.value); show(); dirty = 3; }; show(); }
 // both wipers at once (the real selectors are on the overhead: WIPER, one for each pilot)
 { const b = document.createElement('button'); b.id = 'wiper-btn'; b.title = 'Windshield wipers: off, slow, fast (the same as the two WIPER selectors on the overhead panel)';
   const show = () => { const w = wipers?.sel?.[0] || 0; b.textContent = 'Wipers: ' + ['off', 'slow', 'fast'][w]; b.classList.toggle('sel', w > 0); }; show(); setInterval(show, 300);

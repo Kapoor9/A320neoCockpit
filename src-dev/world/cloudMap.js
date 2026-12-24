@@ -1,13 +1,14 @@
-// The clouds themselves: a tile of 32.8 x 32.8 x 3 km, repeating, holding about 500 individual clouds, no two alike.
+// The clouds themselves: a tile of 32.8 x 32.8 x 3.8 km, repeating, holding about 500 individual clouds, no two alike.
 // Each is grown the way a cumulus is: thermals rise side by side in a wandering line or clump, each one a pile of
 // bubbles that leans with the wind and shrinks as it climbs; every bubble sprouts smaller ones, and those smaller ones
 // again (the cauliflower). Vigour, lean, width and number are drawn per thermal, so a cloud is lopsided, forked, holed,
 // thick here and thin there. Kinds, as in a real sky:
+//   (each stands on a base at its own height, too: like its neighbours', drifting over the region, a few far above the rest)
 //   shreds (torn, thin, see-through) - flat ragged ones - heaps - towers, one to four of them - dying ones: hollow, broken up
 // Many small, few big (the power law satellites find), gathered in groups with open sky between.
 // Kept as distances to the surface in a 3D table; a small 2D one says how far the next cloud is, so empty air costs nothing.
 import * as THREE from 'three';
-export const SPAN = 32768, VN = 512, VH = 64, LAYER = 3000, RNG = 256, FAR_M = 3000;
+export const SPAN = 32768, VN = 512, VH = 80, LAYER = 3800, RNG = 256, FAR_M = 3000;
 const PX = SPAN / VN, PY = LAYER / VH;
 
 export class CloudMap {
@@ -23,7 +24,7 @@ export class CloudMap {
   }
   plan() {
     const R = this.R, rr = (a, b) => a + (b - a) * R(), nn = () => (R() + R() + R() - 1.5) * 0.9, P = this.puffs, placed = [];
-    const puff = (x, y, z, r, q = 1) => { if (r > 38 && y - r * q < LAYER - 60) P.push([x, y, z, r, q]); };   // q: squashed (< 1) or not
+    let foot = 0; const puff = (x, y, z, r, q = 1) => { if (r > 38 && y + foot - r * q < LAYER - 60) P.push([x, y + foot, z, r, q, foot]); };   // q: squashed (< 1) or not
     const bud = (x, y, z, r, q, n, lev) => { puff(x, y, z, r, q); if (lev <= 0 || r < 70) return; for (let k = 0; k < n; k++) { const a = R() * 6.283, u = rr(-0.25, 1), c = Math.sqrt(1 - u * u), d = r * rr(0.72, 1.02), r2 = r * rr(0.30, 0.62); bud(x + Math.cos(a) * c * d, y + u * d * q, z + Math.sin(a) * c * d, r2, Math.min(1, q * 1.2), n - 1, lev - 1); } };
     const thermal = (x, z, r, H, lx, lz, q, lev) => { let y = r * rr(0.10, 0.35) * q, i = 0, wx = 0, wz = 0; do { const u = y / Math.max(H, 1), rad = r * (1 - 0.40 * Math.pow(Math.min(1, u), 1.6)) * rr(0.78, 1.18); wx += nn() * r * 0.30; wz += nn() * r * 0.30; bud(x + lx * y + wx, y, z + lz * y + wz, rad, q, y > r * 0.4 || H < r ? 3 : 2, lev); y += rad * q * rr(0.55, 0.95); } while (y < H && ++i < 14); };
     const grow = (x, z, size) => {
@@ -32,7 +33,7 @@ export class CloudMap {
       const n = [rr(3, 8), rr(4, 10), rr(4, 9), rr(4, 9), rr(6, 11)][kind] | 0, curl = nn() * 0.9, vig = Array.from({ length: n }, () => Math.pow(R(), 1.7)), peak = (R() * n) | 0; vig[peak] = 1; if (kind === 3 && R() < 0.6) vig[(R() * n) | 0] = rr(0.6, 1);
       for (let k = 0; k < n; k++) {
         const w = 1 - 0.45 * Math.abs(k - peak) / n, r = size * [rr(0.16, 0.34), rr(0.26, 0.50), rr(0.28, 0.56), rr(0.26, 0.50), rr(0.18, 0.40)][kind] * w, H0 = [size * 0.25, size * rr(0.18, 0.45), size * (0.35 + 1.05 * vig[k]), size * (0.5 + 1.9 * vig[k]) * rr(0.85, 1.2), size * (0.2 + 0.9 * vig[k])][kind], H = Math.min(H0, r * 5.0), q = [0.50, 0.58, 0.88, 1, 0.8][kind];
-        if (kind === 0) puff(px, rr(40, 200), pz, r, q); else if (kind === 4) { const y = rr(60, Math.max(80, H)); bud(px + lx * y, y, pz + lz * y, r, q, 2, 2); } else thermal(px, pz, r, Math.min(H, 2650), lx, lz, q, 2);
+        if (kind === 0) puff(px, rr(40, 200), pz, r, q); else if (kind === 4) { const y = rr(60, Math.max(80, H)); bud(px + lx * y, y, pz + lz * y, r, q, 2, 2); } else thermal(px, pz, r, Math.min(H, 3000), lx, lz, q, 2);
         // the next thermal: beside this one, in a line that wanders, now and then starting a new arm
         a += curl + nn() * 1.3; const d = r * (kind === 0 || kind === 4 ? rr(1.0, 2.1) : rr(0.75, 1.35)); px += Math.cos(a) * d; pz += Math.sin(a) * d; if (R() < 0.22) { a += rr(1.2, 2.6) * (R() < 0.5 ? -1 : 1); px = x + (px - x) * 0.4; pz = z + (pz - z) * 0.4; }
       }
@@ -43,17 +44,17 @@ export class CloudMap {
       const x = R() * SPAN, z = R() * SPAN, g = this.fb(x / SPAN, z / SPAN, 3, 3); if (R() > Math.min(1, Math.max(0.03, (g - 0.35) * 4.8))) continue;
       const size = 400 * Math.pow(1 - R() * 0.985, -0.40);   // 400 m .. ~2.1 km
       if (placed.some(([a, b, c]) => { let dx = Math.abs(a - x), dz = Math.abs(b - z); dx = Math.min(dx, SPAN - dx); dz = Math.min(dz, SPAN - dz); return Math.hypot(dx, dz) < (c + size) * 0.92; })) continue;
-      placed.push([x, z, size]); n++; grow(x, z, size); }
+      placed.push([x, z, size]); n++; const w = this.fb(x / SPAN + 0.37, z / SPAN + 0.61, 4, 3); foot = Math.max(0, (w - 0.32) * 1500 + nn() * 160) + (R() < 0.20 ? rr(350, 1700) * (size > 900 ? 0.4 : 1) : 0); grow(x, z, size); }
     this.clouds = placed.length;
     // thin sheets between and above them, at heights of their own: torn, see-through, a few kilometres across
-    for (let n = 0; n < 34; n++) { let x = R() * SPAN, z = R() * SPAN, a = R() * 6.283; const y = rr(500, 2500), w = rr(220, 480), k = rr(8, 46) | 0, x0 = x, z0 = z, st = 1 + R() * 1.6; for (let i = 0; i < k; i++) { P.push([x, y + nn() * 60, z, w * rr(0.5, 1.2), rr(0.10, 0.20)]); a += nn() * 2; const d = w * rr(0.7, 1.7); x += Math.cos(a) * d * st; z += Math.sin(a) * d; if (R() < 0.3) { x = x0 + (x - x0) * R(); z = z0 + (z - z0) * R(); } } }
+    for (let n = 0; n < 34; n++) { let x = R() * SPAN, z = R() * SPAN, a = R() * 6.283; const y = rr(350, 3500), w = rr(220, 480), k = rr(8, 46) | 0, x0 = x, z0 = z, st = 1 + R() * 1.6; for (let i = 0; i < k; i++) { P.push([x, y + nn() * 60, z, w * rr(0.5, 1.2), rr(0.10, 0.20), -1e4]); a += nn() * 2; const d = w * rr(0.7, 1.7); x += Math.cos(a) * d * st; z += Math.sin(a) * d; if (R() < 0.3) { x = x0 + (x - x0) * R(); z = z0 + (z - z0) * R(); } } }
   }
   // a few milliseconds of it at a time (it runs while the cockpit is already up); true when finished
   work(ms) {
     if (this.done) return true; const t0 = performance.now(), V = this.vol, P = this.puffs, W = VN - 1;
     while (this.k < P.length) {
-      const [cx, cy, cz, r, q] = P[this.k++], m = r + RNG, i0 = Math.ceil((cx - m) / PX - 0.5), i1 = Math.floor((cx + m) / PX - 0.5), k0 = Math.ceil((cz - m) / PX - 0.5), k1 = Math.floor((cz + m) / PX - 0.5), my = r * q + RNG, j0 = Math.max(0, Math.ceil((cy - my) / PY - 0.5)), j1 = Math.min(VH - 1, Math.floor((cy + my) / PY - 0.5));
-      for (let j = j0; j <= j1; j++) { const dy = ((j + 0.5) * PY - cy) / q, yy = dy * dy, far = q < 1 && dy * dy > r * r ? 1 : 0; for (let k = k0; k <= k1; k++) { const dz = (k + 0.5) * PX - cz, zz = yy + dz * dz; if (zz > (m / q) * (m / q)) continue; const o = (j * VN + ((k + 4 * VN) & W)) * VN; for (let i = i0; i <= i1; i++) { const dx = (i + 0.5) * PX - cx, e = r - Math.sqrt(zz + dx * dx); const v = 127.5 + e * (far || q < 0.3 ? q : 1) * (127.5 / RNG); if (v > V[o + ((i + 4 * VN) & W)]) V[o + ((i + 4 * VN) & W)] = v; } } }
+      const [cx, cy, cz, r, q, foot] = P[this.k++], m = r + RNG, i0 = Math.ceil((cx - m) / PX - 0.5), i1 = Math.floor((cx + m) / PX - 0.5), k0 = Math.ceil((cz - m) / PX - 0.5), k1 = Math.floor((cz + m) / PX - 0.5), my = r * q + RNG, j0 = Math.max(0, Math.ceil((cy - my) / PY - 0.5)), j1 = Math.min(VH - 1, Math.floor((cy + my) / PY - 0.5)), fq = 127.5 / RNG;
+      for (let j = j0; j <= j1; j++) { const dy = ((j + 0.5) * PY - cy) / q, yy = dy * dy, far = q < 1 && dy * dy > r * r ? 1 : 0, floor = ((j + 0.5) * PY - foot) * 1.3; for (let k = k0; k <= k1; k++) { const dz = (k + 0.5) * PX - cz, zz = yy + dz * dz; if (zz > (m / q) * (m / q)) continue; const o = (j * VN + ((k + 4 * VN) & W)) * VN; for (let i = i0; i <= i1; i++) { const dx = (i + 0.5) * PX - cx, e = r - Math.sqrt(zz + dx * dx); const v = 127.5 + Math.min(e * (far || q < 0.3 ? q : 1), floor) * fq; if (v > V[o + ((i + 4 * VN) & W)]) V[o + ((i + 4 * VN) & W)] = v; } } }
       if ((this.k & 15) === 0 && performance.now() - t0 > ms) return false;
     }
     this.flat(); this.tex3.needsUpdate = this.tex.needsUpdate = true; this.done = true; return true;

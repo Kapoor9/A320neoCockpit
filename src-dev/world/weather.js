@@ -7,11 +7,11 @@ import { setVisibility, setFog, LIGHT } from './atmosphere.js';
 import { Rain } from './rain.js';
 
 export const WX = {
-  clear: { cov: 0.42, base: 1300, top: 4300, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
-  cloudy: { cov: 0.72, base: 1100, top: 4300, vis: 60, rain: 0, wkt: 11, gust: 4, label: 'Cloudy' },   // broken cloud in layers: heaps, sheets and gaps
-  overcast: { cov: 0.88, base: 900, top: 3100, vis: 22, rain: 0, wkt: 14, gust: 5, label: 'Overcast' },
-  rain: { cov: 0.97, base: 550, top: 3900, vis: 6, rain: 1, wkt: 18, gust: 9, label: 'Rain' },
-  fog: { cov: 0.0, base: 1300, top: 4300, vis: 25, fog: 0.35, rain: 0, wkt: 3, gust: 1, label: 'Fog (CAT III)' },   // 350 m: the approach lights before the runway
+  clear: { cov: 0.30, base: 1150, top: 4950, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
+  cloudy: { cov: 0.66, base: 1000, top: 4800, vis: 60, rain: 0, wkt: 11, gust: 4, label: 'Cloudy' },   // broken cloud in layers: heaps, sheets and gaps
+  overcast: { cov: 0.90, base: 900, top: 4100, vis: 22, rain: 0, wkt: 14, gust: 5, label: 'Overcast' },
+  rain: { cov: 0.97, base: 550, top: 4200, vis: 6, rain: 1, wkt: 18, gust: 9, label: 'Rain' },
+  fog: { cov: 0.0, base: 1150, top: 4950, vis: 25, fog: 0.35, rain: 0, wkt: 3, gust: 1, label: 'Fog (CAT III)' },   // 350 m: the approach lights before the runway
 };
 export const RAIN_U = { rainAmt: { value: 0 } };   // for the windshield drops
 
@@ -20,9 +20,12 @@ export class Weather {
     this.world = world; this.mode = 'clear'; this.cur = { ...WX.clear }; this.rainVis = 0;
     this.fallRain = new Rain(world);   // streaks, splashes and tyre spray (rain.js)
   }
-  set(mode) { if (WX[mode]) this.mode = mode; }
+  set(mode) { if (WX[mode]) { this.mode = mode; this.cover = null; } }
+  // how much cloud, 0..1, over the preset's own (null: the preset's). It can't rain from an open sky: never under 0.8 then
+  setCover(v) { this.cover = v === null ? null : Math.min(1, Math.max(0, v)); }
+  get coverNow() { const c = this.cover ?? WX[this.mode].cov; return WX[this.mode].rain ? Math.max(0.8, c) : c; }
   update(dt, speed = 0, own = null) {
-    const T = WX[this.mode], c = this.cur, k = Math.min(1, dt / 6);   // change over a few seconds
+    const T = { ...WX[this.mode], cov: this.coverNow }, c = this.cur, k = Math.min(1, dt / 6);   // change over a few seconds
     for (const key of ['cov', 'base', 'top', 'vis', 'rain', 'wkt', 'gust']) c[key] += (T[key] - c[key]) * k;
     CLOUD.coverage = c.cov; CLOUD.base = c.base; CLOUD.top = c.top;
     // haze and fog change the atmosphere tables (a costly rebuild): only in a few steps, not every frame
