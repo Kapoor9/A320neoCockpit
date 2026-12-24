@@ -70,15 +70,17 @@ export const HULL = [
 ];
 
 // Windshield pane (F/O side; the captain's is the mirror image), corners [x, y, z]:
-// a swept V in plan, raked about 45 degrees, centre post forward.
+// a swept V in plan, raked about 45 degrees, centre post forward. Corners worked out from photographs taken inside
+// real A320s (camera positions recovered from the displays and glareshield) and Airbus' own clear-glass areas:
+// windshield 0.52 m2 a pane, sliding window 0.36, rear window 0.30 (flight deck briefing for pilots, 2.7).
 export const WINDSHIELD = {
-  innerBottom: [0.022, 0.89, -0.29], innerTop: [0.022, 1.353, 0.171],
-  outerTop: [0.765, 1.398, 0.612], outerBottom: [0.875, 0.92, 0.20],
+  innerBottom: [0.030, 0.895, -0.288], innerTop: [0.034, 1.315, 0.130],
+  outerTop: [0.805, 1.360, 0.598], outerBottom: [0.880, 0.945, 0.228],
 };
 // Side windows as outlines in side view [z, y] (sliding window 2, fixed window 3)
 export const SIDE_WINDOWS = {
-  w2: [[0.28, 0.935], [0.79, 0.81], [0.975, 0.81], [0.975, 1.385], [0.64, 1.395]],
-  w3: [[1.065, 0.81], [1.58, 0.81], [1.62, 0.87], [1.62, 1.25], [1.49, 1.39], [1.065, 1.39]],
+  w2: [[0.308, 0.935], [0.79, 0.81], [0.965, 0.81], [0.965, 1.352], [0.632, 1.358]],
+  w3: [[1.065, 0.815], [1.535, 0.815], [1.575, 0.87], [1.575, 1.215], [1.455, 1.352], [1.065, 1.352]],
 };
 
 export const GROUND_Y = -2.7;   // apron below the cockpit floor (~)

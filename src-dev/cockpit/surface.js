@@ -13,10 +13,8 @@ import * as THREE from 'three';
 
 const NOISE = /* glsl */`
 varying vec3 vGrainPos;
-float gHash(vec3 p){ p = fract(p*0.3183099 + vec3(0.1,0.2,0.3)); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
-float gNoise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f);
-  return mix(mix(mix(gHash(i+vec3(0,0,0)),gHash(i+vec3(1,0,0)),f.x), mix(gHash(i+vec3(0,1,0)),gHash(i+vec3(1,1,0)),f.x),f.y),
-             mix(mix(gHash(i+vec3(0,0,1)),gHash(i+vec3(1,0,1)),f.x), mix(gHash(i+vec3(0,1,1)),gHash(i+vec3(1,1,1)),f.x),f.y),f.z); }
+uniform highp sampler3D uGrain3;
+float gNoise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.0-2.0*f); return textureLod(uGrain3, (i + f + 0.5) / 64.0, 0.0).r; }   // value noise, its lattice read from a 64-cell tile: one read instead of eight hashes
 float gFbm(vec3 p){ float a=0.5, s=0.0; for(int k=0;k<4;k++){ s+=a*gNoise(p); p*=2.03; a*=0.5; } return s; }
 vec3 gPerturb(vec3 pos, vec3 n, vec2 dH, float fd){
   vec3 vSigmaX = normalize(dFdx(pos)); vec3 vSigmaY = normalize(dFdy(pos));
@@ -26,6 +24,15 @@ vec3 gPerturb(vec3 pos, vec3 n, vec2 dH, float fd){
   return normalize(abs(det) * n - g);
 }
 `;
+
+// the noise lattice: random numbers on a 64 x 64 x 64 grid, repeating
+const GRAIN = { value: null };
+function grainTile() {
+  if (GRAIN.value) return GRAIN; const N = 64, d = new Uint16Array(N * N * N); let a = 0x2f6e2b1;
+  for (let i = 0; i < d.length; i++) { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; d[i] = THREE.DataUtils.toHalfFloat(((t ^ (t >>> 14)) >>> 0) / 4294967296); }
+  const T = new THREE.Data3DTexture(d, N, N, N); T.format = THREE.RedFormat; T.type = THREE.HalfFloatType; T.minFilter = T.magFilter = THREE.LinearFilter; T.wrapS = T.wrapT = T.wrapR = THREE.RepeatWrapping; T.unpackAlignment = 1; T.needsUpdate = true;
+  GRAIN.value = T; return GRAIN;
+}
 
 const PRESETS = {
   paint:   { scale: 380,  rough: 0.10, bump: 0.0046, tint: 0.05, broad: 0.07, wear: 0.42, dust: 0.06, peel: 1.0 },
@@ -43,7 +50,9 @@ const PRESETS = {
 
 export function addGrain(material, kind) {
   const P = PRESETS[kind]; if (!P) return material;
+  const tile = grainTile();
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uGrain3 = tile;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGrainPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGrainPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');

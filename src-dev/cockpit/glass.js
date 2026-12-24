@@ -47,7 +47,7 @@ export function windshieldMaterial(reflMap) {
   const m = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true,
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { ...GLASS_U, dirt: { value: dirtTexture() }, refl: { value: reflMap }, thick: { value: 0.032 }, paneSize: { value: new THREE.Vector2(0.85, 0.62) } },
+    uniforms: { ...GLASS_U, dirt: { value: dirtTexture() }, refl: { value: reflMap }, thick: { value: 0.032 }, paneSize: { value: new THREE.Vector2(0.95, 0.54) } },
     vertexShader: /* glsl */`varying vec2 vUv; varying vec3 vP; varying vec3 vN; varying vec3 vV;
       void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */`uniform sampler2D dirt, refl; uniform vec3 gSun, gSunCol, gSky, gHz; uniform float gNight, thick; uniform vec2 paneSize;
