@@ -53,16 +53,17 @@ float outline(vec3 p){
 vec3 torn(vec3 p, float lod){ vec4 n = textureLod(nTex, p / ${f1(SPAN / 11)} + 0.37, lod); return p + (n.abr - 0.5) * vec3(330.0, 190.0, 330.0) * smoothstep(-40.0, 420.0, p.y - cl.x); }
 float gThick = 1.0;   // the inside is never even: thick here, thin there, light coming through
 float body(vec3 p, float v, float lod){   // with the billows
-  float b = p.y - cl.x; vec4 n = textureLod(nTex, p / ${f1(SPAN / 21)}, lod); float w = n.r - 0.5 + (n.a - 0.5) * 0.45; gThick = 0.22 + 1.05 * smoothstep(0.28, 0.66, n.a);
+  float b = p.y - cl.x; vec4 n = textureLod(nTex, p / ${f1(SPAN / 21)}, lod); float w = n.r - 0.5 + (n.a - 0.5) * 0.45; gThick = 0.03 + 1.25 * smoothstep(0.36, 0.64, n.a * 0.65 + n.r * 0.35);
   return min(v + w * 2.0 * A1, b * 1.3 + (n.a - 0.5) * 110.0);   // the base is nearly flat: that is where the rising air reaches its dew point
 }
 float fine(vec3 p, float e, float t){   // and the small ones, down to wisps next to you
   float h = clamp((p.y - cl.x) / 600.0, 0.0, 1.0), lod = clamp(log2(t * 0.0030 / 3.9), 0.0, 5.0); vec4 n = textureLod(nTex, p / ${f1(SPAN / 66)}, lod);
   e += (mix(n.b, n.g, 0.35 + 0.65 * h) - 0.5) * mix(100.0, 34.0, smoothstep(2500.0, 16000.0, t));   // torn wisps low down, firm cauliflower above
+  gThick *= 0.10 + 1.7 * smoothstep(0.40, 0.64, n.a * 0.5 + n.b * 0.5);   // knots and hollows inside
   if (t < 1600.0) { vec4 k = textureLod(nTex, p.zxy / ${f1(SPAN / 220)}, clamp(log2(t * 0.0018 / 1.16), 0.0, 6.0)); e += (mix(k.b, k.g, 0.5) - 0.5) * 52.0 * (1.0 - smoothstep(500.0, 1600.0, t)); }
   return e;
 }
-float extinction(float e, float y, float soft){ return smoothstep(0.0, soft, e) * mix(0.018, 0.044, clamp((y - cl.x) / 700.0, 0.0, 1.0)) * mix(1.0, gThick, smoothstep(20.0, 110.0, e)); }   // per metre: 100-400 m of sight, thicker higher up, a firm skin round an uneven inside
+float extinction(float e, float y, float soft){ return smoothstep(0.0, soft, e) * mix(0.018, 0.044, clamp((y - cl.x) / 700.0, 0.0, 1.0)) * mix(1.0, 0.75 * gThick, smoothstep(15.0, 80.0, e)); }   // per metre: 100-400 m of sight, thicker higher up, a firm skin round an uneven inside
 `;
 const LIGHTTAB = /* glsl */`uniform highp sampler3D lTex; uniform vec3 sunDir;
 vec2 depthTo(vec3 p){ vec3 u = vec3(p.xz / SPAN, (p.y - cl.x) / cl.y); vec2 a = textureLod(lTex, vec3(u.xy, clamp(u.z, 0.0, 1.0)), 0.0).rg; return -log(max(a, vec2(0.004))) / ${f1(TAU)}; }`;   // cloud towards the sun, cloud overhead (optical depth)
@@ -81,9 +82,11 @@ float hg(float c, float g){ float g2 = g * g; return (1.0 - g2) / (12.566 * pow(
 // the light a bit of cloud sends to the eye. od: cloud between it and the sun, up: cloud above it (optical depths).
 // Water drops hardly absorb: the light bounces on and on, each time weaker, spread wider and reaching deeper - summed here
 // in four steps, so a cloud glows from inside and its shaded side is soft grey-blue, never black
-vec3 glow(vec3 p, float mu, float od, float up, float edge){
+vec3 glow(vec3 p, float mu, float od, float up, float edge){ od *= 0.25 + 0.75 * min(gThick, 1.6); up *= 0.4 + 0.6 * min(gThick, 1.6);   // light finds its way in through the thin places
   vec3 sun = mix(sunCol, vec3(dot(sunCol, vec3(0.25, 0.60, 0.15))), 0.85 * smoothstep(0.06, 0.30, sunDir.y)) * (1.0 - night) + vec3(0.06, 0.07, 0.10) * night; float s = 0.0, a = 1.0, b = 1.0, g = 1.0;
   for (int o = 0; o < 4; o++) { s += b * exp(-od * a) * mix(hg(mu, -0.20 * g), hg(mu, 0.80 * g), 0.62); a *= 0.30; b *= 0.60; g *= 0.55; }
+  // and what has bounced so often that it has lost its direction: the soft light deep inside, and between the clouds
+  s += (0.27 / (1.0 + 0.085 * od) * (1.0 - exp(-0.25 * od)) + 0.045 * exp(-0.02 * od)) * (0.8 + 0.5 * mu);
   float h = clamp((p.y - cl.x) / cl.y, 0.0, 1.0), low = clamp(1.0 - (p.y - cl.x) / 700.0, 0.0, 1.0);
   vec3 L = sun * s * 3.1 * mix(0.55, 1.0, edge);
   L += (skyCol * (0.13 + 0.42 * exp(-up * 0.13)) + fogCol * 0.05 + gndCol * 0.26 * exp(-(p.y - cl.x) * 0.0022)) * (1.0 - 0.85 * night);
@@ -126,7 +129,7 @@ void main(){
     q = depthTo(p + sunDir * 130.0);
     // the last metres towards the sun, with the real surface: crisp little shadows in every fold (only on what the eye really sees)
     if (T > 0.35 && q.x < 9.0) { if (t < 20000.0) { vec3 s1 = p + sunDir * 36.0; crisp = extinction(fine(s1, body(s1, outline(s1 + sh), lod), max(t * 1.8, 1700.0)), s1.y, soft) * 60.0; if (t < 7000.0 && T > 0.6) { s1 = p + sunDir * 98.0; crisp += extinction(body(s1, outline(s1 + sh), lod + 1.0), s1.y, soft) * 70.0; } else crisp *= 2.0; } else crisp = x * 90.0; }
-    vec3 S = glow(p, mu, q.x + crisp, q.y, 1.0 - exp(-x * 90.0)); float tr = exp(-x * dt), w = T * (1.0 - tr); L += S * w; D += w * t; T *= tr;
+    gThick = mix(1.0, gThick, smoothstep(10.0, 90.0, e)); vec3 S = glow(p, mu, q.x + crisp, q.y, 1.0 - exp(-x * 90.0)); float tr = exp(-x * dt), w = T * (1.0 - tr); L += S * w; D += w * t; T *= tr;
     t += dt;
   }
   float A = 1.0 - T; if (A < 0.003) return; D /= A;
@@ -149,12 +152,12 @@ void main(){
   float d = da > 0.01 ? dd / da : 20000.0; vec3 rel = rayAt(gl_FragCoord.xy / full) * d + moved; vec4 k = was * vec4(rel, 1.0); vec2 uv = k.xy / k.w * 0.5 + 0.5;
   if (keep < 0.5 || k.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { oC = fresh ? c : soft; oD = vec4(fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD); return; }
   vec4 h = texture(hC, uv); float hd = texture(hD, uv).r; vec4 g = (b - a) * 0.12 + 0.006; vec4 hh = clamp(h, a - g, b + g); if (h.a > 0.01) hd *= hh.a / h.a;
-  float n = fresh ? 0.42 : 0.025; oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
+  float n = fresh ? 0.42 : mix(0.24, 0.025, smoothstep(120.0, 1100.0, d)); oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
 // the air right at your eye: what the cloud you are in looks like close by, and how thick it is. One pixel; the aircraft's
 // own shading (shade.js) reads it, so the wing fades into the cloud and comes out again
 const HERE_FS = /* glsl */`precision highp float; varying vec2 vUv; ${FIELD} ${LIGHTTAB} ${SHADE} uniform vec3 ro; uniform float ovc; uniform vec3 ovcCol;
 void main(){ float x = 0.0; for (int i = 0; i < 6; i++) { float a = float(i) * 1.047; vec3 p = ro + vec3(cos(a) * 9.0, (mod(float(i), 2.0) - 0.5) * 5.0, sin(a) * 9.0); x += extinction(fine(p, body(p, outline(torn(p, 0.0)), 0.0), 1.0), p.y, 26.0) / 6.0; }
-  vec2 q = depthTo(ro); vec3 L = glow(ro, 0.1, q.x + x * 60.0, q.y, 1.0); L = mix(L, ovcCol * 0.9, min(ovc, 0.95) * (1.0 - night)); gl_FragColor = vec4(L, x); }`;
+  vec2 q = depthTo(ro); gThick = 1.0; vec3 L = glow(ro, 0.1, q.x + x * 60.0, q.y, 1.0); L = mix(L, ovcCol * 0.9, min(ovc, 0.95) * (1.0 - night)); gl_FragColor = vec4(L, x); }`;
 // your lamps in the cloud: the landing-light beams standing in it, the red and white flashes filling it. Drawn afresh every
 // frame (a flash lasts a few), at a quarter of the size: light in cloud has no sharp edges
 const LAMP_FS = /* glsl */`precision highp float; varying vec2 vUv; ${FIELD} ${RAY} uniform vec3 camPos; uniform float far, dusk; uniform vec3 olPos[10], olCol[10], spPos[6], spDir[6], spCol[6]; uniform vec2 spCone[6];
