@@ -264,6 +264,8 @@ export function updateAtmosphere(U, sunDir, hKm) {
     const sun = SUN_E * tS[c] * soft, skyE = SUN_E * Math.PI * (E[c] / wsum);
     LIGHT.sun[c] = sun; LIGHT.sky[c] = skyE + NIGHT_SKY[c] * night;
   }
+  // what the evening sky lights turns blue-grey, not blue: the eye, used to the blue all round, takes half of it away again
+  { const q = Math.max(0, Math.min(1, (4 - elev * 57.2958) / 5)) * 0.55, g = 0.2126 * LIGHT.sky[0] + 0.7152 * LIGHT.sky[1] + 0.0722 * LIGHT.sky[2]; for (let c = 0; c < 3; c++) LIGHT.sky[c] += (g * [0.97, 1.0, 1.10][c] - LIGHT.sky[c]) * q; }
   U.sunCol.value.setRGB(...LIGHT.sun); U.skyCol.value.setRGB(...LIGHT.sky);
   // the ground's bounce: its albedo times the light falling on it
   U.gndCol.value.setRGB(...[0, 1, 2].map((c) => 0.2 * (LIGHT.sun[c] * Math.max(0, muS) + LIGHT.sky[c]) + NIGHT_GND[c] * night));
