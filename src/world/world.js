@@ -51,11 +51,15 @@ class SunShadows {
     m.cam.position.copy(cen).addScaledVector(sd, 6000); m.cam.lookAt(cen); m.cam.updateMatrixWorld(); m.cam.matrixWorldInverse.copy(m.cam.matrixWorld).invert();
   }
   update(renderer, scene, camPos, fwd) {
+    const q = this.lastCam ??= new THREE.Vector3(), still = q.distanceToSquared(camPos) < 1e-4; q.copy(camPos);
     if (!this.maps.length || U.night.value > 0.5) { U.shOn.value = 0; return; }
     this.n++;
     const prevT = renderer.getRenderTarget(), ov = scene.overrideMaterial;
     this.maps.forEach((m, i) => {
       const c = new THREE.Vector3(camPos.x + fwd.x * m.R * 0.55, 0, camPos.z + fwd.z * m.R * 0.55);
+      // from high up nobody can see the fine shadows on the ground (the near map covers 48 m, the middle one 420 m)
+      if (m.last && (i === 0 && camPos.y > 350 || i === 1 && camPos.y > 1400 || i === 2 && camPos.y > 1400 && m.last.distanceTo(c) < 600)) return;
+      if (i === 0 && still && m.last && m.last.distanceTo(c) < 0.5 && this.n % 4) return;   // standing still: the shadows close by stand still too (a passing cart's every fourth frame)
       if (i === 2 && m.last && m.last.distanceTo(c) < 250 && this.n % 90) return;   // the far map: now and then
       if (i === 1 && m.last && m.last.distanceTo(c) < 30 && this.n % 4) return;     // the middle one: every few frames
       m.last = c.clone(); this.place(m, c);

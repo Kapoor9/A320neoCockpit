@@ -66,7 +66,7 @@ export function buildSides(M, refs) {
   const screw = (r = 0.0034) => { const g = new THREE.Group(); const h = cyl(r, r, 0.0012, satin, 18); h.rotation.x = Math.PI / 2; g.add(h); for (const a of [0, Math.PI / 2]) { const c = rbox(r * 1.3, r * 0.26, 0.0004, 0.0001, blk, 1); c.position.z = 0.0007; c.rotation.z = a + 0.4; g.add(c); } return g; };
   const WS = D.WINDSHIELD, SW = D.SIDE_WINDOWS;
   // sill line under the sliding window, and the inboard edge of the sill: straight in plan, as on the aircraft
-  const yTop = (z) => (z < 0.28 ? 0.935 : z < 0.79 ? lerp(0.935, 0.81, (z - 0.28) / 0.51) : 0.81);
+  const yTop = (z) => (z < 0.308 ? 0.935 : z < 0.79 ? lerp(0.935, 0.81, (z - 0.308) / 0.482) : 0.81);
   const xEdge = (z) => 0.795 + (z - 0.262) * 0.5;
 
   for (const s of [-1, 1]) {
@@ -108,14 +108,15 @@ export function buildSides(M, refs) {
     // ------------------------------------------------ corner post between windshield and sliding window
     const P = (a) => m3(a[0], a[1], a[2]); const A = P(WS.innerBottom), B = P(WS.innerTop), C = P(WS.outerTop), E = P(WS.outerBottom);
     const nIn = E.clone().sub(A).cross(B.clone().sub(A)).normalize(); if (nIn.z < 0) nIn.negate();
-    { const F0 = hull(s, 0.28, 0.935, -0.008), F1 = hull(s, 0.64, 1.395, -0.008);
+    { const F0 = hull(s, SW.w2[0][0], SW.w2[0][1], -0.008), F1 = hull(s, SW.w2[4][0], SW.w2[4][1], -0.008);
       const m0 = E.clone().lerp(F0, 0.5), m1 = C.clone().lerp(F1, 0.5); const ua = m1.clone().sub(m0).normalize();
       const nb = V(s * 0.5, 1.15, 0.92).sub(m0.clone().lerp(m1, 0.4)); nb.addScaledVector(ua, -nb.dot(ua)).normalize();
       const wv = ua.clone().cross(nb).normalize(); if (wv.dot(E.clone().sub(F0)) < 0) wv.negate();
-      const HW = 0.043, DP = 0.062, rows = [], T0 = -0.06, T1 = 1.16, n = 66; const ctr = [];
-      for (let i = 0; i <= n; i++) { const t = lerp(T0, T1, i / n), tc = clamp(t, 0, 1); const c = m0.clone().lerp(m1, t).addScaledVector(nb, DP); ctr.push(c);
+      const HW = 0.043, DP = 0.062, rows = [], T0 = -0.06, T1 = 1.27, n = 74; const ctr = [];
+      for (let i = 0; i <= n; i++) { const t = lerp(T0, T1, i / n), tc = clamp(t, 0, 1); const c = m0.clone().lerp(m1, t).addScaledVector(nb, DP - 0.13 * Math.pow(clamp((t - 1.02) / 0.25, 0, 1), 1.6));   // (and turns in behind the header lining)
+        ctr.push(c);
         const fl = 1 - ss(t, -0.02, 0.2), fr = HW + 0.05 * fl * fl, fd = -0.03 * fl * fl;          // foot flares aft onto the sill
-        const top = 0.03 * ss(t, 0.86, 1.06);                                                    // and widens a little into the header
+        const top = 0.03 * ss(t, 0.90, 1.10);                                                    // and widens a little into the header
         const at = (w, d) => c.clone().addScaledVector(wv, w).addScaledVector(nb, d);
         const L = E.clone().lerp(C, tc).addScaledVector(nIn, 0.004), R = F0.clone().lerp(F1, tc); { const x = t < 0 ? t * 0.6 : t > 1 ? (t - 1) * 0.65 : 0; L.addScaledVector(ua, x); R.addScaledVector(ua, x); }
         const row = [L, L.clone().lerp(at(HW, -0.022), 0.55), at(HW + 0.002, -0.024), at(HW, -0.010), at(HW - 0.0012, -0.0045), at(HW - 0.0045, -0.0012), at(HW - 0.010, 0), at(0, 0.0004), at(-fr * 0.45, fd * 0.2), at(-fr + 0.012 - top, fd * 0.8), at(-fr + 0.0055 - top, fd - 0.0014), at(-fr + 0.0014 - top, fd - 0.0055), at(-fr - top, fd - 0.012), at(-fr - 0.002 - top, fd - 0.024).lerp(R, 0.15), R.clone().lerp(at(-fr, fd - 0.02), 0.3), R];
@@ -123,9 +124,9 @@ export function buildSides(M, refs) {
         rows.push(row); }
       S.add(grid(rows, paint));
       // dark step along the windshield side
-      S.add(grid(rows.map((r) => [r[0].clone().addScaledVector(nb, 0.002), r[1].clone().addScaledVector(nb, 0.002), r[2].clone().addScaledVector(wv, 0.0012)]), navyDk));
+      S.add(grid(rows.slice(0, 61).map((r) => [r[0].clone().addScaledVector(nb, 0.002), r[1].clone().addScaledVector(nb, 0.002), r[2].clone().addScaledVector(wv, 0.0012)]), navyDk));
       // sliding-window seal
-      S.add(grid(rows.filter((_, i) => i > 8).map((r) => { const q = r[15]; return [q.clone(), q.clone().addScaledVector(wv, -0.008).addScaledVector(nb, 0.003), q.clone().addScaledVector(wv, -0.012).addScaledVector(nb, -0.01)]; }), seal));
+      S.add(grid(rows.filter((_, i) => i > 8 && i < 60).map((r) => { const q = r[15]; return [q.clone(), q.clone().addScaledVector(wv, -0.008).addScaledVector(nb, 0.003), q.clone().addScaledVector(wv, -0.012).addScaledVector(nb, -0.01)]; }), seal));
       const cAt = (t, w = 0, d = 0) => m0.clone().lerp(m1, t).addScaledVector(nb, DP + d).addScaledVector(wv, w); const xa = ua.clone().cross(nb).normalize();
       // recessed reading-light control plate: knurled dimmer with its arc, sensor, ON / OFF switch
       { const g = place(new THREE.Group(), cAt(0.8, 0, 0.0008), xa, ua, nb); S.add(g);
@@ -150,21 +151,21 @@ export function buildSides(M, refs) {
         return pr.map(([o, d]) => hull(s, z + nz * o, y + ny * o, d)); });
       S.add(grid(rows, mat));
       S.add(grid(Q.map(([z, y], i) => { const [nz, ny] = N[i]; return [[-0.011, -0.004], [-0.0105, 0.0045], [-0.006, 0.0075], [0.001, 0.0085]].map(([o, d]) => hull(s, z + nz * o, y + ny * o, d)); }), seal)); };
-    surround([[0.60, 1.3965], [0.975, 1.385], [0.975, 0.76]], 0.055, false, (nz) => lerp(0.055, 0.0435, nz * nz));
+    surround([[0.592, 1.3595], [0.965, 1.352], [0.965, 0.76]], 0.055, false, (nz) => lerp(0.055, 0.0435, nz * nz));
     surround(SW.w3, 0.05, true, (nz, ny) => 0.06 - 0.0165 * (nz < 0 ? nz * nz : 0) + 0.012 * (ny < 0 ? ny * ny : 0));
     const nWall = (z, y) => { const a = hull(1, z, y - 0.03), b = hull(1, z, y + 0.03), c = hull(1, z - 0.03, y), d = hull(1, z + 0.03, y); const n = b.sub(a).cross(d.sub(c)).normalize(); if (n.x > 0) n.negate(); n.x *= s; return n; };
     const onWall = (o, z, y, inset, dir = [1, 0]) => { const n = nWall(z, y); const t = V(0, dir[1], dir[0]); t.addScaledVector(n, -t.dot(n)).normalize(); return place(o, hull(s, z, y, inset), t.clone().cross(n), t, n); };   // local y runs along dir
     { const g = new THREE.Group(); g.add(rbox(0.048, 0.098, 0.004, 0.023, paintDk, 4)); const c = rbox(0.043, 0.093, 0.007, 0.0205, blk, 4); c.position.z = 0.001; g.add(c); const d = cyl(0.0035, 0.0035, 0.001, hole, 16); d.rotation.x = Math.PI / 2; d.position.set(0, -0.012, 0.005); g.add(d); S.add(onWall(g, 1.02, 1.17, FI + 0.001, [0, 1])); }   // oval cover on the rear post
-    { const sl = rbox(0.012, 0.12, 0.003, 0.005, hole); S.add(onWall(sl, 0.8, 1.414, FI + 0.0002)); }                                                  // demist slot in the header
+    { const sl = rbox(0.012, 0.12, 0.003, 0.005, hole); S.add(onWall(sl, 0.8, 1.381, FI + 0.0002)); }                                                  // demist slot in the header
     { const g = new THREE.Group(); const b = rbox(0.018, 0.06, 0.007, 0.004, satin); g.add(b); const c = rbox(0.01, 0.045, 0.004, 0.002, blk); c.position.z = 0.003; g.add(c); S.add(onWall(g, 1.31, 0.778, FI + 0.002)); }   // latch under the fixed window
-    for (const [z, y] of [[1.03, 0.88], [1.01, 1.36], [1.65, 0.92], [1.655, 1.2]]) S.add(onWall(screw(), z, y, FI + 0.0008));
+    for (const [z, y] of [[1.03, 0.88], [1.01, 1.33], [1.61, 0.92], [1.612, 1.17]]) S.add(onWall(screw(), z, y, FI + 0.0008));
     // sliding-window operating handle, folded against the rear post
     { const g = new THREE.Group(); const pl = rbox(0.03, 0.075, 0.006, 0.006, navyDk); g.add(pl); const pv = cyl(0.011, 0.012, 0.016, blk, 24); pv.rotation.x = Math.PI / 2; pv.position.set(0, 0.02, 0.01); g.add(pv);
       const ar = rbox(0.016, 0.1, 0.011, 0.005, blk, 4); ar.position.set(0, -0.028, 0.02); g.add(ar); const gr = rbox(0.022, 0.03, 0.017, 0.007, blk, 4); gr.position.set(0, -0.073, 0.021); g.add(gr); S.add(onWall(g, 1.0, 0.965, FI + 0.002, [0, 1])); }
 
     // ------------------------------------------------ padded leather band over the windows
-    { const rows = []; for (let i = 0; i <= 60; i++) { const z = lerp(0.655, 1.72, i / 60); const row = []; for (let k = 0; k <= 12; k++) { const a = k / 12; row.push(hull(s, z, lerp(1.447, 1.535, a), 0.004 + 0.034 * Math.pow(Math.sin(Math.PI * clamp(a, 0.02, 0.98)), 0.45))); } rows.push(row); } S.add(grid(rows, navy));
-      for (const z of [0.98, 1.36]) { const g = rbox(0.002, 0.088, 0.002, 0.0008, hole, 1); S.add(onWall(g, z, 1.49, 0.0385, [0, 1])); } }
+    { const rows = []; for (let i = 0; i <= 60; i++) { const z = lerp(0.655, 1.72, i / 60); const row = []; for (let k = 0; k <= 12; k++) { const a = k / 12; row.push(hull(s, z, lerp(1.428, 1.535, a), 0.004 + 0.034 * Math.pow(Math.sin(Math.PI * clamp(a, 0.02, 0.98)), 0.45))); } rows.push(row); } S.add(grid(rows, navy));
+      for (const z of [0.98, 1.36]) { const g = rbox(0.002, 0.104, 0.002, 0.0008, hole, 1); S.add(onWall(g, z, 1.482, 0.0385, [0, 1])); } }
 
     // ------------------------------------------------ dark filler between glareshield end, main panel and side panel
     { const a = [m3(0.72, 0.915, 0.285), m3(0.80, 0.915, 0.285), m3(0.835, 0.86, 0.306), m3(0.86, 0.79, 0.292), m3(0.88, 0.745, 0.33), m3(0.93, 0.688, 0.405)];

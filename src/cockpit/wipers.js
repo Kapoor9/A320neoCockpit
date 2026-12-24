@@ -1,6 +1,6 @@
 // Windshield wipers and the rain on the cockpit glass.
-//  - Two wipers, as on the real aircraft: each turns on a spindle at the lower inner corner of its windshield, parks
-//    flat along the lower edge pointing outboard and sweeps up towards the centre post. A tapered sprung arm carries a
+//  - Two wipers, as on the real aircraft: each turns on a spindle below the lower edge of its windshield, towards the centre, parks
+//    flat along the lower edge pointing outboard and sweeps up past the vertical, almost to the centre post. A tapered sprung arm carries a
 //    blade in a clip: a steel bridge over a black rubber lip. The same wiper is built twice, outside the glass of the
 //    cockpit you sit in and on the aircraft model you see from outside, and both follow the WIPER selectors.
 //  - The water remembers the wipers: for every angle of the sweep we keep the moment the blade last passed, so drops
@@ -14,9 +14,9 @@ import * as D from './dims.js';
 import { Drops, flatPane, DROP_VS, DROP_FS } from './drops.js';
 
 const WS = D.WINDSHIELD, V = (p, s) => new THREE.Vector3(s * p[0], p[1], p[2]);
-const PIVOT = [0.085, -0.036], R0 = 0.15, R1 = 0.685;   // the spindle in the pane's own axes (m along / above the lower inner corner), the blade's inner and outer ends
-const PARK = -0.012, LOW = 0.05, HIGH = 1.075;   // sweep (rad from the lower edge)
-const NB = 256, A0 = -0.06, A1 = 1.16;   // the sweep's memory: 256 steps of angle
+const PIVOT = [0.40, -0.055], R0 = 0.10, R1 = 0.570;   // the spindle in the pane's own axes (m along / above the lower inner corner), the blade's inner and outer ends
+const PARK = -0.012, LOW = 0.045, HIGH = 1.84;   // sweep (rad from the lower edge): worked out to clear the most glass a single arm can on this pane (just over half of it, nearly its full height) without leaving it
+const NB = 384, A0 = -0.06, A1 = 1.94;   // the sweep's memory: 384 steps of angle
 
 // the pane's own axes: origin at the lower inner corner, U outboard along the lower edge, N out of the aircraft, W up the glass
 export function paneAxes(s) {
@@ -43,10 +43,10 @@ function wiperGeometry() {
   // arm: the root clamp, the channel over its tension spring, the long tapered blade of steel, bent down to the clip
   barG(-0.021, 0.036, 0.026, 0.024, 0.008, 0.012, 0.022, 0.018, ARM, 0.45, 4); barG(0.03, 0.125, 0.0205, 0.0175, 0.014, 0.0195, 0.0155, 0.0115, ARM, 0.45, 6);
   { const pin = new THREE.CylinderGeometry(0.0028, 0.0028, 0.026, 10); pin.translate(0.04, 0, 0.021); paint(pin, STEEL, 0.35); }
-  barG(0.12, 0.33, 0.0145, 0.0105, 0.0205, 0.0245, 0.0065, 0.0048, ARM, 0.45, 8); barG(0.33, 0.43, 0.0105, 0.0095, 0.0245, 0.0205, 0.0048, 0.0045, ARM, 0.45, 5);
+  barG(0.12, 0.25, 0.0145, 0.0105, 0.0205, 0.0245, 0.0065, 0.0048, ARM, 0.45, 8); barG(0.25, 0.347, 0.0105, 0.0095, 0.0245, 0.0205, 0.0048, 0.0045, ARM, 0.45, 5);
   // the washer hose clipped along the arm
-  { const c = new THREE.CatmullRomCurve3([[0.0, 0.012, 0.004], [0.05, 0.0135, 0.018], [0.13, 0.0095, 0.0225], [0.27, 0.008, 0.0255], [0.36, 0.0065, 0.0245]].map((p) => new THREE.Vector3(...p))); paint(new THREE.TubeGeometry(c, 26, 0.0021, 7), BLK, 0.6); }
-  for (const x of [0.15, 0.245, 0.335]) barG(x - 0.004, x + 0.004, 0.0175, 0.017, 0.0225, 0.0225, 0.0058, 0.0058, BLK, 0.6, 1);
+  { const c = new THREE.CatmullRomCurve3([[0.0, 0.012, 0.004], [0.05, 0.0135, 0.018], [0.13, 0.0095, 0.0225], [0.20, 0.008, 0.0255], [0.28, 0.0065, 0.0245]].map((p) => new THREE.Vector3(...p))); paint(new THREE.TubeGeometry(c, 26, 0.0021, 7), BLK, 0.6); }
+  for (const x of [0.145, 0.20, 0.262]) barG(x - 0.004, x + 0.004, 0.0175, 0.017, 0.0225, 0.0225, 0.0058, 0.0058, BLK, 0.6, 1);
   // clip and blade: the bridge, two yokes and their claws, the backing strip, the rubber lip on the glass
   const m = (R0 + R1) / 2; barG(m - 0.026, m + 0.026, 0.0125, 0.0125, 0.0145, 0.0145, 0.0115, 0.0115, BLK, 0.55, 3); { const pin = new THREE.CylinderGeometry(0.0023, 0.0023, 0.0165, 10); pin.translate(m, 0, 0.0205); paint(pin, STEEL, 0.3); }
   barG(m, m + 0.135, 0.0085, 0.0062, 0.0155, 0.0108, 0.0066, 0.0045, BLK, 0.5, 6); barG(m, m - 0.135, 0.0085, 0.0062, 0.0155, 0.0108, 0.0066, 0.0045, BLK, 0.5, 6);

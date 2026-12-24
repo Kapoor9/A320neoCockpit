@@ -110,7 +110,7 @@ void main(){
   if (maskOn > 0.5 && texture2D(mask, px / full).r > 0.996) return;   // behind the instrument panel: nobody sees it
   float j = ign(gl_FragCoord.xy), T = 1.0, D = 0.0, mu = dot(rd, sunDir), t = t0 + j * (4.0 + t0 * 0.004), t9 = t; vec3 L = vec3(0.0); bool in9 = false; vec2 q = vec2(0.0); float crisp = 0.0;
   for (int i = 0; i < 160; i++) {
-    float left = steps - float(i), jj = fract(j + float(i) * 0.61803); if (left < 1.0 || t > t1 || T < 0.015) break;
+    float left = steps - float(i), jj = fract(j + float(i) * 0.61803); if (left < 1.0 || t > t1 || T < 0.03) break;
     // the shortest step worth taking at this distance; should the steps run low, they stretch, so the far end is always reached
     float least = max(6.0 + t * 0.0045, (t1 - t) / left * smoothstep(0.40, 0.05, left / steps)), loose = A1 * 1.6 + 130.0; vec3 p = ro + rd * t; float v = outline(p);
     // clear air: stride on, as far as the nearest cloud allows
@@ -208,7 +208,7 @@ export class Clouds {
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'clouds', vertexShader: OUT_VS, fragmentShader: OUT_FS, uniforms: this.uOut, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'clouds'; scene.add(this.mesh);
   }
-  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.6 : 0.42; this.qMarch.material.uniforms.steps.value = hi ? 128 : 84; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
+  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.52 : 0.40; this.qMarch.material.uniforms.steps.value = hi ? 104 : 80; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
 
   // ---- the same outline on the CPU: for the aircraft (rough air, shade), the rain and to know whether a cloud is near
   at(x, y, z) {   // metres inside (negative: outside), and how far the nearest one is
@@ -241,7 +241,7 @@ export class Clouds {
       const all = !this.baked, u = this.qBake.material.uniforms; for (let k = 0; k < (all ? 6 : 2) && this.lay < LH; k++) { u.lay.value = (this.lay + 0.5) / LH; r.setRenderTarget(this.lRT, this.lay); this.qBake.render(r); this.lay++; if (this.lay === LH) { u.lay.value = -1; r.setRenderTarget(this.sRT); this.qBake.render(r); this.baked = true; } }
       if (!this.baked) { this.uOut.cC.value = this.uOut.cC.value || this.blank(); return done(); } U.cMap.value = this.sRT.texture; U.cOn.value = 1; }
     // sizes: kept through small changes of the screen's own resolution (nothing here needs them to match)
-    { const W = r.domElement.width * this.scale, H = r.domElement.height * this.scale; if (!this.A || Math.abs(W / this.full.x - 1) > 0.12 || Math.abs(H / this.full.y - 1) > 0.12 || Math.abs(W / H - this.full.x / this.full.y) > 0.02) {
+    { const W = r.domElement.width * this.scale, H = r.domElement.height * this.scale; if (!this.A || Math.abs(W / this.full.x - 1) > 0.18 || Math.abs(H / this.full.y - 1) > 0.18 || Math.abs(W / H - this.full.x / this.full.y) > 0.02) {
       const w = Math.max(16, Math.round(W / 3)), h = Math.max(16, Math.round(H / 3)), O = { type: THREE.HalfFloatType, depthBuffer: false, count: 2 }; for (const t of [this.M, this.A, this.B, this.lRT2]) t?.dispose();
       this.full.set(w * 3, h * 3); this.M = new THREE.WebGLRenderTarget(w, h, O); this.A = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.B = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.lRT2 = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false }); this.keep = 0; } }
     // the camera, always as if it stood at the origin: kilometres out, nothing jitters

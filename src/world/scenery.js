@@ -329,6 +329,7 @@ export function buildTrees() {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g;
   };
   const canopy = crown(2), canopyFar = crown(0);
+  const canopyTiny = new THREE.OctahedronGeometry(1.12, 0); { const p = canopyTiny.attributes.position, n = canopyTiny.attributes.normal; for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i).normalize(); n.setXYZ(i, v.x, v.y, v.z); } canopyTiny.deleteAttribute('uv'); }
   const trunk = new THREE.CylinderGeometry(0.12, 0.2, 1, 6); trunk.translate(0, 0.5, 0);
   const cm = worldMaterial({ name: 'tree crowns', varyings: 'varying vec3 vC;', vert: `
       #ifdef USE_INSTANCING_COLOR
@@ -347,16 +348,17 @@ export function buildTrees() {
   const g = new THREE.Group();
   for (const list of cells.values()) {
     const ce = list.reduce((s, p) => s + p[0], 0) / list.length, cn = list.reduce((s, p) => s + p[1], 0) / list.length, N = list.length;
-    const C = new THREE.InstancedMesh(canopy, cm, N), T = new THREE.InstancedMesh(trunk, tm, N), F = new THREE.InstancedMesh(canopyFar, cm, N);
+    const C = new THREE.InstancedMesh(canopy, cm, N), T = new THREE.InstancedMesh(trunk, tm, N), F = new THREE.InstancedMesh(canopyFar, cm, N), Y = new THREE.InstancedMesh(canopyTiny, cm, N);
     list.forEach(([e, n], i) => {
       const h = rr(5, 13), r = h * rr(0.28, 0.42);
       m4.compose(new THREE.Vector3(e - ce, h - r * 0.7, -(n - cn)), q, new THREE.Vector3(r * rr(0.9, 1.2), r * rr(0.8, 1.05), r * rr(0.9, 1.2))); C.setMatrixAt(i, m4); F.setMatrixAt(i, m4);
       m4.compose(new THREE.Vector3(e - ce, 0, -(n - cn)), q, new THREE.Vector3(r * 0.9, h - r, r * 0.9)); T.setMatrixAt(i, m4);
       col.setRGB(rr(0.17, 0.3), rr(0.26, 0.36), rr(0.11, 0.18)); C.setColorAt(i, col); F.setColorAt(i, col);
     });
-    for (const M of [C, T, F]) M.computeBoundingSphere();
+    Y.instanceMatrix = F.instanceMatrix; Y.instanceColor = F.instanceColor;   // beyond ~3.5 km a tree is a pixel or two: 8 triangles
+    for (const M of [C, T, F, Y]) M.computeBoundingSphere();
     const near = new THREE.Group(); near.add(C, T);
-    const lod = new THREE.LOD(); lod.position.set(ce, 0, -cn); lod.addLevel(near, 0); lod.addLevel(F, 900 + CELL * 0.7); g.add(lod);
+    const lod = new THREE.LOD(); lod.position.set(ce, 0, -cn); lod.addLevel(near, 0); lod.addLevel(F, 900 + CELL * 0.7); lod.addLevel(Y, 3500); g.add(lod);
   }
   console.info('trees', pts.length, 'in', cells.size, 'squares'); return g;
 }

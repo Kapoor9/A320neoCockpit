@@ -62,6 +62,8 @@ catch (e) { if (DIAG) diagSay((diagBox.textContent ? diagBox.textContent + '\n\n
 if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try { d = JSON.parse(localStorage.getItem('a320diag') || 'null'); if (d) { d.lost = true; localStorage.setItem('a320diag', JSON.stringify(d)); } } catch (e) { /* none */ }
   diagSay(d ? `GRAPHICS CARD RESET at step ${d.i}: ${d.name}\n\nPlease send me a screenshot of this.` : 'GRAPHICS CARD RESET before the self-test started.\nPlease send me a screenshot of this.'); });
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
+// a lamp that is switched off (or out of reach) sheds no light: don't work its reflections out for every pixel anyway
+if (THREE.ShaderChunk.lights_fragment_begin.includes('RE_Direct( directLight, geometryPosition')) THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight, geometryPosition', 'if ( directLight.visible ) RE_Direct( directLight, geometryPosition');
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.8, move: 0.6, fx: false } };
 try { if (!localStorage.getItem('a320q-reset1')) { localStorage.removeItem('a320q'); localStorage.setItem('a320q-reset1', '1'); } } catch (e) { /* no storage */ }   // undo the forced Low quality of builds 20-Dec-t..v
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
@@ -132,6 +134,7 @@ if (window.__world) window.__cam = controls;   // test hook
 // Post-processing: multisampled render + ambient occlusion + tone mapping
 let occluder = null; const NO_OCC = /[?&]noocc\b/.test(location.search);   // occlude.js
 let wipers = null;   // windshield wipers and the water on the glass (wipers.js)
+const AO = { moved: true, age: 1e9, w: 0, h: 0 };   // the contact shadows kept from the last time anything moved
 let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, slowGpu = false;
 if (!LITE) {
   const OFF = (k) => new RegExp('[?&]no' + k + '\\b').test(location.search);   // ?nomsaa ?nogtao ?nobloom ?noair ?noshadow: switch one thing off (to find what a graphics card can't take)
@@ -141,6 +144,9 @@ if (!LITE) {
   const CHROME_MAC = /[?&]fxaa\b/.test(location.search) || /Mac/.test(navigator.platform || navigator.userAgent) && /Chrome\//.test(navigator.userAgent) && !/[?&]msaa\b/.test(location.search);
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: OFF('msaa') || CHROME_MAC ? 0 : 4 });
   if (CHROME_MAC) console.info('Chrome on a Mac: no MSAA buffers, FXAA instead');
+  // the cockpit's depth, kept: the contact shadows are worked out from it (drawing the whole cockpit a second time for them
+  // was the heaviest thing in the frame whenever the aircraft shook)
+  const DEPTH = rt.samples === 0; if (DEPTH) { rt.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); rt.depthTexture.format = THREE.DepthFormat; }
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(world.scene, world.camera));
   // the view outside, at half size, for the drops on the windshield to bend (only while the glass is wet)
@@ -154,7 +160,7 @@ if (!LITE) {
   { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView) return; r.setRenderTarget(np.renderToScreen ? null : read);
       const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(world.scene, world.nearCam); r.autoClear = ac; world.scene.background = bg; };
     composer.addPass(np); }
-  { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; composer.addPass(cp); }
+  { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; if (DEPTH) { const d = cp.render.bind(cp); cp.render = (r, w, read, ...a) => { AO.depth = read.depthTexture; d(r, w, read, ...a); }; } composer.addPass(cp); }
   // a bad pixel (not a number, or infinite) would be smeared into a black square by the bloom and AO passes: zero it
   composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), c.a); }' }));
@@ -162,8 +168,17 @@ if (!LITE) {
   gtao.updateGtaoMaterial({ radius: 0.13, distanceExponent: 1.4, thickness: 0.8, scale: 1.15, samples: 12 });   // contact shadows in every panel gap and around every control
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
   gtao.blendIntensity = 1.0;
+  if (DEPTH) { gtao.setGBuffer(rt.depthTexture); const z = gtao.setSize.bind(gtao); gtao.setSize = (w, h) => z(Math.round(w * 0.8), Math.round(h * 0.8)); }   // (soft by nature: four fifths of the resolution is plenty)
   // the water on the glass is not a surface for shadows to lie on (counted as one, it turned the first officer's window black)
-  { const draw = gtao.render.bind(gtao), was = []; gtao.render = (...a) => { PANES.forEach((p, i) => { was[i] = p.visible; p.visible = false; }); draw(...a); PANES.forEach((p, i) => { p.visible = was[i]; }); }; }
+  // ... and they only change when something in the cockpit moves or you look elsewhere: until then the finished ones are
+  // laid over the new picture (drawing the whole cockpit again for them, every frame, was a fifth of all the work)
+  { const draw = gtao.render.bind(gtao), was = [], key = new Float64Array(24); gtao.render = (r, w, read, ...a) => {
+      const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements; let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(key[i] - e[i])); let same = AO.age++ < 240 && AO.w === read.width && AO.h === read.height && (d < 0.0005 || d < 0.003 && AO.age < 3);   // (the head's slight sway: under half a pixel nothing is redone; a small shake every third frame)
+      for (let i = 0; i < 2; i++) if (key[16 + i] !== p[i * 5]) same = false;
+      if (same && !AO.moved) { const c = gtao.copyMaterial, b = gtao.blendMaterial; c.uniforms.tDiffuse.value = read.texture; c.blending = THREE.NoBlending; gtao.renderPass(r, c, w); b.uniforms.intensity.value = gtao.blendIntensity; b.uniforms.tDiffuse.value = gtao.pdRenderTarget.texture; gtao.renderPass(r, b, w); return; }
+      for (let i = 0; i < 16; i++) key[i] = e[i]; key[16] = p[0]; key[17] = p[5]; AO.moved = false; AO.age = 0; AO.w = read.width; AO.h = read.height;
+      if (AO.depth) { gtao.depthTexture = AO.depth; gtao.gtaoMaterial.uniforms.tDepth.value = gtao.pdMaterial.uniforms.tDepth.value = AO.depth; }
+      PANES.forEach((q, i) => { was[i] = q.visible; q.visible = false; }); draw(r, w, read, ...a); PANES.forEach((q, i) => { q.visible = was[i]; }); }; }
   composer.addPass(gtao);
   // glow around lit lights and displays only (threshold above anything the daylight scene reaches, the sun disc aside)
   // the air and the lens, in HDR before the bloom: heat shimmer in the engines' exhaust (seen from the cabin window
@@ -413,7 +428,7 @@ let lastKey = '';
 // Quality never drops: the chosen resolution, ambient occlusion and bloom are used for every frame, moving or not.
 // Smoothness comes from drawing less (static parts merged into batches, see batch.js) and only when something changes.
 const contentChanged = () => { dirty = Math.max(dirty, 1); };
-let dynScale = 1, dynT = 0;   // dynamic resolution (see the render loop)
+let dynScale = 1, dynT = 0, dynUp = 0, dynCap = 1, dynCapT = 0;   // dynamic resolution (see the render loop)
 const setQuality = (full) => {
   const pr = Math.round((full ? DPR_FULL : DPR_MOVE) * dynScale * 100) / 100; if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); }
   const fx = full && QUALITY[qName].fx; if (gtao) gtao.enabled = fx && !slowGpu; if (bloom) bloom.enabled = fx; if (airPass) airPass.enabled = fx;
@@ -458,10 +473,13 @@ renderer.setAnimationLoop(() => {
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   // dynamic resolution, as console games do: when frames get slow (heavy clouds, a big window, a weak laptop) the
   // picture is drawn at fewer pixels until it is smooth again (~45+ fps), and sharpened back up when there is room
-  if (diag?.done && now - dynT > 700) { dynT = now; const want = frameMs > 34 ? Math.max(0.85, dynScale - 0.05) : frameMs < 24 ? Math.min(1, dynScale + 0.05) : dynScale;
+  if (diag?.done && now - dynT > 700) { dynT = now; // aim for smooth: under about 47 frames a second, straight to the size that brings it back (never below 85 %). It grows
+    // again only while there is time to spare, and not straight back to a size that has just proved too much
+    let want = dynScale; if (frameMs > 21.5 && dynScale > 0.85) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(0.85, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
+    else if (frameMs < 17.6 && dynScale < 1 && now - dynUp > 6000) { if (now > dynCapT) dynCap = 1; want = Math.min(dynCap, dynScale + 0.05); if (want < dynScale + 0.03) want = dynScale; dynUp = now; }
     if (want !== dynScale) { dynScale = want; setQuality(true); } }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
-  if (sim && sim.update(dt)) contentChanged();
+  if (sim && sim.update(dt)) { contentChanged(); AO.moved = true; } if (stick.on || stick.x || stick.y) AO.moved = true;
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
   if (own && refs.gearInd) {   // LDG GEAR lights: green down & locked, red in transit, off up & locked (needs DC power)
     const gp = own.fm.gear, lev = sim.val('gear.lever') ?? 1, pwr = systems?.s?.elec?.dcEss !== false;
@@ -562,7 +580,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-g';
+{ const BUILD = '24-Dec-h';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

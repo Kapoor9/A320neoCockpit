@@ -31,11 +31,11 @@ float skyVis(vec3 p, vec3 n) {
   float F = 0.0;
   for (int s = -1; s <= 1; s += 2) {
     float sx = float(s);
-    vec3 cw = vec3(sx * 0.42, 1.14, 0.17), mw = normalize(vec3(-sx * 0.35, -0.55, 0.76));
-    F += aperture(p, n, cw, mw, 0.5) * glareBlock(p, cw);
+    vec3 cw = vec3(sx * 0.437, 1.129, 0.167), mw = normalize(vec3(-sx * 0.35, -0.55, 0.76));
+    F += aperture(p, n, cw, mw, 0.45) * glareBlock(p, cw);
     float sill = smoothstep(0.55, 0.82, p.y) * 0.8 + 0.2 * step(abs(p.x), 0.6);
-    F += aperture(p, n, vec3(sx * 0.98, 1.1, 0.72), vec3(-sx, 0.0, 0.0), 0.27) * sill;
-    F += aperture(p, n, vec3(sx * 0.98, 1.1, 1.33), vec3(-sx, 0.0, 0.0), 0.27) * sill;
+    F += aperture(p, n, vec3(sx * 0.98, 1.1, 0.72), vec3(-sx, 0.0, 0.0), 0.25) * sill;
+    F += aperture(p, n, vec3(sx * 0.98, 1.1, 1.33), vec3(-sx, 0.0, 0.0), 0.25) * sill;
   }
   // surfaces facing down (overhead, glareshield underside) see the sunlit pedestal, seats and floor: bounce light
   return clamp(F * 4.5 + max(-n.y, 0.0) * 0.85 * smoothstep(1.0, 1.35, p.y), 0.0, 1.0);
@@ -46,7 +46,7 @@ float softBox(vec3 p, vec3 r, vec3 c, vec3 u, vec3 v, float hu, float hv, float 
   vec3 q = p + r * t - c; float k = 0.012 + b * t; vec2 a = vec2(hu, hv) - abs(vec2(dot(q, u), dot(q, v)));
   vec2 s = smoothstep(vec2(-k), vec2(k), a); return s.x * s.y * min(1.0, (hu * hv) / (k * k * 0.6 + hu * hv * 0.6)); }
 float windowMirror(vec3 p, vec3 r, float rough) { float o = 0.0, b = rough * rough * 1.15;
-  for (int s = -1; s <= 1; s += 2) { float sx = float(s); o += softBox(p, r, vec3(sx * 0.4210, 1.1402, 0.1733), vec3(sx * 0.8631, 0.0406, 0.5035), vec3(sx * -0.3580, 0.7523, 0.5530), 0.4623, 0.3075, b); o += softBox(p, r, vec3(sx * 1.0100, 1.1225, 0.7425), vec3(sx * 0.5270, -0.0909, 0.8450), vec3(sx * -0.2822, 0.9191, 0.2749), 0.2751, 0.2905, b); o += softBox(p, r, vec3(sx * 1.2575, 1.0950, 1.3200), vec3(sx * 0.2734, -0.0189, 0.9617), vec3(sx * -0.3639, 0.9235, 0.1216), 0.2652, 0.2860, b); }
+  for (int s = -1; s <= 1; s += 2) { float sx = float(s); o += softBox(p, r, vec3(sx * 0.4372, 1.1288, 0.1670), vec3(sx * 0.8538, 0.0500, 0.5183), vec3(sx * -0.3729, 0.7535, 0.5415), 0.4747, 0.2706, b); o += softBox(p, r, vec3(sx * 1.0200, 1.0960, 0.7280), vec3(sx * 0.5270, -0.0909, 0.8450), vec3(sx * -0.2822, 0.9191, 0.2749), 0.2660, 0.2700, b); o += softBox(p, r, vec3(sx * 1.2620, 1.0780, 1.3080), vec3(sx * 0.2734, -0.0189, 0.9617), vec3(sx * -0.3639, 0.9235, 0.1216), 0.2480, 0.2660, b); }
   return min(o, 1.0); }
 uniform float uRoom; uniform vec2 uDome;
 float underHood(vec3 p, vec3 n) { return smoothstep(0.1, 0.5, n.z) * (1.0 - smoothstep(0.17, 0.27, p.z)) * (1.0 - smoothstep(0.72, 0.84, abs(p.x))) * (1.0 - smoothstep(0.93, 0.97, p.y)); }
