@@ -44,7 +44,8 @@ export class WetReflections {
     const scene = this.world.scene, bg = scene.background, fog = scene.fog, old = renderer.getRenderTarget(), oc = renderer.getClearAlpha(), ocol = renderer.getClearColor(new THREE.Color());
     scene.background = null; scene.fog = null; U.reflPass.value = 1; U.reflTex.value = this.dummy;
     renderer.setRenderTarget(this.rt); renderer.setClearColor(0x000000, 0); renderer.clear(true, true, false);
-    renderer.render(scene, c);
+    const own = this.world.own, hid = own && own.visible && !this.world.ownShown; if (hid) own.visible = false;   // from the flight deck your own aircraft's reflection is never in view: hundreds of parts not drawn
+    renderer.render(scene, c); if (hid) own.visible = true;
     renderer.setRenderTarget(old); renderer.setClearColor(ocol, oc); scene.background = bg; scene.fog = fog; U.reflPass.value = 0; U.reflTex.value = this.rt.texture;
   }
 }

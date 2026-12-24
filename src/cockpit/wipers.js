@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { worldMaterial } from '../world/shade.js';
 import { GLASS_U } from './glass.js';
 import * as D from './dims.js';
+import { Drops, flatPane, DROP_VS, DROP_FS } from './drops.js';
 
 const WS = D.WINDSHIELD, V = (p, s) => new THREE.Vector3(s * p[0], p[1], p[2]);
 const PIVOT = [0.085, -0.036], R0 = 0.15, R1 = 0.685;   // the spindle in the pane's own axes (m along / above the lower inner corner), the blade's inner and outer ends
@@ -61,7 +62,7 @@ function wiperGeometry() {
 // ------------------------------------------------------------------ the rain on the glass
 export const RAIN_GLASS = { gScene: { value: null }, gSceneOn: { value: 0 }, gRes: { value: new THREE.Vector2(1, 1) }, gWetG: { value: 0 } };
 const WATER = /* glsl */`
-uniform float gRain, gTime, gFast, gHit, gClock, gWetG, gSceneOn, gNight; uniform vec4 c0, c1, c2; uniform vec2 gRes, flow; uniform sampler2D gScene, wiped; uniform vec3 gSky, gHz; uniform vec4 pivot; uniform vec2 sweep; uniform float seed;
+uniform float gRain, gTime, gFast, gHit, gClock, gRun, gWetG, gSceneOn, gNight; uniform vec2 gRes, flow; uniform sampler2D gScene, wiped; uniform vec3 gSky, gHz; uniform vec4 pivot; uniform vec2 sweep; uniform float seed;
 varying vec2 vQ;
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 h3(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
@@ -81,27 +82,6 @@ void sitting(vec2 p, float s, float rMin, float rMax, float dens, float life, fl
   { float k = dot(d, flow); d -= flow * k * 0.35 * gFast * (k < 0.0 ? 1.0 : 0.3); }   // the wind leans on it: a bulge ahead, a tail behind
   bead(d, r);
 }
-// drops on the move, one size class at a time. cls: x the direction's angle on the glass, y how far they have run (m),
-// z their speed now (m/s), w how much of this class has broken loose (0..1) - worked out by the force balance on the CPU
-// (dropPhysics below). Each keeps its lane and weaves a little; it leaves a wet track that beads up, and gathers what it meets
-void running(vec2 p, vec4 cls, float w, float L, float r0, float dens, float tw, float sd){
-  if (cls.w < 0.02) return;
-  vec2 fl = vec2(cos(cls.x), sin(cls.x)), T = vec2(fl.y, -fl.x), q = vec2(dot(p, T), dot(p, fl)); float ci = floor(q.x / w), a = h1(vec2(ci, sd)), sp = 0.62 + 0.76 * a, fast = smoothstep(0.15, 1.2, cls.z);
-  float run = cls.y * sp + a * 7.0, st = run + 0.030 * sin(run * 9.0 + a * 40.0) * (1.0 - fast);   // stick and slip while it creeps
-  float len = L, y = q.y - st, cj = floor(y / len); vec3 b = h3(vec2(ci * 1.3 + sd, cj)); if (b.z > min(0.96, dens * (1.0 + 0.6 * fast)) * cls.w * gWetG) return;
-  float fy = y - cj * len, head = len * (0.62 + 0.3 * b.x), r = r0 * mix(0.78, 1.22, b.y);
-  float weave = mix(0.32, 0.07, fast), wx = (ci + 0.5 + (b.x - 0.5) * 0.4) * w + (sin(q.y * 23.0 + a * 30.0) * 0.35 + sin(q.y * 61.0 + b.y * 9.0) * 0.12) * w * weave;
-  float dx = q.x - wx, back = head - fy, speed = max(cls.z * sp, 0.004); if (tw < 0.12) return;
-  if (back > 0.0 && back / speed < tw) {   // the track behind it, as long as the blade has not been by since
-    float f = 1.0 - back / head, tr = r * (0.5 * f + 0.10) * mix(1.0, 0.95, fast), m = (1.0 - smoothstep(tr - px, tr + px, abs(dx))) * mix(0.55, 0.85, fast) * sqrt(f) * min(1.0, tr / px);
-    if (m > W.z) W = vec3(T * (dx / tr) * 0.55, m);
-    float bs = 0.0105 * (1.0 + 1.5 * fast), by = floor(q.y / bs); vec3 e = h3(vec2(by, ci + sd * 3.0)); vec2 bd = vec2(dx - (e.x - 0.5) * r * 0.9, q.y - (by + 0.5) * bs);
-    if (e.z < (0.7 * f + 0.1) * (1.0 - 0.6 * fast)) bead(T * bd.x + fl * bd.y, r * mix(0.24, 0.5, e.y));
-  }
-  if (head / speed > tw * 6.0 && tw < 0.6) return;
-  float dy = fy - head; dy *= dy < 0.0 ? mix(0.6, 0.30, fast) : mix(1.0, 0.85, fast);   // a blunt front, a tail drawn out by the wind
-  bead(T * dx + fl * dy, r * mix(1.0, 0.82, fast));
-}
 void main(){
   if (!visible(vPos)) discard;
   vec2 p = vQ + seed * 3.7, gx = dFdx(vQ), gy = dFdy(vQ); float det = gx.x * gy.y - gx.y * gy.x; px = sqrt(max(abs(det), 1e-12));
@@ -112,16 +92,16 @@ void main(){
     // the ridge of water the blade pushes to the ends of its sweep and past its tip
     blade = exp(-abs(rr - pivot.w - 0.006) / 0.005) * smoothstep(-0.05, 0.1, k) * (1.0 - smoothstep(0.95, 1.1, k)); }
   W = vec3(0.0);
-  sitting(p, 0.0085, 0.0005, 0.0014, 0.85, 3.2, tw, seed + 1.0, 1.0 - 0.80 * c0.w);
-  sitting(p + 0.31, 0.0170, 0.0014, 0.0032, 0.62, 5.0, tw, seed + 2.0, 1.0 - c1.w);
-  sitting(p + 0.77, 0.0400, 0.0032, 0.0070, 0.42, 7.0, tw, seed + 3.0, 1.0 - c2.w);
-  running(p, c2, 0.036, 0.36, 0.0042, 0.60, tw, seed + 4.0); running(p + 0.013, c1, 0.021, 0.27, 0.0025, 0.62, tw, seed + 9.0); running(p + 0.029, c0, 0.0115, 0.17, 0.0012, 0.55, tw, seed + 14.0);
+  sitting(p, 0.0085, 0.0004, 0.0011, 0.80, 4.5, tw, seed + 1.0, 1.0 - 1.15 * gFast);   // the finest drops; every bigger one is a body of its own (drops.js)
   // the thin sheet of water over everything, streaked by the rubber just after the blade has passed
   float smear = exp(-tw / 0.22) * gWetG, film = smoothstep(0.15, 2.5, tw) * gWetG;
   vec2 sl = vec2(0.0);
   if (smear > 0.01) { vec2 rd = normalize(vQ - pivot.xy); sl += rd * (vn(vec2(rr * 900.0, 3.0)) - 0.5) * 1.1 * smear; }
-  { vec2 f = p * mix(34.0, 26.0, gFast); f -= flow * dot(f, flow) * 0.72 * gFast; f -= flow * c1.y * 14.0; float n0 = vn(f), ny = vn(f + vec2(0.0, 0.35)), nx = vn(f + vec2(0.35, 0.0)); sl += vec2(nx - n0, ny - n0) * (0.9 * film + 1.6 * blade * gWetG); }
-  float sheet = clamp(0.42 * film + 0.75 * smear + 0.6 * blade * gWetG, 0.0, 0.85);
+  { float n0 = vn(p * 34.0), nx = vn(p * 34.0 + vec2(0.35, 0.0)), ny = vn(p * 34.0 + vec2(0.0, 0.35)); vec2 a = vec2(nx - n0, ny - n0);
+    if (gFast > 0.01) { vec2 T = vec2(flow.y, -flow.x), f = vec2(dot(p, T) * 110.0, (dot(p, flow) - gRun) * 7.0); float m0 = vn(f); a = mix(a, T * (vn(f + vec2(0.35, 0.0)) - m0) * 0.8, gFast); }   // at speed the sheet is combed into fine ripples along the wind
+    sl += a * (0.9 * film + 1.6 * blade * gWetG); }
+  film *= 1.0 - 0.80 * gFast;   // the wind keeps the sheet thin: at speed you look through nearly clear glass
+  float sheet = clamp(0.36 * film + 0.75 * smear + 0.6 * blade * gWetG, 0.0, 0.85);
   // a direction on the glass -> a direction on the screen
   vec2 s = W.xy; float S = 1.0 / px; mat2 inv = mat2(gy.y, -gx.y, -gy.x, gx.x) / (abs(det) < 1e-12 ? 1e-12 : det) * px;
   vec2 dS = inv * s, dF = inv * sl; float len = length(s); vec2 uv = gl_FragCoord.xy / gRes, asp = vec2(gRes.y / gRes.x, 1.0);
@@ -137,41 +117,21 @@ void main(){
   gl_FragColor = vec4(col, a);
 }`;
 
-// What a drop on the glass does. For each size (radius 0.9, 2.2, 3.8 mm) the forces along the pane are added up:
-//  - its weight along the glass, rho V g
-//  - the drag of the air on it, 1/2 rho_a v^2 Cd A, with v the speed close to the glass (the raked windshield sees the
-//    stream almost whole, a cabin window sits in the fuselage's thick, slow boundary layer)
-//  - the grip of its edge on the glass, 2 r sigma (cos receding - cos advancing): until the pull beats it, the drop stays
-// What is left over drives it against the friction in the thin layer under it, and sets its speed and direction. So when
-// you are parked only the heavy drops run down; at 20-30 kt the wind holds them up and they hang almost still; from
-// ~50 kt they climb and stream back, the finest last of all, and by rotation they shoot off the glass at metres a second.
-const SIZE = [0.0009, 0.0022, 0.0038];
-class DropPhysics {
-  constructor(gx, gy, wx, wy, share, rake) {   // gravity and wind directions in the pane's axes (length: how much of each lies along it); share: air speed at the drop / true; rake: how squarely the pane meets the rain
-    this.g = [gx, gy]; this.w = [wx, wy]; this.share = share; this.rake = rake; this.dir = new THREE.Vector2(gx, gy).normalize(); this.fast = { value: 0 }; this.hit = { value: 1 }; this.clock = { value: 0 }; this.c = SIZE.map(() => new THREE.Vector4(Math.atan2(gy, gx), 0, 0, 0)); this.v = SIZE.map(() => [0, 0]);
-  }
-  step(dt, V) {
-    const q = 0.5 * 1.22 * (V * this.share) ** 2; let S = [0, 0];
-    SIZE.forEach((r, i) => {
-      const W = 1000 * 9.81 * (2 / 3) * Math.PI * r ** 3, D = q * 0.35 * 0.5 * Math.PI * r * r, fx = this.g[0] * W + this.w[0] * D, fy = this.g[1] * W + this.w[1] * D, F = Math.hypot(fx, fy) || 1e-12, grip = 2 * r * 0.072 * 0.45;
-      const free = Math.min(1, Math.max(0, (F / grip - 0.75) / 0.9)), over = Math.max(0, F - grip * 0.8), sp = Math.min(3.6, over / (1.0e-3 * r * 620)), c = this.c[i], v = this.v[i], k = Math.min(1, dt / 0.25);   // (0.25 s: they gather way)
-      v[0] += ((fx / F) * sp - v[0]) * k; v[1] += ((fy / F) * sp - v[1]) * k; const s = Math.hypot(v[0], v[1]);
-      if (s > 1e-3) { const A = Math.atan2(v[1], v[0]); let d = A - c.x; d = Math.atan2(Math.sin(d), Math.cos(d)); c.x += d * Math.min(1, dt / 0.5); }
-      c.z = s; c.y = (c.y + s * dt) % 600; c.w += (free - c.w) * Math.min(1, dt / 0.6); S[0] += fx / grip; S[1] += fy / grip;
-    });
-    const n = Math.hypot(S[0], S[1]) || 1; this.dir.set(S[0] / n, S[1] / n); this.fast.value = this.c[1].w * Math.min(1, this.c[1].z / 0.8); this.hit.value = 1 + this.rake * Math.min(3, V / 22); this.clock.value = (this.clock.value + dt * this.hit.value) % 20000;   // you fly into the rain: more drops a second on a raked pane
-  }
-}
-export { DropPhysics };
 function lastPass() { const t = new THREE.DataTexture(new Float32Array(NB).fill(-1e4), NB, 1, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return t; }
 // one pane of rain: `clip` is GLSL for bool visible(vec3) (which part of the mesh is window)
-export function rainPane(geometry, { wiped, wiper = false, phys, seed = 0, clip = 'bool visible(vec3 p){ return true; }' }) {
+export function rainPane(geometry, { wiped, wiper = false, phys, maps, edges, seed = 0, clip = 'bool visible(vec3 p){ return true; }' }) {
   const m = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     name: 'rain on glass', transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { ...GLASS_U, ...RAIN_GLASS, wiped: { value: wiped || NONE }, flow: { value: phys.dir }, gFast: phys.fast, gHit: phys.hit, gClock: phys.clock, c0: { value: phys.c[0] }, c1: { value: phys.c[1] }, c2: { value: phys.c[2] }, seed: { value: seed }, pivot: { value: new THREE.Vector4(PIVOT[0], PIVOT[1], R0, wiper ? R1 : 0) }, sweep: { value: new THREE.Vector2(A0, A1) } },
+    uniforms: { ...GLASS_U, ...RAIN_GLASS, wiped: { value: wiped || NONE }, flow: { value: phys.flow }, gFast: phys.fast, gHit: phys.hit, gClock: phys.clock, gRun: phys.run, seed: { value: seed }, pivot: { value: new THREE.Vector4(PIVOT[0], PIVOT[1], R0, wiper ? R1 : 0) }, sweep: { value: new THREE.Vector2(A0, A1) } },
     vertexShader: 'attribute vec2 pq; varying vec2 vQ; varying vec3 vPos; void main(){ vQ = pq; vPos = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `varying vec3 vPos;\n${clip}\n${WATER}` }));
-  m.renderOrder = 11; m.visible = false; m.userData.rainPane = true; m.userData.outsideView = false; m.castShadow = m.receiveShadow = false; PANES.push(m); return m;
+  m.renderOrder = 11; m.visible = false; m.userData.rainPane = true; m.userData.outsideView = false; m.castShadow = m.receiveShadow = false; PANES.push(m);
+  // the drops themselves, on the same glass
+  for (const map of maps) { const d = new THREE.Mesh(phys.geo, new THREE.ShaderMaterial({ name: 'drops on glass', transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: { ...GLASS_U, ...RAIN_GLASS, ...map, edge: { value: edges || [0, 1, 2, 3].map(() => new THREE.Vector3(0, 0, 1)) } }, vertexShader: DROP_VS,
+    fragmentShader: `varying vec2 vQ; varying vec3 vPos; uniform sampler2D gScene; uniform vec2 gRes; uniform vec3 gSky, gHz; uniform float gSceneOn, gNight;\n${clip}\n${DROP_FS}` }));
+    d.frustumCulled = false; d.renderOrder = m.renderOrder + 0.5; d.castShadow = d.receiveShadow = false; m.add(d); }
+  return m;
 }
 export const PANES = []; const NONE = lastPass();
 
@@ -186,9 +146,11 @@ export class Wipers {
       // the pane's outer face
       const c = [WS.innerBottom, WS.outerBottom, WS.outerTop, WS.innerTop].map((p) => V(p, s)), g = new THREE.BufferGeometry().setFromPoints([0, 1, 2, 0, 2, 3].map((i) => c[i]));
       g.setAttribute('pq', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((i) => { const d = c[i].clone().sub(A); return [d.dot(U), d.dot(W)]; }), 2));
-const phys = new DropPhysics(-U.y, -W.y, U.z * 0.75, W.z, 0.80, 1.0);   // the air climbs the raked pane and spreads outboard
+      const q4 = c.map((v) => { const d = v.clone().sub(A); return [d.dot(U), d.dot(W)]; }), xs = q4.map((v) => v[0]), ys = q4.map((v) => v[1]);
+      const phys = new Drops({ box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], g: [-U.y, -W.y], w: [U.z * 0.5, W.z], spread: 0.45, share: 0.80, rake: 1.0, n: 1000 });   // the air climbs the raked pane and spreads outboard
+      const edges = q4.map((a, i) => { const b = q4[(i + 1) % 4], e = new THREE.Vector3(a[1] - b[1], b[0] - a[0], 0); e.z = -(e.x * a[0] + e.y * a[1]); return e; });
       const S = { s, phase: 0, on: 0, th: PARK, tex, phys, arms: [], strokes: 0, spd: 0 };
-      scene.add(rainPane(g, { wiped: tex, wiper: true, phys: S.phys, seed: s * 2 + 3 }));
+      scene.add(rainPane(g, { wiped: tex, wiper: true, phys: S.phys, maps: [flatPane(A, U, W)], edges, seed: s * 2 + 3 }));
       // a frame on the glass at the spindle: x outboard, y up the glass, z outwards (the captain's side is its mirror image)
       S.frame = new THREE.Matrix4().makeBasis(U, W, N).setPosition(A.clone().addScaledVector(U, PIVOT[0]).addScaledVector(W, PIVOT[1]).addScaledVector(N, 0.002));
       this.arm(this.inside, S, mat); this.sides.push(S);
@@ -217,16 +179,18 @@ const phys = new DropPhysics(-U.y, -W.y, U.z * 0.75, W.z, 0.80, 1.0);   // the a
       let ph = S.phase + S.spd * dt; const lap = Math.floor(ph / two) > Math.floor(S.phase / two), half = Math.floor(ph / Math.PI) !== Math.floor(S.phase / Math.PI);
       if (lap && !want) { ph = 0; S.spd = 0; } S.phase = ph % two; if (half) S.strokes++;
       S.on += ((want || S.phase > 1e-3 ? 1 : 0) - S.on) * Math.min(1, dt * 5);
-      const c = (1 - Math.cos(S.phase)) / 2; S.th = (PARK + (LOW - PARK) * S.on) * (1 - c) + HIGH * c; S.rate = (S.th - prev) / Math.max(dt, 1e-3);
-      if (Math.abs(S.th - prev) > 1e-6) { moved = true; for (const m of S.arms) m.rotation.z = S.th;
+      const c = (1 - Math.cos(S.phase)) / 2; S.blade = null; S.th = (PARK + (LOW - PARK) * S.on) * (1 - c) + HIGH * c; S.rate = (S.th - prev) / Math.max(dt, 1e-3);
+      if (Math.abs(S.th - prev) > 1e-6) { moved = true; for (const m of S.arms) m.rotation.z = S.th; S.blade = [PIVOT[0], PIVOT[1], R0, R1, Math.min(prev, S.th), Math.max(prev, S.th)];
         // note the time in every step of angle the rubber has just crossed
         const d = S.tex.image.data, k0 = ((Math.min(prev, S.th) - 0.004 - A0) / (A1 - A0)) * NB, k1 = ((Math.max(prev, S.th) + 0.004 - A0) / (A1 - A0)) * NB, up = S.th > prev;
         for (let k = Math.max(0, Math.floor(k0)); k <= Math.min(NB - 1, Math.ceil(k1)); k++) { const f = Math.min(1, Math.max(0, (k - k0) / Math.max(1e-3, k1 - k0))); d[k] = t - (up ? 1 - f : f) * dt; }
         S.tex.needsUpdate = true; }
     });
     // the water on every pane: the windshields, the side windows, the cabin window
-    if (wetK > 0.01) { for (const S of this.sides) S.phys.step(dt, ias); this.sidePhys?.step(dt, ias); if (this.cabPhys) { this.cabPhys.w[0] = this.cabSide || 1; this.cabPhys.step(dt, ias); } }
-    const vis = wetK > 0.01; for (const p of PANES) p.visible = vis; this.wet = vis; return moved || vis;
+    if (wetK > 0.01) { const d = Math.min(dt, 0.1), cab = !!this.cabOn; this.wetT = (this.wetT || 0) + d;
+      const run = (P, blade) => { if (!P) return; if (t - (P.last ?? t) > 2 && this.wetT > 8 && rain > 0.1) P.warm(ias, rain); P.last = t; P.step(d, ias, rain, blade); };   // only the panes you can see
+      if (cab) { if (this.cabPhys) { this.cabPhys.w[0] = this.cabPhys.flow.x = this.cabSide || 1; run(this.cabPhys); } } else { for (const S of this.sides) run(S.phys, S.blade); run(this.sidePhys); } }
+    const vis = wetK > 0.01; for (const p of PANES) p.visible = vis; if (!vis) this.wetT = 0; this.wet = vis; return moved || vis;
   }
 }
 const GLASS_WET = { v: 0 };

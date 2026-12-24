@@ -27,7 +27,8 @@ import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { makeSeeThrough } from './seeThrough.js';
-import { Wipers, RAIN_GLASS, rainPane, DropPhysics, PANES } from './wipers.js';
+import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
+import { Drops, flatPane, curvedPane } from './drops.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
 import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
@@ -349,7 +350,7 @@ function lightCockpit(dt) {
   if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
   { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.viewH = renderer.domElement.height; { const I = own?.fm.info(); world.weather.update(dt, ias, I ? { spd: I.u, onGround: I.onGround } : null); } if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000;
-    if (wipers && world.cabinView) wipers.cabSide = Math.sign(SEATS[world.cabinView.seat]?.pos[0] || 1);
+    if (wipers) wipers.cabOn = !!world.cabinView; if (wipers && world.cabinView) wipers.cabSide = Math.sign(SEATS[world.cabinView.seat]?.pos[0] || 1);
     if (wipers && sim) { const sel = [sim.val('callsWiper.wiperL') || 0, sim.val('wiperR.wiperR') || 0]; wipers.sel = sel; wipers.step(dt, GLASS_U.gTime.value, sel, systems?.s?.elec?.dcEss !== false && !!systems?.s?.elec?.ac, RAIN_U.rainAmt.value, ias); if (!wipers.outside && world.ownModel) wipers.addOutside(world); } }
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
@@ -511,9 +512,12 @@ sim = new Sim(); sim.attachPanels(); registerPhysical(sim, refs);
 wipers = new Wipers(scene);
 // the side windows get the rain too (no wipers there)
 if (refs.sideGlass) { const g = refs.sideGlass.geometry.clone(), P = g.attributes.position, q = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) q.set([P.getZ(i), P.getY(i)], i * 2);
-  g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); wipers.sidePhys = new DropPhysics(0, -0.95, 1, 0.10, 0.62, 0.25); scene.add(rainPane(g, { phys: wipers.sidePhys, seed: 21, clip: refs.sideGlass.userData.clip })); }
+  g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); const z0 = 0.27, z1 = 1.63, y0 = 0.80, y1 = 1.40, pts = []; for (const i of new Set(g.index.array)) { const z = P.getZ(i), y = P.getY(i); if (z > z0 - 0.12 && z < z1 + 0.12 && y > y0 - 0.12 && y < y1 + 0.12) pts.push([z, y, Math.abs(P.getX(i))]); }
+  const L = curvedPane(pts, new THREE.Vector3(-1, 0, 0)), Rr = curvedPane(pts, new THREE.Vector3(1, 0, 0)); wipers.sideFit = [L.err, pts.length];
+  wipers.sidePhys = new Drops({ box: [z0, y0, z1, y1], g: [0, -0.95], w: [1, 0.10], share: 0.62, rake: 0.25, n: 1000 }); scene.add(rainPane(g, { phys: wipers.sidePhys, maps: [L.u, Rr.u], seed: 21, clip: refs.sideGlass.userData.clip })); }
 // and so does the cabin window you look out of
-{ wipers.cabPhys = new DropPhysics(0, -0.98, 1, 0, 0.46, 0.10); const m = rainPane(rainFace(), { phys: wipers.cabPhys, seed: 33 }); m.renderOrder = 19; m.layers.set(2); world.winFrame.add(m); }
+{ const f = rainFace(); f.computeBoundingBox(); const b = f.boundingBox; wipers.cabPhys = new Drops({ box: [b.min.x, b.min.y, b.max.x, b.max.y], g: [0, -0.98], w: [1, 0], share: 0.46, rake: 0.10, n: 420 });
+  const m = rainPane(f, { phys: wipers.cabPhys, maps: [flatPane(new THREE.Vector3(0, 0, b.min.z), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0))], seed: 33 }); m.renderOrder = 19; m.layers.set(2); for (const c of m.children) { c.renderOrder = 19.5; c.layers.set(2); } world.winFrame.add(m); }
 window.cockpit.wipers = wipers;
 lighting = makeLighting(scene, { dome, flood, invalidate: () => (dirty = Math.max(dirty, 2)) });
 if (screens) screens.onChange = contentChanged;
@@ -549,7 +553,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-d';
+{ const BUILD = '24-Dec-e';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
