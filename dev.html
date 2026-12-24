@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>
+// The cockpit paints ~360 helper pictures at start (panel lettering, displays, ground masks, markings) on 2D canvases,
+// ~290 MB in all. Chrome on a Mac keeps every 2D canvas on the graphics card and reads many of them back; on top of
+// the 3D scene that ran the GPU out and Chrome shut the 3D down before the first frame. These helper canvases are
+// only painted once and copied, so they are kept in ordinary memory instead (software canvases), not on the GPU.
+(function () { var gc = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, opts) { if (type === '2d' && this.id !== 'view') { opts = Object.assign({ willReadFrequently: true }, opts || {}); } return gc.call(this, type, opts); }; })();
+</script>
+<script>
+// the old isolation helper (sw-coi.js) is retired: remove it if this browser still has it
+if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { r.unregister(); }); }).catch(function () {});
+</script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A320neo Cockpit</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./vendor/fonts/fonts.css">
+<style>
+  :root{--ink:#e4e6e1;--dim:#9aa3a8;--bar:rgba(30,34,38,.78);--btn:#3d464c;--btn-sel:#5a646b}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#1d2124;color:var(--ink);font:14px/1.4 "Helvetica Neue",Arial,sans-serif;overflow:hidden}
+  #view{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:grab}
+  #view:active{cursor:grabbing}
+  #top{position:fixed;left:14px;top:12px;pointer-events:none;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  #top b{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+  #top span{font-size:12px;color:var(--dim)}
+  #views{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);width:max-content;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;
+    background:var(--bar);padding:7px;border-radius:6px;max-width:calc(100% - 20px);backdrop-filter:blur(4px)}
+  #views button{background:var(--btn);border:1px solid #2a3035;border-radius:4px;color:var(--ink);padding:9px 12px;min-height:38px;
+    font:600 12px Arial,sans-serif;letter-spacing:.04em;cursor:pointer}
+  #state{position:fixed;right:12px;top:10px;display:flex;gap:6px;background:var(--bar);padding:6px;border-radius:6px;backdrop-filter:blur(4px)}
+  #state button{background:var(--btn);border:1px solid #2a3035;border-radius:4px;color:var(--ink);padding:7px 10px;font:600 11px Arial,sans-serif;letter-spacing:.04em;cursor:pointer}
+  #views button.sel{background:var(--btn-sel);border-color:#7d878d}
+  #views button:focus-visible{outline:2px solid #9aa3a8;outline-offset:1px}
+  .ctl-tip{position:fixed;left:0;top:0;display:none;pointer-events:none;z-index:5;background:rgba(18,21,24,.88);border:1px solid #3a4248;border-radius:4px;padding:5px 8px;font:12px/1.35 Arial,sans-serif;color:var(--ink);white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+  .ctl-tip b{font-weight:600;letter-spacing:.03em}.ctl-tip span{color:var(--dim);font-size:11px}
+  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1d2124;color:var(--dim);letter-spacing:.1em}
+  @media (max-width:600px){#views{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;left:8px;right:8px;transform:none;max-width:none;scroll-snap-type:x proximity}#views button{flex:none;padding:8px 10px;font-size:11px;scroll-snap-align:start}#top span{display:none}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-title" content="A320neo Cockpit">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="loading">LOADING COCKPIT…</div>
+<div id="top"><b>A320neo flight deck</b><span>Drag to look · scroll or pinch to zoom · double-click to look closer · click, drag or scroll any control to operate it · Esc returns to seat</span></div>
+<nav id="views" aria-label="Views"></nav>
+<nav id="state" aria-label="Aircraft state"></nav>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<script>
+// ?log: every error and warning on the screen (for browsers without an easy console, e.g. Safari)
+if (/[?&]log\b/.test(location.search)) {
+  const box = document.createElement('pre'); box.style.cssText = 'position:fixed;left:8px;right:8px;top:70px;max-height:45vh;overflow:auto;z-index:999;margin:0;font:11px/1.35 ui-monospace,Menlo,monospace;color:#ffd7d7;background:rgba(20,0,0,.85);padding:8px;border-radius:6px;white-space:pre-wrap';
+  let prev = ''; try { prev = localStorage.getItem('a320log') || ''; localStorage.setItem('a320log', ''); } catch (e) { /* none */ }
+  const keep = (t) => { try { localStorage.setItem('a320log', ((localStorage.getItem('a320log') || '') + t + '\n').slice(-6000)); } catch (e) { /* none */ } };
+  const add = (t) => { if (!box.isConnected && document.body) document.body.appendChild(box); box.textContent += t + '\n'; keep(t); };
+  if (prev) box.textContent = '--- previous load ---\n' + prev + '--- this load ---\n';
+  addEventListener('error', (e) => add('ERROR ' + (e.message || e.target?.src || e.target?.href || 'resource') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '')), true);
+  addEventListener('unhandledrejection', (e) => add('REJECT ' + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  for (const k of ['error', 'warn']) { const o = console[k]; console[k] = (...a) => { add(k.toUpperCase() + ' ' + a.map((x) => (x && x.message) || String(x)).join(' ').slice(0, 400)); o.apply(console, a); }; }
+  { const o = console.log, oi = console.info; console.log = (...a) => { const t = a.join(' '); if (/context|webgl/i.test(t)) add('LOG ' + t); o.apply(console, a); }; console.info = (...a) => { add('INFO ' + a.join(' ').slice(0, 200)); oi.apply(console, a); }; }
+  const t0 = performance.now(); let frames = 0; const tick = () => { frames++; requestAnimationFrame(tick); }; requestAnimationFrame(tick);
+  addEventListener('DOMContentLoaded', () => { const cv = document.getElementById('view');
+    cv.addEventListener('webglcontextlost', () => { const r = window.cockpit?.renderer; add(`CONTEXT LOST at ${Math.round(performance.now() - t0)} ms, page frame ${frames}, canvas ${cv.width}x${cv.height}, dpr ${devicePixelRatio}` + (r ? `, gl frame ${r.info.render.frame}, textures ${r.info.memory.textures}, geometries ${r.info.memory.geometries}, programs ${r.info.programs?.length}` : '') + (performance.memory ? `, JS heap ${Math.round(performance.memory.usedJSHeapSize / 1e6)} MB` : '')); });
+    cv.addEventListener('webglcontextrestored', () => add('context restored')); });
+  setInterval(() => { const r = window.cockpit?.renderer; if (r && !r.getContext().isContextLost()) document.title = 'ok ' + r.info.render.frame; }, 1000);
+  add('log on · ' + navigator.userAgent);
+}
+</script>
+<script type="module">
+// the cockpit is ~70 small script files; GitHub Pages now and then answers one of them with an error (503), and one
+// missing file stops the whole page at "LOADING COCKPIT…". So: load it, and if a file fails to arrive, try again.
+import('./src-dev/cockpit/main.js').catch((e) => {
+  console.error(e); let n = 0; try { n = +(sessionStorage.getItem('a320-load-retry') || 0); } catch (er) { /* no storage */ }
+  const fetchFail = /fetch|import|load|network/i.test(String(e && e.message));
+  if (fetchFail && n < 4) { try { sessionStorage.setItem('a320-load-retry', String(n + 1)); } catch (er) { /* no storage */ } document.getElementById('loading').textContent = 'LOADING COCKPIT… (retrying)'; setTimeout(() => location.reload(), 1200 + n * 1500); }
+});
+addEventListener('load', () => setTimeout(() => { try { sessionStorage.removeItem('a320-load-retry'); } catch (er) { /* no storage */ } }, 15000));
+</script>
+<script type="module">
+const q=new URLSearchParams(location.search); if(q.get('nl')){const v=q.get('nl').split(',').map(Number); const T=setInterval(()=>{const C=window.cockpit;if(!C?.own?.nav||!C.world?.nightLights)return;clearInterval(T);setTimeout(()=>{C.setTime(+(q.get('h')||23));const o=C.own,W=C.world;
+ const step=()=>{o.nav.lat=v[0];o.nav.lon=v[1];o.nav.gamma=0;W.debugView={e:W.pose.e,n:W.pose.n+(q.get('near')?0:0),y:v[2],yaw:v[3],pitch:v[4]};C.scene.visible=false;W.showOwn(false)};setInterval(step,200);step();
+ const d=document.createElement('div');d.id='nlst';d.style.cssText='position:fixed;left:0;top:0;z-index:99;background:#000;color:#fff;font:12px monospace';document.body.append(d);setInterval(()=>{const N=W.nightLights;d.textContent=JSON.stringify([N.stat,N.busy,N.lit,!!N.dead,W.photo.state,W.photo.msg])},1000)},4000)},300)}
+</script></body>
+</html>
