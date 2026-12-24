@@ -29,8 +29,8 @@ vec4 nightMap(vec2 xz){
   vec4 A = texture2D(nlA, (nlT[0].xy + a) / nlT[0].z), B = texture2D(nlB, (nlT[1].xy + b) / nlT[1].z); vec4 C = texture2D(nlC, (nlT[2].xy + c) / nlT[2].z);
   float wa = A.a * (1.0 - smoothstep(2.6, 3.3, max(abs(a.x), abs(a.y)))), wb = B.a * (1.0 - smoothstep(1.05, 1.4, max(abs(b.x), abs(b.y)))), wc = 1.0 - smoothstep(3.0, 3.4, max(abs(c.x), abs(c.y)));
   float lit = clamp((C.r - 0.09) * 1.5, 0.0, 1.0) * wc;
-  vec3 far = vec3(lit * lit * 0.55, 0.6, 0.3);   // no street map there: the satellite's own picture
-  vec3 near = mix(mix(far, vec3(B.r * 0.8, B.gb), wb), A.rgb, wa);
+  vec3 far = vec3(lit * lit * 0.3, 0.35, 0.3);   // no street map there: the satellite's own picture
+  vec3 near = mix(mix(far, vec3(B.r * 0.75, B.g * 0.8, B.b), wb), A.rgb, wa);
   float road = smoothstep(0.0, 0.32, lit) * (0.6 + 0.4 * lit) + 0.025;   // country roads: hardly a lamp, a few headlights
   return vec4(near.r * road, clamp(lit * (0.25 + near.g), 0.0, 1.0), near.b, lit) * nlOn;
 }
