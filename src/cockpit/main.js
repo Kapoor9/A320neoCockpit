@@ -33,7 +33,7 @@ import { Drops, flatPane, curvedPane } from './drops.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
 import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
-import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
+import { LIGHT, checkFloatLinear, duskExposure } from '../world/atmosphere.js';
 import { GLASS_U } from './glass.js';
 import { RAIN_U, WX, rainName, groundName } from '../world/weather.js';
 import { WW, WH, rainFace, SEATS } from '../world/cabin.js';
@@ -335,7 +335,9 @@ function lightCockpit(dt) {
   bounce.intensity = Math.max(night ? 0.15 * (lighting?.glow || 0) + 0.002 : 0.05, 0.8 * Math.min(1.2, 0.6 * ks + 0.4 * kk));
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum * (1 - 0.42 * WU.ovc.value), 1e-4), 0.6))) * (1 - n) + 1.25 * n;
-  expo += (target - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
+  // (from sunset on the sky's colours are written for a set opening of the eye: atmosphere.js, twilight())
+  const dg = LIGHT.elev * 57.2958, dq = Math.max(0, Math.min(1, (4 - dg) / 5)), dk = dq * dq * (3 - 2 * dq), tgt = target + (duskExposure(dg) - target) * dk;
+  expo += (tgt - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
   // the glass sees the same light: the sun in the cockpit frame, its colour, sky and horizon
   world.sunInCockpit(GLASS_U.gSun.value); GLASS_U.gSunCol.value.setRGB(...LIGHT.sun).multiplyScalar(WU.cloudSh.value); GLASS_U.gSky.value.setRGB(...LIGHT.sky);
   GLASS_U.gHz.value.copy(WU.fogCol.value); GLASS_U.gNight.value = n;
@@ -594,7 +596,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-j';
+{ const BUILD = '24-Dec-k';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

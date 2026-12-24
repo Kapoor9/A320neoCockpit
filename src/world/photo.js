@@ -150,7 +150,7 @@ const FRAG_BODY = /* glsl */`
   col = mix(col, aerial(col, vTW, camPos), 0.6);
   float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
   float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk))) * night;
-  vec3 fc = fogCol + vec3(0.09, 0.05, 0.02) * night;
+  vec3 fc = fogCol + vec3(0.016, 0.013, 0.012) * night;
   gl_FragColor.rgb = mix(col, fc, clamp(f, 0.0, 0.9)); }`;
 
 const GAIN = { value: 0.92 };

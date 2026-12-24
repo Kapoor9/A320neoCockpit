@@ -89,15 +89,16 @@ float hg(float c, float g){ float g2 = g * g; return (1.0 - g2) / (12.566 * pow(
 // Water drops hardly absorb: the light bounces on and on, each time weaker, spread wider and reaching deeper - summed here
 // in four steps, so a cloud glows from inside and its shaded side is soft grey-blue, never black
 vec3 glow(vec3 p, float mu, float od, float up, float edge){ od *= 0.25 + 0.75 * min(gThick, 1.6); up *= 0.4 + 0.6 * min(gThick, 1.6);   // light finds its way in through the thin places
-  vec3 sun = mix(sunCol, vec3(dot(sunCol, vec3(0.25, 0.60, 0.15))), 0.28 + 0.57 * smoothstep(0.06, 0.30, sunDir.y)) * (1.0 - night) + vec3(0.06, 0.07, 0.10) * night; float s = 0.0, a = 1.0, b = 1.0, g = 1.0;
+  vec3 sun = mix(sunCol, vec3(dot(sunCol, vec3(0.25, 0.60, 0.15))), 0.28 + 0.57 * smoothstep(0.06, 0.30, sunDir.y)) * (1.0 - night) + vec3(0.040, 0.050, 0.080) * (1.0 - smoothstep(-0.29, -0.17, sunDir.y));   // (moonlight tells only once the evening is over: until then clouds stand dark against it)
+  float s = 0.0, a = 1.0, b = 1.0, g = 1.0;
   for (int o = 0; o < 4; o++) { s += b * exp(-od * a) * mix(hg(mu, -0.20 * g), hg(mu, 0.77 * g), 0.52); a *= 0.30; b *= 0.60; g *= 0.55; }
   // and what has bounced so often that it has lost its direction: the soft light deep inside, and between the clouds
   s += (mix(0.085, 0.24, gNear) / (1.0 + 0.085 * od) * (1.0 - exp(-0.25 * od)) + mix(0.020, 0.045, gNear) * exp(-0.02 * od)) * (0.9 + 0.2 * mu); s /= 1.0 + 0.85 * s;   // (film-like shoulder: the glare round the sun keeps its shapes)
   float h = clamp((p.y - cl.x) / cl.y, 0.0, 1.0), low = clamp(1.0 - (p.y - cl.x) / 700.0, 0.0, 1.0);
   vec3 L = sun * s * 3.3 * mix(0.55, 1.0, edge);
-  L += (skyCol * (0.13 + 0.42 * exp(-up * 0.13)) + fogCol * 0.05 + gndCol * 0.26 * exp(-(p.y - cl.x) * 0.0022)) * (1.0 - 0.85 * night);
-  L += (vec3(0.030, 0.034, 0.045) * (0.35 + 0.65 * exp(-up * 0.10)) + vec3(0.085, 0.05, 0.028) * low * low) * night;   // moonlight on the tops; a city's glow on the bases
-  if (night > 0.5 && cityOn > 0.5) { vec2 uv = (p.xz - toWorld) / ${CITY_SPAN}.0 + 0.5; float c = (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) ? textureLod(cityMap, uv, 3.0).g : 0.0; L += vec3(1.0, 0.55, 0.25) * c * 0.16 * low; }
+  L += (skyCol * (0.13 + 0.42 * exp(-up * 0.13)) + fogCol * 0.05 + gndCol * 0.26 * exp(-(p.y - cl.x) * 0.0022)) * (1.0 - 0.30 * night);
+  L += (vec3(0.014, 0.018, 0.030) * (0.35 + 0.65 * exp(-up * 0.10)) + vec3(0.010, 0.009, 0.010) * low * low) * night * (1.0 - 0.7 * smoothstep(-0.29, -0.17, sunDir.y));   // moonlight on the tops; a city's glow on the bases
+  if (night > 0.5 && cityOn > 0.5) { vec2 uv = (p.xz - toWorld) / ${CITY_SPAN}.0 + 0.5; float c = (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) ? textureLod(cityMap, uv, 3.0).g : 0.0; L += vec3(1.0, 0.80, 0.62) * c * 0.035 * low; }
   return L; }
 `;
 const RAY = /* glsl */`uniform vec3 ro; uniform mat4 rays; uniform float frame; vec3 rayAt(vec2 uv){ vec4 q = rays * vec4(uv * 2.0 - 1.0, 1.0, 1.0); return normalize(q.xyz / q.w); }

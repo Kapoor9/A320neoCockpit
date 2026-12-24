@@ -132,6 +132,7 @@ const phaseM = (c) => { const g = MIE_G, k = (3 / (8 * Math.PI)) * ((1 - g * g) 
 export const elevOf = (v) => { const l = v * 2 - 1; return Math.sign(l) * l * l * (Math.PI / 2); };
 function buildSkyView(hKm, muS, j0 = 0, j1 = SH, sky = skyA, skyT = skyTA) {
   const r = RG + Math.max(0.002, hKm), sun = [Math.sqrt(Math.max(0, 1 - muS * muS)), muS, 0], tS = [0, 0, 0], e = [0, 0, 0], m = [0, 0, 0];
+  const deg = Math.asin(muS) * 57.2958, tk = Math.max(0, Math.min(1, (4 - deg) / 5)), tw = tk * tk * (3 - 2 * tk), tq = [0, 0, 0];   // the day's sky hands over to the evening's in the minutes round sunset
   for (let j = j0; j < j1; j++) {
     const el = elevOf((j + 0.5) / SH), ce = Math.cos(el), se = Math.sin(el);
     for (let i = 0; i < SW; i++) {
@@ -149,10 +150,40 @@ function buildSkyView(hKm, muS, j0 = 0, j1 = SH, sky = skyA, skyT = skyTA) {
           Lr[c] += thr[c] * S * (1 - st) / Math.max(e[c], 1e-9); thr[c] *= st;
         }
       }
+      if (tw > 0) { twilight(az, el, deg, hKm, tq); for (let c = 0; c < 3; c++) Lr[c] = Lr[c] * (1 - tw) + tq[c] * tw * (el < 0 ? 1 - thr[c] : 1); }   // (towards the ground: only as much as there is air in the way)
       const o = (j * SW + i) * 4; sky[o] = Lr[0]; sky[o + 1] = Lr[1]; sky[o + 2] = Lr[2]; sky[o + 3] = 1;
       skyT[o] = thr[0]; skyT[o + 1] = thr[1]; skyT[o + 2] = thr[2]; skyT[o + 3] = L;
     }
   }
+}
+// ---- after sunset. What is left then is sunlight that has grazed the ozone layer for hundreds of kilometres: ozone takes the
+// yellow and red out of it (Chappuis bands), and the whole vault turns the deep blue of evening - not the pale blue of day,
+// which is Rayleigh's. It is strongest with the sun 4 to 8 degrees down, deepens for an hour or more, and ends as the navy of
+// night about 17 degrees down. Over the place where the sun went the horizon glows orange, lower and fainter all the time;
+// opposite, for the first quarter of an hour, stands the pink belt over the Earth's own shadow. The single-scattering sky
+// above knows none of this (it just goes out), so here are the colours themselves, as the eye sees them (sRGB), by the
+// sun's height: [sun deg, zenith, horizon, sunset glow, its strength, its height deg, the pink belt's strength]
+const TWI = [
+  [4.0, [84, 126, 182], [172, 186, 206], [255, 196, 122], 0.55, 12, 0.1],
+  [1.0, [70, 110, 168], [150, 166, 192], [255, 178, 100], 0.80, 10, 0.4],
+  [-2.0, [54, 92, 150], [126, 148, 182], [255, 166, 92], 0.90, 9, 0.5],
+  [-4.5, [34, 69, 126], [86, 118, 163], [240, 140, 82], 0.85, 7.5, 0.25],
+  [-8.0, [20, 48, 98], [54, 88, 138], [172, 102, 80], 0.60, 5.0, 0],
+  [-11.0, [13, 34, 74], [35, 63, 109], [88, 74, 94], 0.32, 4.5, 0],
+  [-14.0, [9, 22, 51], [24, 42, 76], [38, 47, 76], 0.10, 4, 0],
+  [-17.5, [7, 13, 31], [16, 26, 49], [16, 26, 49], 0, 4, 0]];
+const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+// how far the eye has opened (main.js uses the same, so the colours above come out as they are written)
+export const nightOf = (deg) => Math.max(0, Math.min(1, (-deg - 1) / 9));
+export function duskExposure(deg) { const n = nightOf(deg); return 2.0 * (1 - n) + 1.25 * n; }
+const _tc = [0, 0, 0];
+function twilight(az, el, deg, hKm, out) {
+  const k = Math.max(-17.5, Math.min(4, deg)); let i = 0; while (i < TWI.length - 2 && TWI[i + 1][0] > k) i++; const A = TWI[i], B = TWI[i + 1], t = (A[0] - k) / (A[0] - B[0]), mx = (a, b) => a + (b - a) * t;
+  const e = Math.max(0, el) * 57.2958, hw = Math.exp(-e * (1 + hKm / 14) / 20), g = mx(A[4], B[4]) * Math.exp(-e / mx(A[5], B[5])) * Math.exp(-((az / 1.15) ** 2)) * (el < 0 ? Math.exp(el * 57.2958 / 5) : 1), pk = mx(A[6], B[6]) * Math.max(0, -Math.cos(az)) * Math.exp(-(((e - 11) / 5) ** 2)), sh = mx(A[6], B[6]) * 0.6 * Math.max(0, -Math.cos(az)) * Math.exp(-(((e - 2) / 5) ** 2));
+  const PINK = [206, 150, 170];
+  for (let c = 0; c < 3; c++) { const z = mx(lin(A[1][c]), lin(B[1][c])), h = mx(lin(A[2][c]), lin(B[2][c])), w = mx(lin(A[3][c]), lin(B[3][c])); let v = z + (h - z) * hw; v *= 1 - 0.45 * sh; v += (lin(PINK[c]) * 0.6 - v) * pk * 0.6; _tc[c] = v + (w - v) * g; }
+  // undo the picture's own processing (three.js' neutral tone mapping darkens the shadows), and the exposure
+  const m = Math.min(_tc[0], _tc[1], _tc[2]), m1 = m < 0.04 ? Math.sqrt(m / 6.25) : m + 0.04, q = (1 - 0.4 * Math.min(1, Math.max(0, -el * 57.2958 / 9))) / (duskExposure(k) * SUN_E * Math.PI); for (let c = 0; c < 3; c++) out[c] = (_tc[c] - m + m1) * q; return out;
 }
 // read the sky table on the CPU (for the lighting numbers)
 function skyAt(az, el, out) {
@@ -197,7 +228,7 @@ function upload() {
 }
 
 export const LIGHT = { sun: [1, 1, 1], sky: [0.4, 0.45, 0.52], elev: 0.5, night: 0, lum: 0.4 };
-const NIGHT_SKY = [0.03, 0.035, 0.05], NIGHT_FOG = [0.035, 0.04, 0.055], NIGHT_GND = [0.03, 0.025, 0.02];
+const NIGHT_SKY = [0.016, 0.021, 0.036], NIGHT_FOG = [0.010, 0.014, 0.026], NIGHT_GND = [0.015, 0.015, 0.018];
 // sunDir: where the sun is (world frame); hKm: the camera's height. Rebuilds what changed, then sets the shared
 // lighting numbers. Cheap when nothing moved.
 export function updateAtmosphere(U, sunDir, hKm) {
@@ -227,12 +258,15 @@ export function updateAtmosphere(U, sunDir, hKm) {
     for (let i = 0; i < 16; i++) { skyAt(((i + 0.5) / 16) * Math.PI, el, s); for (let c = 0; c < 3; c++) E[c] += s[c] * w; }
     wsum += w * 16;
   }
-  for (let i = 0; i < 16; i++) { skyAt(((i + 0.5) / 16) * Math.PI, 0.02, s); for (let c = 0; c < 3; c++) H[c] += s[c] / 16; }
-  const night = Math.max(0, Math.min(1, (-elev * 180 / Math.PI - 1) / 9));   // the lamps' world: from 1 deg below the horizon to 10
+  { const i0 = Math.round(7 * Math.max(0, Math.min(1, (2 - elev * 57.2958) / 4)));   // (in the evening the haze has the colour of the sky away from the sunset: blue all round, not pink)
+    for (let i = i0; i < 16; i++) { skyAt(((i + 0.5) / 16) * Math.PI, 0.02, s); for (let c = 0; c < 3; c++) H[c] += s[c] / (16 - i0); } }
+  const night = nightOf(elev * 180 / Math.PI);   // the lamps' world: from 1 deg below the horizon to 10
   for (let c = 0; c < 3; c++) {
     const sun = SUN_E * tS[c] * soft, skyE = SUN_E * Math.PI * (E[c] / wsum);
     LIGHT.sun[c] = sun; LIGHT.sky[c] = skyE + NIGHT_SKY[c] * night;
   }
+  // what the evening sky lights turns blue-grey, not blue: the eye, used to the blue all round, takes half of it away again
+  { const q = Math.max(0, Math.min(1, (4 - elev * 57.2958) / 5)) * 0.55, g = 0.2126 * LIGHT.sky[0] + 0.7152 * LIGHT.sky[1] + 0.0722 * LIGHT.sky[2]; for (let c = 0; c < 3; c++) LIGHT.sky[c] += (g * [0.97, 1.0, 1.10][c] - LIGHT.sky[c]) * q; }
   U.sunCol.value.setRGB(...LIGHT.sun); U.skyCol.value.setRGB(...LIGHT.sky);
   // the ground's bounce: its albedo times the light falling on it
   U.gndCol.value.setRGB(...[0, 1, 2].map((c) => 0.2 * (LIGHT.sun[c] * Math.max(0, muS) + LIGHT.sky[c]) + NIGHT_GND[c] * night));

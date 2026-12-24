@@ -64,18 +64,18 @@ export function buildSky() {
           }
         }
         // night sky, built like the real one seen from a city airport or an airliner:
-        //  - a deep navy zenith fading to a brighter horizon; over a city the lower sky glows dull orange-pink with the
-        //    city's light scattered back by the air (skyglow), which also hides the faint stars low down
+        //  - deep navy, a little lighter towards the horizon (atmosphere.js: twilight()), after more than an hour of evening
+        //    blue; the city's own glow is only a thin pale band low on the horizon, and hides the faintest stars there
         //  - airglow: a faint green band ~10 degrees above the horizon (the upper atmosphere's own light)
         //  - stars at their real spread of brightness (a few bright ones, many faint), with their colours (blue-white
         //    to orange), a gentle twinkle near the horizon, dimmed by the thicker air low down
         //  - the Milky Way as a faint, dusty band across the sky, washed out by the city glow
         //  - the Moon: a small sharp disc with its phase and a soft halo
         float yy = max(y, 0.0);
-        vec3 nc = mix(vec3(0.016, 0.017, 0.026), vec3(0.0035, 0.0055, 0.014), smoothstep(0.0, 0.55, yy));
+        vec3 nc = vec3(0.0); float dark = 1.0 - smoothstep(-0.265, -0.115, sunDir.y);   // stars: the first few with the sun 7 degrees down, all of them at 15
         float glow = exp(-yy * 9.0) * (1.0 - 0.8 * rain);   // skyglow from the city below, strongest at the horizon
-        nc += vec3(0.11, 0.06, 0.035) * glow * 0.75 + vec3(0.03, 0.02, 0.018) * exp(-yy * 2.5) * (1.0 - 0.5 * rain);
-        nc += vec3(0.004, 0.011, 0.006) * exp(-pow((yy - 0.17) / 0.07, 2.0));   // airglow
+        c += vec3(0.020, 0.017, 0.016) * exp(-yy * 24.0) * (1.0 - 0.8 * rain) * night * exp(-max(camPos.y, 0.0) / 2500.0);
+        nc += vec3(0.0010, 0.0028, 0.0020) * dark * exp(-pow((yy - 0.17) / 0.07, 2.0));   // airglow
         float ext = smoothstep(0.0, 0.25, yy);   // atmospheric extinction low down
         // stars: two grids of cells, each may hold one star at a random spot; brightness from a magnitude law
         for (int L = 0; L < 2; L++) {
@@ -86,7 +86,7 @@ export function buildSky() {
             vec3 off = (vec3(h(cell + 1.3), h(cell + 2.7), h(cell + 4.1)) - 0.5) * 0.7;
             float dist = length(f - off);
             float mag = pow(h(cell + 9.0), L == 0 ? 2.2 : 1.2) * 6.0 + (L == 0 ? -1.0 : 2.0);   // brighter few, many faint
-            float lum = pow(10.0, -0.4 * mag) * 2.2 * ext * (1.0 - 0.75 * glow);
+            float lum = pow(10.0, -0.4 * mag) * 2.2 * ext * (1.0 - 0.75 * glow) * mix(step(mag, 1.2) * smoothstep(0.0, 0.25, dark) * 0.7, 1.0, dark * dark);
             float tw = 1.0 + 0.35 * (1.0 - smoothstep(0.05, 0.35, yy)) * sin(time * (9.0 + 9.0 * h(cell + 5.0)) + 40.0 * h(cell));
             float k = h(cell + 6.0); vec3 sc = k < 0.15 ? vec3(0.7, 0.8, 1.0) : k < 0.7 ? vec3(1.0, 0.98, 0.95) : k < 0.9 ? vec3(1.0, 0.9, 0.72) : vec3(1.0, 0.72, 0.5);
             float core = exp(-dist * dist * (L == 0 ? 60.0 : 140.0));
@@ -96,7 +96,7 @@ export function buildSky() {
         // the Milky Way
         vec3 mwN = normalize(vec3(0.35, 0.55, 0.76)); float b = dot(d, mwN);
         float band = exp(-b * b / 0.018) * (0.55 + 0.45 * fbm(d.xz * 9.0 + d.y * 4.0)) * (1.0 - 0.8 * smoothstep(0.6, 0.85, fbm(d.xy * 14.0 + 3.0)));
-        nc += vec3(0.012, 0.012, 0.016) * band * ext * (1.0 - 0.8 * glow);
+        nc += vec3(0.010, 0.011, 0.016) * dark * band * ext * (1.0 - 0.8 * glow);
         // the Moon (a waxing gibbous) and its halo
         vec3 mDir = normalize(vec3(-0.42, 0.38, -0.82)); float md = acos(clamp(dot(d, mDir), -1.0, 1.0));
         vec3 mU = normalize(cross(mDir, vec3(0.0, 1.0, 0.0))); float mx = dot(d - mDir, mU) / 0.0048;
