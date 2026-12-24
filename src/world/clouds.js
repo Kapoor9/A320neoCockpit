@@ -42,6 +42,11 @@ const FIELD = /* glsl */`
 uniform highp sampler3D nTex, vTex; uniform sampler2D wTex; uniform vec4 cl;   // base height, thickness, how much cumulus, how much deck
 float gDeck = 1e9;   // metres above the closed deck
 const float SPAN = ${f1(SPAN)};
+// The noise tile is laid in tilted: a level slice through it then never meets the same spot twice in a row (laid straight, the
+// billows came back every 1.5 km, north and east, and small clouds stood in rows). Whole numbers in the x and z columns: it
+// still fits together at the edge of the 32 km tile.
+const mat3 N11 = mat3(4.0, 9.0, 4.0, -8.6, 0.8, 6.8, 5.0, -6.0, 7.0), N21 = mat3(11.0, 16.0, -8.0, -5.3, 12.2, 16.2, 17.0, -6.0, 10.0),
+  N66 = mat3(42.0, 41.0, 30.0, -43.6, 9.3, 48.7, 26.0, -51.0, 33.0), N31 = mat3(7.0, 29.0, -7.0, -9.1, 8.9, 28.3, 29.0, -4.0, 11.0);
 const float A1 = 100.0, OUT = ${f1(RNG)};
 // metres to the grown shape's surface (positive inside; -OUT: further than the table knows)
 float outline(vec3 p){
@@ -50,14 +55,14 @@ float outline(vec3 p){
   return e;
 }
 // bent and torn on the scale of hundreds of metres: no round balls, no two sides alike
-vec3 torn(vec3 p, float lod){ vec4 n = textureLod(nTex, p / ${f1(SPAN / 11)} + 0.37, lod); return p + (n.abr - 0.5) * vec3(330.0, 190.0, 330.0) * smoothstep(-40.0, 420.0, p.y - cl.x); }
+vec3 torn(vec3 p, float lod){ vec4 n = textureLod(nTex, N11 * (p / SPAN) + 0.37, lod); return p + (n.abr - 0.5) * vec3(330.0, 190.0, 330.0) * smoothstep(-40.0, 420.0, p.y - cl.x); }
 float gThick = 1.0;   // the inside is never even: thick here, thin there, light coming through
 float body(vec3 p, float v, float lod){   // with the billows
-  float b = p.y - cl.x; vec4 n = textureLod(nTex, p / ${f1(SPAN / 21)}, lod); float w = n.r - 0.5 + (n.a - 0.5) * 0.45; gThick = 0.03 + 1.25 * smoothstep(0.36, 0.64, n.a * 0.65 + n.r * 0.35);
+  float b = p.y - cl.x; vec4 n = textureLod(nTex, N21 * (p / SPAN), lod); float w = n.r - 0.5 + (n.a - 0.5) * 0.45; gThick = 0.03 + 1.25 * smoothstep(0.36, 0.64, n.a * 0.65 + n.r * 0.35);
   return min(v + w * 2.0 * A1, b * 1.3 + (n.a - 0.5) * 110.0);   // the base is nearly flat: that is where the rising air reaches its dew point
 }
 float fine(vec3 p, float e, float t){   // and the small ones, down to wisps next to you
-  float h = clamp((p.y - cl.x) / 600.0, 0.0, 1.0), lod = clamp(log2(t * 0.0030 / 3.9), 0.0, 5.0); vec4 n = textureLod(nTex, p / ${f1(SPAN / 66)}, lod);
+  float h = clamp((p.y - cl.x) / 600.0, 0.0, 1.0), lod = clamp(log2(t * 0.0030 / 3.9), 0.0, 5.0); vec4 n = textureLod(nTex, N66 * (p / SPAN), lod);
   e += (mix(n.b, n.g, 0.35 + 0.65 * h) - 0.5) * mix(100.0, 34.0, smoothstep(2500.0, 16000.0, t));   // torn wisps low down, firm cauliflower above
   gThick *= 0.10 + 1.7 * smoothstep(0.40, 0.64, n.a * 0.5 + n.b * 0.5);   // knots and hollows inside
   if (t < 1600.0) { vec4 k = textureLod(nTex, p.zxy / ${f1(SPAN / 220)}, clamp(log2(t * 0.0018 / 1.16), 0.0, 6.0)); e += (mix(k.b, k.g, 0.5) - 0.5) * 52.0 * (1.0 - smoothstep(500.0, 1600.0, t)); }
@@ -110,7 +115,7 @@ void main(){
   if (maskOn > 0.5 && texture2D(mask, px / full).r > 0.996) return;   // behind the instrument panel: nobody sees it
   float j = ign(gl_FragCoord.xy), T = 1.0, D = 0.0, mu = dot(rd, sunDir), t = t0 + j * (4.0 + t0 * 0.004), t9 = t; vec3 L = vec3(0.0); bool in9 = false; vec2 q = vec2(0.0); float crisp = 0.0;
   for (int i = 0; i < 160; i++) {
-    float left = steps - float(i), jj = fract(j + float(i) * 0.61803); if (left < 1.0 || t > t1 || T < 0.03) break;
+    float left = steps - float(i), jj = fract(j + float(i) * 0.61803); if (left < 1.0 || t > t1 || T < 0.015) break;
     // the shortest step worth taking at this distance; should the steps run low, they stretch, so the far end is always reached
     float least = max(6.0 + t * 0.0045, (t1 - t) / left * smoothstep(0.40, 0.05, left / steps)), loose = A1 * 1.6 + 130.0; vec3 p = ro + rd * t; float v = outline(p);
     // clear air: stride on, as far as the nearest cloud allows
@@ -125,7 +130,7 @@ void main(){
     // far off, a cloud is thinner than a step: its edge is spread as wide as the step, or one ray would hit it and the next miss (speckle)
     float soft = 26.0 + min(t * 0.005, 60.0), wd = clamp(t * 0.0026 - 8.0, 0.0, 60.0), x = extinction(e + wd, p.y, soft + 2.0 * wd) * mix(1.0, 1.7, smoothstep(1500.0, 7000.0, t));
     // the veil: thin torn mist hanging round the firm cloud
-    if (e < 40.0 && T > 0.15) { float k = smoothstep(-130.0, 10.0, mist); k *= k; if (k > 0.02) { vec4 n = textureLod(nTex, p.yzx / ${f1(SPAN / 31)}, lod); x += k * smoothstep(0.50, 0.74, n.b * 0.6 + n.a * 0.4) * 0.010; } }
+    if (e < 40.0 && T > 0.15) { float k = smoothstep(-130.0, 10.0, mist); k *= k; if (k > 0.02) { vec4 n = textureLod(nTex, N31 * (p / SPAN), lod); x += k * smoothstep(0.50, 0.74, n.b * 0.6 + n.a * 0.4) * 0.010; } }
     if (x < 0.0002) { t += max(least, 16.0 + t * 0.005 + max(-e * 0.4, 0.0)) * (0.7 + 0.6 * jj); continue; }
     float dt = max(least, min(0.45 / x, e < 0.0 ? 40.0 : 7.0 + e * 0.5)) * (0.7 + 0.6 * jj);   // in cloud: short steps through its skin, then about 0.45 of an optical depth each
     q = depthTo(p + sunDir * 130.0); gNear = 1.0 - smoothstep(250.0, 1500.0, t);
@@ -157,7 +162,7 @@ void main(){
   // what the past may look like here: within the spread of this frame's rays round this very pixel (smoothly from pixel to pixel, no 3 x 3 blocks)
   { vec4 m0 = vec4(0.0), m1 = vec4(0.0); vec2 z = 1.0 / vec2(sz); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec4 s = texture(mC, mu + vec2(float(x), float(y)) * z); m0 += s; m1 += s * s; } m0 /= 9.0; vec4 sd = sqrt(max(m1 / 9.0 - m0 * m0, 0.0)); a = min(m0 - 1.5 * sd, soft); b = max(m0 + 1.5 * sd, soft); }
   vec4 g = (b - a) * 0.10 + 0.006; vec4 hh = clamp(h, a - g, b + g); if (h.a > 0.01) hd *= hh.a / h.a;
-  float n = fresh ? mix(0.42, 0.13, smoothstep(2500.0, 9000.0, d)) : mix(0.24, 0.025, smoothstep(120.0, 1100.0, d)); 
+  float n = fresh ? mix(0.22, 0.11, smoothstep(2500.0, 9000.0, d)) : mix(0.24, 0.025, smoothstep(120.0, 1100.0, d)); 
   { vec4 z = abs(h - hh); float rj = smoothstep(0.03, 0.22, max(z.a, max(z.r, max(z.g, z.b)) * 0.7)); n = max(n, rj * 0.75); if (rj > 0.3) fresh = false; }   // just uncovered: the past knows nothing about it
   oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
 // the air right at your eye: what the cloud you are in looks like close by, and how thick it is. One pixel; the aircraft's
@@ -180,7 +185,10 @@ const OUT_VS = 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl
 const OUT_FS = /* glsl */`precision highp float; varying vec2 vUv; uniform sampler2D cC, cD, lamp; uniform float lampOn; uniform mat4 rays; uniform vec3 fwd; uniform vec2 pz;
 vec4 cub(sampler2D s, vec2 uv){ vec2 z = vec2(textureSize(s, 0)), p = uv * z, c = floor(p - 0.5) + 0.5, f = p - c, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2, a = (c - 1.0) / z, b = (c + w2 / w) / z, d = (c + 2.0) / z;   // Catmull-Rom: keeps edges crisp
   vec4 r = texture2D(s, vec2(b.x, a.y)) * w.x * w0.y + texture2D(s, vec2(a.x, b.y)) * w0.x * w.y + texture2D(s, b) * w.x * w.y + texture2D(s, vec2(d.x, b.y)) * w3.x * w.y + texture2D(s, vec2(b.x, d.y)) * w.x * w3.y; return max(r / (w.x * w0.y + w0.x * w.y + w.x * w.y + w3.x * w.y + w.x * w3.y), 0.0); }
-void main(){ vec4 c = cub(cC, vUv); vec3 g = vec3(0.0); if (lampOn > 0.5) { vec2 z = 1.0 / vec2(textureSize(lamp, 0)); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) g += texture2D(lamp, vUv + vec2(float(i), float(j)) * z * 1.34).rgb * (i == 0 ? 0.5 : 0.25) * (j == 0 ? 0.5 : 0.25); } if (c.a < 0.003 && dot(g, vec3(1.0)) < 0.0005) discard;
+void main(){ vec4 c = cub(cC, vUv);
+  // no lone grains: a pixel brighter or darker than all of its neighbours is noise, not cloud
+  { vec2 z = 1.5 / vec2(textureSize(cC, 0)); vec4 lo = vec4(1e3), hi = vec4(0.0); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) if (i != 0 || j != 0) { vec4 q = texture2D(cC, vUv + vec2(float(i), float(j)) * z); lo = min(lo, q); hi = max(hi, q); } c = clamp(c, lo, hi); }
+  vec3 g = vec3(0.0); if (lampOn > 0.5) { vec2 z = 1.0 / vec2(textureSize(lamp, 0)); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) g += texture2D(lamp, vUv + vec2(float(i), float(j)) * z * 1.34).rgb * (i == 0 ? 0.5 : 0.25) * (j == 0 ? 0.5 : 0.25); } if (c.a < 0.003 && dot(g, vec3(1.0)) < 0.0005) discard;
   // drawn at the cloud's own distance: whatever is nearer (your wing, a tower, another aircraft) stands in front of it
   float d = max(texture2D(cD, vUv).r / max(c.a, 0.003), 70.0); if (c.a < 0.02) d = max(d, 200.0); vec4 q = rays * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); float zv = d * dot(normalize(q.xyz / q.w), fwd);
   gl_FragDepth = clamp((pz.x * zv + pz.y) / zv * 0.5 + 0.5, 0.0, 1.0); gl_FragColor = vec4(c.rgb + g, clamp(c.a, 0.0, 1.0)); }`;
@@ -208,7 +216,7 @@ export class Clouds {
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'clouds', vertexShader: OUT_VS, fragmentShader: OUT_FS, uniforms: this.uOut, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'clouds'; scene.add(this.mesh);
   }
-  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.52 : 0.40; this.qMarch.material.uniforms.steps.value = hi ? 104 : 80; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
+  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.72 : 0.48; this.qMarch.material.uniforms.steps.value = hi ? 128 : 84; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
 
   // ---- the same outline on the CPU: for the aircraft (rough air, shade), the rain and to know whether a cloud is near
   at(x, y, z) {   // metres inside (negative: outside), and how far the nearest one is
@@ -241,7 +249,8 @@ export class Clouds {
       const all = !this.baked, u = this.qBake.material.uniforms; for (let k = 0; k < (all ? 6 : 2) && this.lay < LH; k++) { u.lay.value = (this.lay + 0.5) / LH; r.setRenderTarget(this.lRT, this.lay); this.qBake.render(r); this.lay++; if (this.lay === LH) { u.lay.value = -1; r.setRenderTarget(this.sRT); this.qBake.render(r); this.baked = true; } }
       if (!this.baked) { this.uOut.cC.value = this.uOut.cC.value || this.blank(); return done(); } U.cMap.value = this.sRT.texture; U.cOn.value = 1; }
     // sizes: kept through small changes of the screen's own resolution (nothing here needs them to match)
-    { const W = r.domElement.width * this.scale, H = r.domElement.height * this.scale; if (!this.A || Math.abs(W / this.full.x - 1) > 0.18 || Math.abs(H / this.full.y - 1) > 0.18 || Math.abs(W / H - this.full.x / this.full.y) > 0.02) {
+    { const g = this.scale * (this.grow || 1), W = r.domElement.width * g, H = r.domElement.height * g;   // (grow: the screen's own resolution may drop to keep up; the clouds' does not)
+      if (!this.A || Math.abs(W / this.full.x - 1) > 0.12 || Math.abs(H / this.full.y - 1) > 0.12 || Math.abs(W / H - this.full.x / this.full.y) > 0.02) {
       const w = Math.max(16, Math.round(W / 3)), h = Math.max(16, Math.round(H / 3)), O = { type: THREE.HalfFloatType, depthBuffer: false, count: 2 }; for (const t of [this.M, this.A, this.B, this.lRT2]) t?.dispose();
       this.full.set(w * 3, h * 3); this.M = new THREE.WebGLRenderTarget(w, h, O); this.A = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.B = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.lRT2 = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false }); this.keep = 0; } }
     // the camera, always as if it stood at the origin: kilometres out, nothing jitters

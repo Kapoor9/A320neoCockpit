@@ -491,7 +491,7 @@ renderer.setAnimationLoop(() => {
     // again only while there is time to spare, and not straight back to a size that has just proved too much
     let want = dynScale; if (frameMs > 21.5 && dynScale > 0.85) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(0.85, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
     else if (frameMs < 17.6 && dynScale < 1 && now - dynUp > 6000) { if (now > dynCapT) dynCap = 1; want = Math.min(dynCap, dynScale + 0.05); if (want < dynScale + 0.03) want = dynScale; dynUp = now; }
-    if (want !== dynScale) { dynScale = want; setQuality(true); } }
+    if (want !== dynScale) { dynScale = want; if (world.clouds) world.clouds.grow = 1 / dynScale; setQuality(true); } }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) { contentChanged(); AO.moved = true; } if (stick.on || stick.x || stick.y) AO.moved = true;
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
@@ -594,7 +594,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-i';
+{ const BUILD = '24-Dec-j';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

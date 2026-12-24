@@ -55,6 +55,7 @@ export class Weather {
     this.above = this.above ? y0 > c.base + (c.top - c.base) * 0.25 : y0 > c.base + (c.top - c.base) * 0.35;   // (the change of air happens out of sight, in the thick of the cloud)
     if (this.above !== this._ab) { this._ab = this.above; if (T.vis < 60 && T.cov > 0.8) { c.vis = this.above ? 60 : T.vis; } }
     const visT = this.above && T.cov > 0.8 ? 60 : T.vis; if (visT !== T.vis) c.vis = visT;
+    if (Math.abs(c.vis - visT) < 0.05) c.vis = visT;   // arrived. (Left creeping up on it, the whole sky was rebuilt every frame for minutes: 90 ms each)
     if (Math.abs(c.vis - (this._vis ?? -1)) > Math.max(0.3, c.vis * 0.25) || (Math.abs(c.vis - visT) < 0.05 && this._vis !== visT)) { this._vis = c.vis; if (T.fog) setVisibility(c.vis); else if (R > 0 && !this.above) { setRainVis(c.vis); this._rv = true; } else { if (this._rv) { this._rv = false; setFog(0); } setVisibility(c.vis); } }
     const fogT = T.fog || 0; if (this._fog !== fogT) { this._fog = fogT; if (R > 0 && !this.above) { setRainVis(c.vis); this._rv = true; } else { setFog(fogT); this._rv = false; } U.fogDen.value = fogT ? 2.13 / (fogT * 1000) : 0.00019; }   // fog arrives at once (and lights glow in it at night)
     // it never falls evenly: it swells and eases over half a minute or so
