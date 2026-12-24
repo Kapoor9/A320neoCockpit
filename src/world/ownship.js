@@ -8,7 +8,7 @@
 // It also gives the cockpit its feel: the ride through the oleos, a shake that grows with speed on the ground,
 // buffet, the touchdown, tyre rumble, runway-light thumps and the wind.
 import { STANDS, OWN_STAND, RUNWAYS, ARR, DEP, PLACE, pushFace, runwayEnd } from './airport.js';
-import { FlightModel, REF } from './flight.js';
+import { FlightModel, REF, thrustFrac } from './flight.js';
 import { Nav, dist } from './nav.js';
 import { Autopilot } from './autopilot.js';
 import { applyPreset } from '../cockpit/sim/presets.js';
@@ -106,7 +106,7 @@ export class Ownship {
   }
   engineThrust() {   // newtons per engine at rest at sea level, from its N1 (negative in reverse)
     const T = [0, 1].map((i) => { const E = this.sys.s?.eng?.[i]; if (!E || (!E.running && E.n1 < 15)) return 0;
-      const f = 0.035 + 0.965 * Math.pow(Math.max(0, (E.n1 - 19.6) / 80.4), 1.75); return ((E.revPos ?? 0) >= 0.99 ? -0.35 : 1) * TMAX * f; });
+      const rv = (E.revPos ?? 0) >= 0.99, f = rv ? 0.035 + 0.965 * Math.pow(Math.max(0, (E.n1 - 19.6) / 80.4), 1.75) : thrustFrac(E.n1); return (rv ? -0.35 : 1) * TMAX * f; });
     // TAXI (on the ground, below ~40 kt, forward thrust): (1) idle holds the taxi speed - whatever runs, one engine or
     // two, idle just balances the tyres' rolling drag once moving; (2) a push to the spool-up setting (25 % N1) eases the
     // aircraft off gently and reaches ~20 kt in ~35 s on both engines (~40 s on one). Fades out by 40 kt, so take-off,
@@ -228,7 +228,7 @@ export class Ownship {
       T.set('flaps.lever', 0); T.set('gear.lever', 1); T.set('thrust.lever1', 0); T.set('thrust.lever2', 0); this.say('Back at the gate, cold & dark.');
     }
     this.m = this.fm.mainGear(); this.hdg = this.fm.info().hdg; this.u = 0; this.groundY = 0;
-    const pp = this.fm.pose(); this.nav.place(pp.e, pp.n); this.ap.lat = this.ap.vert = null; this.ap.vertArm.clear(); this.ap.latArm = null;
+    const pp = this.fm.pose(); this.nav.place(pp.e, pp.n); this.ap.reset();
   }
   // what you feel and hear: a shake that grows with speed on the ground (runway smoother than taxiways), a kick at
   // touchdown, buffet near the stall and with speed brakes or the gear in transit; tyre rumble, light thumps, wind

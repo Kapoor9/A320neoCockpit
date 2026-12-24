@@ -10,7 +10,7 @@
 //  * Fly-by-wire (Airbus normal law): the sidestick asks for load factor in pitch (neutral stick holds the flight
 //    path, trim is automatic) and roll rate in roll (neutral stick holds the bank up to 33 degrees); protections for
 //    pitch attitude (+30 / -15), bank (67), angle of attack and overspeed; turn coordination and a yaw damper. On the
-//    ground the stick moves the surfaces directly (ground mode), blending into flight mode after lift-off.
+//    ground the stick moves the surfaces directly, then asks for a pitch rate to rotate, blending into flight mode in the air.
 //
 // Numbers are of the A320 class (64 t, wing 122.6 m², span 35.8 m, chord 4.19 m), chosen so the aircraft rotates
 // near 140 kt with CONF 1+F, climbs about 2500-3500 ft/min at take-off thrust and approaches at about 135 kt in CONF FULL.
@@ -58,6 +58,11 @@ export function groundHeight(n, e, rough = 1) {
   return rough * (0.0035 * Math.sin(n * 0.71 + e * 0.37) + 0.0025 * Math.sin(n * 1.93 - e * 1.21) + 0.0018 * Math.sin(n * 4.3 + e * 3.1));
 }
 
+// share of the engine's rated static thrust at a given N1. Up to ~58 % it follows the taxi and approach settings; above, the
+// LEAP's climb, flex and take-off ratings (about 90 kN at the CL detent, 100 kN flex, 113 kN TOGA)
+export function thrustFrac(n1) {
+  const b = Math.max(0, Math.min(1, (n1 - 58) / 18)); return (0.035 + 0.965 * Math.pow(Math.max(0, (n1 - 19.6) / 80.4), 1.75)) * (1 + 0.25 * b * b * (3 - 2 * b));
+}
 export class FlightModel {
   // pos: nose-wheel contact point (E, N) on the ground and true heading (degrees)
   constructor(e, n, hdg) { this.reset(e, n, hdg); }
@@ -195,37 +200,63 @@ export class FlightModel {
     if (!onGround && this.mode === 'ground' && this.airT > 0.2) this.mode = 'flight';
     this.blend = approach(this.blend, this.mode === 'flight' ? 1 : 0, 0.2, dt);
     // ---- pitch
+    // Three laws, as in the neo:
+    //  * on the ground at low speed the stick moves the elevator directly;
+    //  * rotation law (from about 80 kt until just after lift-off): the stick asks for a pitch RATE, so the same pull gives
+    //    the same rotation at any weight or speed; near the ground it eases off before the tail would touch;
+    //  * in flight, C*: the stick asks for a mix of pitch rate (which dominates at low speed) and load factor (at high
+    //    speed), with automatic trim. Let go and the nose stays where it is while the flight path catches up with it.
+    // The C* demand is held through its integral: X = (V x flight path + VCO x attitude) / (V + VCO), so nothing sags.
     const deDirect = -sy * 30 * D2R;
-    // flight path: neutral stick holds it (the reference only moves with the stick), which is what the load-factor law
-    // does in the real aircraft; the stick asks for load factor, turned into a rate of change of the flight path
-    const gam = V > 5 ? Math.asin(clamp(-this.vel[2] / V, -1, 1)) : 0;
-    if (this.blend < 0.05 || this.gamRef == null) this.gamRef = gam;
+    const gam = V > 5 ? Math.asin(clamp(-this.vel[2] / V, -1, 1)) : 0, VCO = 125 + 450 * (1 - this.blend);   // VCO: the crossover speed of C* (m/s); just after lift-off attitude rules
     const phc = Math.abs(phi) < 33 * D2R ? phi : Math.sign(phi) * 33 * D2R;
+    const flyAp = inp.ap && inp.ap.gamma != null && this.mode === 'flight';
+    const X = flyAp ? gam : (V * gam + VCO * theta) / (V + VCO);
+    if (!flyAp && this.gamRef != null && this.vco) this.gamRef += X - (V * gam + this.vco * theta) / (V + this.vco); this.vco = VCO;   // (the mix changes as it blends: the error does not)
+    if (flyAp !== this.wasAp || this.gamRef == null) { this.gamRef = X; this.wasAp = flyAp; }
+    // on the ground: rotating (pulling) or not; after touchdown the nose is let down gently unless you hold it up
+    const landed = this.mode === 'flight' && onGround, rollOut = landed || (onGround && this.derot);
+    this.derot = rollOut && !this.wow[0];
+    const rotOn = onGround && !rollOut && ias * KT > 80 && (sy > 0.015 || theta > 1.5 * D2R);
+    const free = this.mode === 'ground' && !onGround;   // the first instant after lift-off
+    this.fbw = approach(this.fbw ?? 0, this.mode === 'flight' || rotOn || this.derot || free ? 1 : 0, 4, dt);
     const dnz = sy >= 0 ? 1.5 * sy : 2.0 * sy;                                    // load factor demand: -1 ... +2.5 g
-    const gdot = (G * dnz) / Vs;
-    if (inp.ap && inp.ap.gamma != null && this.mode === 'flight') this.gamRef = approach(clamp(this.gamRef, gam - 6 * D2R, gam + 6 * D2R), inp.ap.gamma, (inp.ap.gRate ?? 1.4) * D2R, dt);   // autopilot: flies a flight path
-    else this.gamRef = clamp(this.gamRef + gdot * dt, gam - 6 * D2R, gam + 6 * D2R);
-    let qCmd = (0.9 * (this.gamRef - gam) + gdot) * Math.cos(phi) + (G / Vs) * Math.sin(phc) * Math.tan(phc);
-    // protections: pitch attitude, angle of attack (alpha prot / alpha max), overspeed; while one acts the flight
-    // path reference follows the aircraft so nothing winds up
+    const qRot = sy * 11 * D2R, qFly = (G * dnz) / Vs;                             // rotation: 3 deg/s at about a quarter of the travel
+    let qStick = qRot + (qFly - qRot) * this.blend;                                // blended over 5 s after lift-off, continuous in the stick
+    if (this.derot) qStick = sy > 0.02 ? sy * 8 * D2R : -1.6 * D2R + sy * 6 * D2R;
+    let qCmd;
+    if (flyAp) {   // autopilot: flies a flight path (its rate is fed forward so it tracks without lag)
+      const was = this.gamRef; this.gamRef = approach(clamp(this.gamRef, gam - 4 * D2R, gam + 4 * D2R), inp.ap.gamma, (inp.ap.gRate ?? 1.4) * D2R, dt);
+      const ff = clamp((this.gamRef - was) / Math.max(dt, 1e-4), -0.03, 0.03); qCmd = (0.8 * (this.gamRef - gam) + 0.6 * ff) * Math.cos(phi);
+    } else if (onGround || free) { this.gamRef = X; qCmd = qStick; }                // rate only: nothing to hold yet
+    else { this.gamRef = clamp(this.gamRef + qStick * dt, X - 5 * D2R, X + 5 * D2R); qCmd = (0.9 * (this.gamRef - X) + qStick) * Math.cos(phi); }
+    if (!onGround) qCmd += (G / Vs) * Math.sin(phc) * Math.tan(phc);
+    // protections: pitch attitude, angle of attack (alpha prot / alpha max), overspeed; while one acts the reference
+    // follows the aircraft so nothing winds up
     let prot = false;
     const lim = (v) => { if (v < qCmd) { qCmd = v; prot = true; } }, limLo = (v) => { if (v > qCmd) { qCmd = v; prot = true; } };
-    if (theta > 25 * D2R) lim((30 * D2R - theta) * 0.8);
-    if (theta < -12 * D2R) limLo((-15 * D2R - theta) * 0.8);
-    const fi = Math.min(4, Math.round(this.flaps)), aStall = CONF[fi].amax * D2R, aProt = aStall - 3 * D2R, aMax = aStall - 1 * D2R;
-    if (alpha > aProt - 1.5 * D2R) lim((aProt + (aMax - aProt) * Math.max(0, sy) - alpha) * 1.6);
-    if (ias * KT > 355) limLo((ias * KT - 355) * 0.002);
-    if (prot) this.gamRef = gam;
+    if (onGround && theta > 6 * D2R) lim((10.2 * D2R - theta) * 1.2);              // tail strike protection
+    const thMax = (ias * KT < 160 && this.flaps < 3.5 ? 25 : this.flaps >= 3.5 ? 20 : 30) * D2R;   // pitch limit, less at low speed
+    if (theta > thMax - 6 * D2R) lim((thMax - theta) * 0.8);
+    if (theta < -9 * D2R) limLo((-15 * D2R - theta) * 0.8);
+    const f0 = Math.min(4, Math.floor(this.flaps)), f1 = Math.min(4, f0 + 1), aStall = (CONF[f0].amax + (CONF[f1].amax - CONF[f0].amax) * (this.flaps - f0)) * D2R, aProt = aStall - 3 * D2R, aMax = aStall - 1 * D2R;
+    if (!onGround) {   // alpha protection: the stick then asks for an angle of attack, from alpha prot (neutral) to alpha max (full back)
+      const aT = aProt + (aMax - aProt) * clamp(sy / 0.5, 0, 1), aDot = q - (G / Vs) * (this.nz - Math.cos(gam) * Math.cos(phi));
+      if (alpha > aProt - 3 * D2R) { const v = (aT - alpha) * 0.9 - (aDot - q); if (v < qCmd) { qCmd = v; prot = alpha > aProt - 0.5 * D2R || prot; } }
+    }
+    this.aProt = aProt / D2R; this.aMaxD = aMax / D2R;
+    if (ias * KT > 356) limLo((ias * KT - 356) * 0.002);
+    if (prot) this.gamRef = X;
     const eq = qCmd - q;
-    this.iq = clamp(this.iq + eq * dt * this.blend, -0.6, 0.6);
+    this.iq = clamp(this.iq + eq * dt * this.fbw, -0.6, 0.6);
     const deLaw = -(2.6 * eq + 2.2 * this.iq);
     // auto-trim: the stabiliser slowly takes over what the integrator holds (flight mode only)
     if (this.blend > 0.99 && !onGround) {
       const d = clamp(this.iq * 0.3 * dt, -0.004 * dt, 0.004 * dt), ihN = clamp(this.ih - (1.6 * 2.2 * d) / 2.4, -11 * D2R, 4 * D2R);
       this.iq -= ((this.ih - ihN) * 2.4) / (1.6 * 2.2); this.ih = ihN;
     }
-    if (onGround && this.blend < 0.01) { this.ih = approach(this.ih, 0.5 * D2R, 0.5 * D2R, dt); this.iq = 0; }   // take-off trim: the aircraft stays on its wheels until you rotate
-    this.de = clamp(deDirect * (1 - this.blend) + deLaw * this.blend, -30 * D2R, 17 * D2R);
+    if (onGround && this.fbw < 0.01) { this.ih = approach(this.ih, 0.5 * D2R, 0.5 * D2R, dt); this.iq = 0; }   // take-off trim: the aircraft stays on its wheels until you rotate
+    this.de = clamp(deDirect * (1 - this.fbw) + deLaw * this.fbw, -30 * D2R, 17 * D2R);
     // ---- roll: rate demand, bank hold, 33 / 67 degree limits
     let pCmd = sx * 15 * D2R;
     if (inp.ap && inp.ap.bank != null && this.mode === 'flight') { this.phiRef = approach(this.phiRef, clamp(inp.ap.bank, -30 * D2R, 30 * D2R), 4 * D2R, dt); pCmd = clamp((this.phiRef - phi) * 1.0, -5 * D2R, 5 * D2R); }

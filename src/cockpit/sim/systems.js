@@ -31,7 +31,7 @@ export class Systems {
       tla: [0, 0], engStartedT: null, toConfigT: null,
       ap: { ap1: false, ap2: false, athr: false, cont: false, onceT: -99, athrOffT: -99 },
       // FCU: power-up state - speed, heading and V/S managed (dashes, dot), altitude 100 ft
-      fcuS: { spd: 100, hdg: 0, alt: 100, vs: 0, spdSel: false, hdgSel: false, vsSel: false, prevSpd: 0, prevHdg: 0, prevVs: 0, mach: false, trk: false, baro: [1013, 1013], std: [false, false], inHg: [false, false] },
+      fcuS: { spd: 100, hdg: 0, alt: 5000, vs: 0, spdSel: false, hdgSel: false, vsSel: false, prevSpd: 0, prevHdg: 0, prevVs: 0, mach: false, trk: false, baro: [1013, 1013], std: [false, false], inHg: [false, false] },
       rmp: [0, 1].map(() => ({ ch: 'VHF1', freq: { VHF1: [PLACE.freq.ground.padEnd(7, '0'), PLACE.freq.tower.padEnd(7, '0')], VHF2: ['121.500', '122.800'], VHF3: ['DATA', '131.725'], HF1: ['2.850', '3.016'], HF2: ['5.505', '6.604'] } })),
     };
     this.screensState = {};
@@ -174,6 +174,7 @@ export class Systems {
         let n1t = tla >= 0 ? 19.6 + (tla <= 22 ? tla / 22 * 61 : tla <= 33 ? 80.6 + (tla - 22) / 11 * 6.4 : 87 + (tla - 33) / 12 * 6) : (E.revPos >= 0.99 ? 19.6 + (-tla / 14) * 52 : 19.6);
         // A/THR active (levers between IDLE and the CL detent): it sets N1 between idle and the lever's own N1
         if (S.athrCmd != null && tla >= 0 && tla <= 25) n1t = 19.6 + Math.min(1, Math.max(0, S.athrCmd)) * (Math.min(tla, 22) / 22) * 61 + (tla > 22 ? Math.min(1, Math.max(0, S.athrCmd)) * (tla - 22) / 11 * 6.4 : 0);
+        if (S.athrToga && tla >= 0) n1t = 93;   // alpha floor / TOGA LK
         // the engine's own pace (the same spool the engine sound was tuned with, src/audio/leapEngine.js): slow and singing
         // from idle up to ~25 %, quick above; 'fast' (reverse, or a double-tap of Q on the ground) skips the slow band
         E.sp ??= { v: 0 }; const fast = !!E.fast || E.revPos > 0;

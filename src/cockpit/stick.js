@@ -73,8 +73,21 @@ export class Stick {
     const rate = (cur, tgt) => cur + Math.sign(tgt - cur) * Math.min(Math.abs(tgt - cur), dt * (tgt ? 2.2 : 4));
     this.kx = rate(this.kx, tx * 0.4); this.ky = rate(this.ky, ty * 0.35);
     const shape = (v) => { const a = Math.abs(v), d = 0.035; if (a < d) return 0; const n = (a - d) / (1 - d); return Math.sign(v) * GAIN * (0.15 * n + 0.85 * n * n * n); };   // very fine near the centre, stronger only near the edges
-    this.x = Math.max(-1, Math.min(1, (this.on ? shape(this.mx) : 0) + this.kx));
-    this.y = Math.max(-1, Math.min(1, (this.on ? shape(-this.my) : 0) + this.ky));
+    // A real stick springs back when your hand relaxes; a mouse pointer does not. So just after lift-off, and while the
+    // autopilot flies, a pointer left where it is counts as a relaxed hand: its deflection fades out and the aircraft holds
+    // the pitch and bank it has. Move the pointer and you fly on from there; past the centre it is the plain stick again.
+    const R = this.rest || (this.rest = { x: 0, y: 0, still: 0, px: 0, py: 0 }), mvd = Math.abs(this.mx - R.px) + Math.abs(this.my - R.py) > 0.012;
+    if (mvd) { R.still = 0; R.px = this.mx; R.py = this.my; } else R.still += dt;
+    if (!this.on) R.x = R.y = 0;
+    else {
+      const ap = !!this.apOn?.(), air = this.airTime?.() ?? 0;
+      if (ap && !this._ap) { R.x = this.mx; R.y = this.my; }
+      else if (air > 0.8 && air < 25 && R.still > 0.7) { const k = 1 - Math.exp(-dt / 0.8); R.x += (this.mx - R.x) * k; R.y += (this.my - R.y) * k; }
+      this._ap = ap;
+      if (!ap) for (const [a, m] of [['x', this.mx], ['y', this.my]]) if (R[a] * m <= 0) R[a] = 0; else if (Math.abs(R[a]) > Math.abs(m)) R[a] = m;
+    }
+    this.x = Math.max(-1, Math.min(1, (this.on ? shape(this.mx - R.x) : 0) + this.kx));
+    this.y = Math.max(-1, Math.min(1, (this.on ? shape(-(this.my - R.y)) : 0) + this.ky));
     if (this.on && this.px != null) this.dot.style.transform = `translate(${this.px}px, ${this.py}px)`;
     return this;
   }
