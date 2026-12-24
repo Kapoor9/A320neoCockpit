@@ -23,7 +23,8 @@ const LAMPS = /* glsl */`uniform float olOn, dusk; uniform vec3 olPos[10]; unifo
       float fw = max(dot(l, v), 0.0); c += spCol[i] * f * f / d2 * (1.1 + 2.2 * fw * fw * fw); }   // drops throw most of the light onwards: brightest looking into the beam
     c *= 0.012; for (int i = 0; i < 10; i++) { vec3 L = p - olPos[i]; float d2 = dot(L, L) + 0.6, k = (i > 4 && i < 8) ? 0.55 : 0.10; c += olCol[i] * k / d2 * exp(-d2 * 0.004); }
     c *= mix(0.05, 1.0, dusk); return c / (1.0 + 0.55 * max(c.r, max(c.g, c.b))); }`;   // strong light keeps its colour instead of burning out to white
-const DAY = 'uniform vec3 skyCol, ovcCol; uniform float night; vec3 dayCol(){ return (skyCol * 0.42 + ovcCol * 0.62) * (1.0 - night); }';
+const DAY = `uniform vec3 skyCol, ovcCol; uniform float night; uniform vec3 sunCol, sunDir; uniform float cloudSh; vec3 mist(){ return ((sunCol * (0.30 + 0.45 * max(sunDir.y, 0.0)) * smoothstep(-0.02, 0.06, sunDir.y) * cloudSh + skyCol) * 0.80) * (1.0 - night) + vec3(0.004); }
+  vec3 dayCol(){ return (skyCol * 0.42 + ovcCol * 0.62) * (1.0 - night); }`;
 const OWN = 'uniform mat4 ownInv; bool inOwn(vec3 p, float r){ vec3 q = (ownInv * vec4(p, 1.0)).xyz; return length(q.xy - vec2(0.0, 3.95)) < r && q.z > -5.2 && q.z < 31.0; }';
 
 const NP = 260;   // puffs of tyre smoke in the air at once, at most
@@ -31,7 +32,7 @@ const NF = 34000, NH = 7000;   // the most there can be; only as many as it take
 export class Rain {
   constructor(world) {
     this.world = world; this.group = new THREE.Group(); this.group.name = 'rain'; world.scene.add(this.group); this.drift = new THREE.Vector3(); this.last = new THREE.Vector3(1e9, 0, 0);
-    this.u = { time: U.time, camPos: U.camPos, skyCol: U.skyCol, fogCol: U.fogCol, ovcCol: U.ovcCol, night: U.night, dusk: U.dusk, olOn: U.olOn, olPos: U.olPos, olCol: U.olCol, spPos: U.spPos, spCol: U.spCol, spDir: U.spDir, spCone: U.spCone,
+    this.u = { time: U.time, camPos: U.camPos, skyCol: U.skyCol, sunCol: U.sunCol, sunDir: U.sunDir, cloudSh: U.cloudSh, fogCol: U.fogCol, ovcCol: U.ovcCol, night: U.night, dusk: U.dusk, olOn: U.olOn, olPos: U.olPos, olCol: U.olCol, spPos: U.spPos, spCol: U.spCol, spDir: U.spDir, spCone: U.spCone,
       amt: { value: 0 }, drift: { value: this.drift }, rel: { value: new THREE.Vector3(0, -9, 0) }, pxA: { value: 0.001 }, ownInv: { value: new THREE.Matrix4() }, own: { value: new THREE.Matrix4() }, spd: { value: 0 }, wetS: { value: 0 }, wnd: { value: new THREE.Vector2() }, fat: { value: 1 }, pool: U.pool };
     const mat = (vs, fs) => new THREE.ShaderMaterial({ uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, vertexShader: vs, fragmentShader: fs });
     const mesh = (g, m, order) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = order; o.visible = false; this.group.add(o); return o; };
@@ -77,7 +78,7 @@ export class Rain {
         vec3 q = vec3(w.x + out_ * age * (0.5 + 0.5 * k) + (seed.z - 0.5) * 0.4, max(0.04, 0.08 + up * age - 3.2 * age * age), w.z + 0.45 + spd * age * 0.72);
         float s = 0.10 + 1.5 * a; vec4 mv = viewMatrix * (own * vec4(q, 1.0)); mv.xy += vec2(position.x, position.y * 2.0 - 1.0) * s; vQ = vec2(position.x, position.y * 2.0 - 1.0); vS = seed.w; vL = k > 0.0 ? lamps((own * vec4(q, 1.0)).xyz, camPos) : vec3(0.0);
         vA = k * 0.42 * smoothstep(0.0, 0.05, a) * (1.0 - a) * (1.0 - a); gl_Position = vA > 0.002 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
-      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying vec3 vL; void main(){ float r = dot(vQ, vQ); if (r > 1.0) discard; float g = fract(sin(dot(floor(vQ * 9.0) + vS * 31.0, vec2(12.99, 78.23))) * 43758.5); float a = vA * (1.0 - r) * (1.0 - r) * (0.55 + 0.9 * g); gl_FragColor = vec4(dayCol() * 1.25 * a + vL * a * 0.8, a * mix(1.0, 0.25, night)); }`), 28);
+      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying vec3 vL; void main(){ float r = dot(vQ, vQ); if (r > 1.0) discard; float g = fract(sin(dot(floor(vQ * 9.0) + vS * 31.0, vec2(12.99, 78.23))) * 43758.5); float a = vA * (1.0 - r) * (1.0 - r) * (0.55 + 0.9 * g); gl_FragColor = vec4(mist() * a + vL * a * 0.8, a * mix(1.0, 0.25, night)); }`), 28);
     // touchdown smoke: a tyre meets the ground standing still and scuffs up to speed in a few tenths of a second, burning
     // rubber. The puffs are left where they were made, swell, roll and thin out in the wind
     const g = quad(); this.pf = { n: NP, i: 0, p: new THREE.InstancedBufferAttribute(new Float32Array(NP * 4).fill(-99), 4), v: new THREE.InstancedBufferAttribute(new Float32Array(NP * 4), 4), burn: [] }; g.setAttribute('aP', this.pf.p); g.setAttribute('aV', this.pf.v); g.instanceCount = NP;
@@ -90,7 +91,7 @@ export class Rain {
       }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying float vT; varying vec3 vL;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main(){ float r = length(vQ); if (r > 1.0) discard; vec2 q = vQ * 2.3 + vS * 40.0; float b = n(q + vT * 0.35) * 0.6 + n(q * 2.3 - vT * 0.3) * 0.4, a = vA * smoothstep(1.0, 0.15, r + (b - 0.5) * 0.9) * (0.45 + b); a = min(a, 0.85); if (a < 0.003) discard;
-        vec3 c = dayCol() * vec3(0.96, 0.99, 1.04) * (0.78 + 0.34 * b + 0.18 * vQ.y); gl_FragColor = vec4(c * a + vL * a * 0.9, a * mix(1.0, 0.6, night)); }`), 27);
+        vec3 c = mist() * vec3(0.96, 0.98, 1.02) * (0.78 + 0.34 * b + 0.18 * vQ.y); gl_FragColor = vec4(c * a + vL * a * 0.9, a * mix(1.0, 0.6, night)); }`), 27);
   }
   // burning rubber, frame by frame, while the wheels spin up
   touchdowns(dt, own, wind) {
