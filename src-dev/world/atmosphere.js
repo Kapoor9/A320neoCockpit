@@ -132,7 +132,7 @@ const phaseM = (c) => { const g = MIE_G, k = (3 / (8 * Math.PI)) * ((1 - g * g) 
 export const elevOf = (v) => { const l = v * 2 - 1; return Math.sign(l) * l * l * (Math.PI / 2); };
 function buildSkyView(hKm, muS, j0 = 0, j1 = SH, sky = skyA, skyT = skyTA) {
   const r = RG + Math.max(0.002, hKm), sun = [Math.sqrt(Math.max(0, 1 - muS * muS)), muS, 0], tS = [0, 0, 0], e = [0, 0, 0], m = [0, 0, 0];
-  const deg = Math.asin(muS) * 57.2958, tk = Math.max(0, Math.min(1, (1.2 - deg) / 3)), tw = tk * tk * (3 - 2 * tk), tq = [0, 0, 0];   // the day's sky hands over to the evening's in the few minutes after sunset
+  const deg = Math.asin(muS) * 57.2958, tk = Math.max(0, Math.min(1, (4 - deg) / 5)), tw = tk * tk * (3 - 2 * tk), tq = [0, 0, 0];   // the day's sky hands over to the evening's in the minutes round sunset
   for (let j = j0; j < j1; j++) {
     const el = elevOf((j + 0.5) / SH), ce = Math.cos(el), se = Math.sin(el);
     for (let i = 0; i < SW; i++) {
@@ -164,21 +164,22 @@ function buildSkyView(hKm, muS, j0 = 0, j1 = SH, sky = skyA, skyT = skyTA) {
 // above knows none of this (it just goes out), so here are the colours themselves, as the eye sees them (sRGB), by the
 // sun's height: [sun deg, zenith, horizon, sunset glow, its strength, its height deg, the pink belt's strength]
 const TWI = [
-  [1.0, [70, 104, 168], [150, 164, 192], [255, 178, 100], 0.80, 10, 0.4],
-  [-2.0, [54, 86, 152], [126, 146, 184], [255, 166, 92], 0.90, 9, 0.5],
-  [-4.5, [34, 62, 130], [86, 114, 166], [240, 140, 82], 0.85, 7.5, 0.25],
-  [-8.0, [20, 42, 100], [54, 84, 142], [172, 100, 80], 0.65, 5.5, 0],
-  [-11.0, [13, 29, 74], [35, 59, 112], [92, 72, 96], 0.35, 4.5, 0],
-  [-14.0, [9, 19, 49], [23, 38, 76], [40, 46, 78], 0.10, 4, 0],
-  [-17.5, [6, 10, 25], [14, 21, 41], [14, 21, 41], 0, 4, 0]];
+  [4.0, [84, 126, 182], [172, 186, 206], [255, 196, 122], 0.55, 12, 0.1],
+  [1.0, [70, 110, 168], [150, 166, 192], [255, 178, 100], 0.80, 10, 0.4],
+  [-2.0, [54, 92, 150], [126, 148, 182], [255, 166, 92], 0.90, 9, 0.5],
+  [-4.5, [34, 69, 126], [86, 118, 163], [240, 140, 82], 0.85, 7.5, 0.25],
+  [-8.0, [20, 48, 98], [54, 88, 138], [172, 102, 80], 0.60, 5.0, 0],
+  [-11.0, [13, 34, 74], [35, 63, 109], [88, 74, 94], 0.32, 4.5, 0],
+  [-14.0, [9, 22, 51], [24, 42, 76], [38, 47, 76], 0.10, 4, 0],
+  [-17.5, [7, 13, 31], [16, 26, 49], [16, 26, 49], 0, 4, 0]];
 const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
 // how far the eye has opened (main.js uses the same, so the colours above come out as they are written)
 export const nightOf = (deg) => Math.max(0, Math.min(1, (-deg - 1) / 9));
 export function duskExposure(deg) { const n = nightOf(deg); return 2.0 * (1 - n) + 1.25 * n; }
 const _tc = [0, 0, 0];
 function twilight(az, el, deg, hKm, out) {
-  const k = Math.max(-17.5, Math.min(1, deg)); let i = 0; while (i < TWI.length - 2 && TWI[i + 1][0] > k) i++; const A = TWI[i], B = TWI[i + 1], t = (A[0] - k) / (A[0] - B[0]), mx = (a, b) => a + (b - a) * t;
-  const e = Math.max(0, el) * 57.2958, hw = Math.exp(-e * (1 + hKm / 14) / 20), g = mx(A[4], B[4]) * Math.exp(-e / mx(A[5], B[5])) * Math.exp(-((az / 1.15) ** 2)), pk = mx(A[6], B[6]) * Math.max(0, -Math.cos(az)) * Math.exp(-(((e - 11) / 5) ** 2)), sh = mx(A[6], B[6]) * 0.6 * Math.max(0, -Math.cos(az)) * Math.exp(-(((e - 2) / 5) ** 2));
+  const k = Math.max(-17.5, Math.min(4, deg)); let i = 0; while (i < TWI.length - 2 && TWI[i + 1][0] > k) i++; const A = TWI[i], B = TWI[i + 1], t = (A[0] - k) / (A[0] - B[0]), mx = (a, b) => a + (b - a) * t;
+  const e = Math.max(0, el) * 57.2958, hw = Math.exp(-e * (1 + hKm / 14) / 20), g = mx(A[4], B[4]) * Math.exp(-e / mx(A[5], B[5])) * Math.exp(-((az / 1.15) ** 2)) * (el < 0 ? Math.exp(el * 57.2958 / 5) : 1), pk = mx(A[6], B[6]) * Math.max(0, -Math.cos(az)) * Math.exp(-(((e - 11) / 5) ** 2)), sh = mx(A[6], B[6]) * 0.6 * Math.max(0, -Math.cos(az)) * Math.exp(-(((e - 2) / 5) ** 2));
   const PINK = [206, 150, 170];
   for (let c = 0; c < 3; c++) { const z = mx(lin(A[1][c]), lin(B[1][c])), h = mx(lin(A[2][c]), lin(B[2][c])), w = mx(lin(A[3][c]), lin(B[3][c])); let v = z + (h - z) * hw; v *= 1 - 0.45 * sh; v += (lin(PINK[c]) * 0.6 - v) * pk * 0.6; _tc[c] = v + (w - v) * g; }
   // undo the picture's own processing (three.js' neutral tone mapping darkens the shadows), and the exposure

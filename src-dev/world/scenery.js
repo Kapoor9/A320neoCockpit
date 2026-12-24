@@ -72,7 +72,7 @@ export function buildSky() {
         //  - the Milky Way as a faint, dusty band across the sky, washed out by the city glow
         //  - the Moon: a small sharp disc with its phase and a soft halo
         float yy = max(y, 0.0);
-        vec3 nc = vec3(0.0); float dark = 1.0 - smoothstep(-0.225, -0.100, sunDir.y);   // stars: the first few with the sun 6 degrees down, all of them at 13
+        vec3 nc = vec3(0.0); float dark = 1.0 - smoothstep(-0.265, -0.115, sunDir.y);   // stars: the first few with the sun 7 degrees down, all of them at 15
         float glow = exp(-yy * 9.0) * (1.0 - 0.8 * rain);   // skyglow from the city below, strongest at the horizon
         c += vec3(0.020, 0.017, 0.016) * exp(-yy * 24.0) * (1.0 - 0.8 * rain) * night * exp(-max(camPos.y, 0.0) / 2500.0);
         nc += vec3(0.0010, 0.0028, 0.0020) * dark * exp(-pow((yy - 0.17) / 0.07, 2.0));   // airglow

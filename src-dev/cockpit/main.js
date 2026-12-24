@@ -336,7 +336,7 @@ function lightCockpit(dt) {
   // exposure: adapt partly to the scene's brightness (full adaptation would make dusk look like noon)
   const target = n > 0.999 ? 1.25 : Math.max(0.85, Math.min(4.5, Math.pow(0.62 / Math.max(LIGHT.lum * (1 - 0.42 * WU.ovc.value), 1e-4), 0.6))) * (1 - n) + 1.25 * n;
   // (from sunset on the sky's colours are written for a set opening of the eye: atmosphere.js, twilight())
-  const dg = LIGHT.elev * 57.2958, dq = Math.max(0, Math.min(1, (1.2 - dg) / 3)), dk = dq * dq * (3 - 2 * dq), tgt = target + (duskExposure(dg) - target) * dk;
+  const dg = LIGHT.elev * 57.2958, dq = Math.max(0, Math.min(1, (4 - dg) / 5)), dk = dq * dq * (3 - 2 * dq), tgt = target + (duskExposure(dg) - target) * dk;
   expo += (tgt - expo) * (1 - Math.exp(-dt / 1.5)); renderer.toneMappingExposure = expo;
   // the glass sees the same light: the sun in the cockpit frame, its colour, sky and horizon
   world.sunInCockpit(GLASS_U.gSun.value); GLASS_U.gSunCol.value.setRGB(...LIGHT.sun).multiplyScalar(WU.cloudSh.value); GLASS_U.gSky.value.setRGB(...LIGHT.sky);
