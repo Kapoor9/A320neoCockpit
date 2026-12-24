@@ -13,6 +13,7 @@ import { Clouds } from './clouds.js';
 import { OwnLights } from './ownLights.js';
 import { buildCabin, buildWindowFrame, SEATS, WIN_C, FROST } from './cabin.js';
 import { Traffic } from './traffic.js';
+import { NightLights } from './nightLights.js';
 import { Grass } from './grass.js';
 import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
 import { AF } from './airfieldMask.js';
@@ -96,6 +97,7 @@ export class World {
     }).catch((e) => console.warn('gse models', e));
     this.sky = buildSky(); this.scene.add(this.sky);
     this.clouds = new Clouds(this.scene);   // volumetric cumulus you can fly through
+    this.nightLights = new NightLights();   // the lights of the Earth, wherever you fly (nightLights.js)
     this.weather = new Weather(this);   // clear / overcast / rain (weather.js)
     this.floodMasts = buildFloods(); this.scene.add(this.floodMasts);   // apron floodlight masts
     this.reflections = new WetReflections(this);
@@ -181,6 +183,7 @@ export class World {
   // atmosphere (atmosphere.js) gives the light, sky and haze for it - day, golden hour, dusk, blue hour, night
   setTime(h) { this.hours = ((h % 24) + 24) % 24; U.sunDir.value.copy(sunFromTime(ORIGIN.lat, ORIGIN.lon, this.hours, TZ[APT] ?? 0)); }
   setNight(on) { this.setTime(on ? 22 : 13); }
+  get nightNow() { return U.night.value; }
   // before drawing a frame: carry the cockpit camera into the world
   frame(cockpitCam, t, viewportH) {
     const c = this.camera;

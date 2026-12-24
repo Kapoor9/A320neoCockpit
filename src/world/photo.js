@@ -5,11 +5,11 @@
 // If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
 import * as THREE from 'three';
 import { CITY_MAP, CITY_SPAN, loadCityRoads } from './cityRoads.js';
-import { CITY_LIT } from './clouds.js';
 import { ORIGIN, toEN, RUNWAYS, NET, APRONS, STANDS } from './airport.js';
 import { U, CLOUD_SH_GLSL } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
 import { airfieldMask } from './airfieldMask.js';
+import { NL, NL_GLSL } from './nightLights.js';
 
 // Cesium ion token for kapoor9.github.io only, read-only. A token pasted in the settings box replaces it.
 const DEFAULT_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6ImhqSm1qWTIxTS1VWVlKS28iLCJqdGkiOiJlNzY3MmQxOC00N2UzLTRiYWUtOTIyNC1jNmM4Zjc5NzRhYzEiLCJpZCI6NTY3ODMzLCJzdWIiOiJhYWthcnNoX2thcG9vcjkiLCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoiQTMyMENvY2twaXQiLCJpYXQiOjE3OTcxNzAxNTJ9.vPjIP31kU9jdhTausSrJ_hZOXD05fNWHRQztBE0I6c4';
@@ -67,6 +67,7 @@ ${CLOUD_SH_GLSL}
 // warm glow over the built-up blocks between them (homes, shops, car parks, signs), lit windows on the walls of taller
 // buildings, and dark parks, woods and water. Bright areas bloom a little, as they do through a window or a camera.
 uniform sampler2D cityMap; uniform float cityOn;
+${NL_GLSL}
 float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 cityLights(vec3 base, vec3 wp){
   vec3 n = normalize(cross(dFdx(wp), dFdy(wp))); if (n.y < 0.0) n = -n;
@@ -74,19 +75,15 @@ vec3 cityLights(vec3 base, vec3 wp){
   float veg = smoothstep(0.015, 0.05, base.g - max(base.r, base.b) * 0.95);
   float water = smoothstep(0.03, 0.09, base.b - base.r) * (1.0 - smoothstep(0.35, 0.5, lum));
   float built = (1.0 - veg * 0.85) * (1.0 - water);
-  vec4 cm = vec4(0.0);
-  if (cityOn > 0.5) { vec2 uv = vec2(wp.x / ${CITY_SPAN}.0 + 0.5, wp.z / ${CITY_SPAN}.0 + 0.5); if (all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)))) cm = texture2D(cityMap, uv); }
-  vec3 sodium = vec3(1.0, 0.56, 0.2), led = vec3(0.95, 0.93, 0.88), warm = vec3(1.0, 0.72, 0.42);
-  // a real city's lamps are a mix: sodium orange, LED white, warm-white and a few old mercury lamps (green-white),
-  // varying street to street
-  float lk = h1(floor(wp.xz / 220.0));
-  vec3 lampMix = lk < 0.12 ? vec3(0.78, 1.0, 0.86) : lk < 0.3 ? vec3(1.0, 0.82, 0.58) : mix(sodium, led, cm.b);
-  vec3 street = lampMix * cm.r;
+  vec4 cm = nightMap(wp.xz);   // anywhere on Earth (nightLights.js); round the home airport a finer map takes over
+  if (cityOn > 0.5) { vec2 uv = vec2(wp.x / ${CITY_SPAN}.0 + 0.5, wp.z / ${CITY_SPAN}.0 + 0.5); float hw = smoothstep(0.0, 0.08, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y))); if (hw > 0.0) cm = mix(cm, texture2D(cityMap, uv), hw); }
+  vec3 warm = vec3(1.0, 0.72, 0.42);
   float pxm = length(fwidth(wp)) + 1e-3;
   // street lights: on the ground they light the roads; roofs and walls next to a road catch some of it
   float ground = smoothstep(0.6, 0.9, n.y);
   // the street light falls on the real ground: the road surface, kerbs and pavements show in its colour
-  vec3 e = street * mix(0.35, 1.0, ground) * (1.0 - water) * (0.9 + base * 1.6);
+  vec2 gx = dFdx(wp.xz), gy = dFdy(wp.xz); float gpx = max(sqrt(abs(gx.x * gy.y - gx.y * gy.x)), 0.3 * max(length(gx), length(gy)));
+  vec3 e = nightPaint(cm, wp.xz, mix(pxm, gpx, ground)) * mix(0.35, 1.0, ground) * (1.0 - water) * (0.9 + base * 1.6);
   // traffic on the lit roads: red tail lights and white headlights, sparse, softly blended into the street glow
   if (cm.r > 0.3 && ground > 0.5) {
     vec2 g = wp.xz / 14.0, c = floor(g); float hh = h1(c + 31.0);
@@ -103,7 +100,7 @@ vec3 cityLights(vec3 base, vec3 wp){
   }
   // the built-up glow: windows, porches, yards, car parks - warm, mottled block to block
   float blocks = 0.6 + 0.8 * h1(floor(wp.xz / 45.0));
-  e += warm * cm.g * built * 0.16 * blocks;
+  e += warm * cm.g * built * 0.16 * blocks * (1.0 - ground);
   // taller buildings: lit windows on their walls (resolved near, an even glow far away)
   if (abs(n.y) < 0.3 && wp.y > 0.8) {   // walls - houses and towers alike
     vec2 t = normalize(vec2(-n.z, n.x)); float u = dot(wp.xz, t), v = wp.y;
@@ -149,7 +146,7 @@ const FRAG_BODY = /* glsl */`
   // with the city's orange glow in it at night
   col = mix(col, aerial(col, vTW, camPos), 0.6);
   float d = distance(vTW, camPos), hk = exp(-max(vTW.y, 0.0) / 1400.0);
-  float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk))) * night;
+  float f = 0.85 * (1.0 - exp(-d * fogDen * 0.18 * (0.35 + 0.65 * hk) * min(1.0, 1500.0 / max(camPos.y, 1.0)))) * night;   // (the haze lies low: from high up you look through little of it)
   vec3 fc = fogCol + vec3(0.016, 0.013, 0.012) * night;
   gl_FragColor.rgb = mix(col, fc, clamp(f, 0.0, 0.9)); }`;
 
@@ -158,7 +155,7 @@ const CITY_ON = { value: 0 };   // the street map has arrived
 let cityAsked = false;
 export function startCityLights() {   // fetch the city's roads once (first time it gets dark with photo scenery on)
   if (cityAsked) return; cityAsked = true;
-  loadCityRoads(toEN, ORIGIN).then((n) => { CITY_ON.value = 1; CITY_LIT.value = 1; console.info('city lights: ' + n + ' roads'); }).catch((e) => console.warn('city lights', e));
+  loadCityRoads(toEN, ORIGIN).then((n) => { CITY_ON.value = 1; console.info('city lights: ' + n + ' roads'); }).catch((e) => console.warn('city lights', e));
 }   // photos already hold their light; this undoes the brightening of the tone mapping
 const matCache = new WeakMap();
 function photoMaterial(src) {
@@ -166,7 +163,7 @@ function photoMaterial(src) {
   if (!MASK.value) MASK.value = airfieldMask();
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: U.fogE, fogH: U.fogH, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time, sunDir: U.sunDir, cMap: U.cMap, cParams: U.cParams, cOn: U.cOn });
+    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: U.fogE, fogH: U.fogH, fogDen: U.fogDen, night: U.night, photoGain: GAIN, ...NL, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time, sunDir: U.sunDir, cMap: U.cMap, cParams: U.cParams, cOn: U.cOn });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
   };
@@ -334,6 +331,6 @@ export class PhotoScenery {
     }
   }
   // credits the data providers require on screen (Google logo and copyright lines)
-  attributions() { const out = []; try { this.tiles?.getAttributions(out); } catch (e) { /* none yet */ } if (CITY_ON.value) out.push({ type: 'string', value: 'Street lights: © OpenStreetMap contributors' }); return out; }
+  attributions() { const out = []; try { this.tiles?.getAttributions(out); } catch (e) { /* none yet */ } if (CITY_ON.value || NL.nlOn.value) out.push({ type: 'string', value: 'Street lights: OpenFreeMap © OpenMapTiles, © OpenStreetMap contributors · NASA Black Marble' }); return out; }
 }
 export { photoMaterial };   // (tests)

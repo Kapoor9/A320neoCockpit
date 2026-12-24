@@ -15,9 +15,8 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { U } from './shade.js';
 import { ATMO, ATMO_GLSL } from './atmosphere.js';
-import { CITY_MAP, CITY_SPAN } from './cityRoads.js';
+import { NL, NL_GLSL } from './nightLights.js';
 import { SPAN, FAR_M, RNG, VN, CloudMap } from './cloudMap.js';
-export const CITY_LIT = { value: 0 };   // set by photo.js once the street map is in
 export const CLOUD = { base: 1150, top: 4950, coverage: 0.30, on: true };
 
 const N3 = 128, LV = 256, LH = 32, SM = 512, TAU = 0.06;   // noise cube, light table, ground shadow map; optical depth is stored as exp(-0.06 tau)
@@ -82,7 +81,8 @@ void main(){
   gl_FragColor = vec4(exp(-a * ${f1(TAU)}), exp(-b * ${f1(TAU)}), 0.0, 1.0); }`;
 
 const SHADE = /* glsl */`
-uniform vec3 sunCol, skyCol, gndCol, fogCol; uniform float night, cityOn; uniform sampler2D cityMap; uniform vec2 toWorld;
+uniform vec3 sunCol, skyCol, gndCol, fogCol; uniform float night; uniform vec2 toWorld;
+${NL_GLSL}
 float gNear = 1.0;   // 1 inside and close by, 0 for a cloud seen from outside (its shaded side is slate grey)
 float hg(float c, float g){ float g2 = g * g; return (1.0 - g2) / (12.566 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-3), 1.5)); }
 // the light a bit of cloud sends to the eye. od: cloud between it and the sun, up: cloud above it (optical depths).
@@ -98,7 +98,7 @@ vec3 glow(vec3 p, float mu, float od, float up, float edge){ od *= 0.25 + 0.75 *
   vec3 L = sun * s * 3.3 * mix(0.55, 1.0, edge);
   L += (skyCol * (0.13 + 0.42 * exp(-up * 0.13)) + fogCol * 0.05 + gndCol * 0.26 * exp(-(p.y - cl.x) * 0.0022)) * (1.0 - 0.30 * night);
   L += (vec3(0.014, 0.018, 0.030) * (0.35 + 0.65 * exp(-up * 0.10)) + vec3(0.010, 0.009, 0.010) * low * low) * night * (1.0 - 0.7 * smoothstep(-0.29, -0.17, sunDir.y));   // moonlight on the tops; a city's glow on the bases
-  if (night > 0.5 && cityOn > 0.5) { vec2 uv = (p.xz - toWorld) / ${CITY_SPAN}.0 + 0.5; float c = (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) ? textureLod(cityMap, uv, 3.0).g : 0.0; L += vec3(1.0, 0.80, 0.62) * c * 0.035 * low; }
+  if (night > 0.5 && nlOn > 0.5) { float c = nightLit(p.xz - toWorld) * 0.6; L += vec3(1.0, 0.80, 0.62) * c * 0.035 * low; }
   return L; }
 `;
 const RAY = /* glsl */`uniform vec3 ro; uniform mat4 rays; uniform float frame; vec3 rayAt(vec2 uv){ vec4 q = rays * vec4(uv * 2.0 - 1.0, 1.0, 1.0); return normalize(q.xyz / q.w); }
@@ -202,7 +202,7 @@ export class Clouds {
     this.lRT = T3(LV, LH); this.sRT = new THREE.WebGLRenderTarget(SM, SM, { depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
     this.hereRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); U.camMed.value = this.hereRT.texture;
     const field = { nTex: { value: this.nRT.texture }, vTex: { value: this.map.tex3 }, wTex: { value: this.map.tex }, cl: { value: this.cl } };
-    const light = { lTex: { value: this.lRT.texture }, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, cityMap: CITY_MAP, cityOn: CITY_LIT, toWorld: { value: this.wind }, ovc: U.ovc, ovcCol: U.ovcCol };
+    const light = { lTex: { value: this.lRT.texture }, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, ...NL, toWorld: { value: this.wind }, ovc: U.ovc, ovcCol: U.ovcCol };
     const air = { skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: ATMO.fogE, fogH: ATMO.fogH };
     this.ro = new THREE.Vector3(); this.rays = new THREE.Matrix4(); this.was = new THREE.Matrix4(); this.vp = new THREE.Matrix4(); this.full = new THREE.Vector2(1, 1); this.sub = new THREE.Vector2(); this.moved = new THREE.Vector3(); this.lastCam = new THREE.Vector3(1e9, 0, 0); this.fr = { value: 0 };
     const ray = { ro: { value: this.ro }, rays: { value: this.rays }, frame: this.fr };

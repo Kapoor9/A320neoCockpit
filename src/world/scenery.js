@@ -2,6 +2,7 @@
 // night sky, Terminal 3 (processor, pier, jet bridges), Terminal 1, the control tower, hangars, cargo and fuel farm,
 // the city (thousands of buildings with windows lit at night), Aerocity's towers, trees, roads with lane markings,
 // the perimeter fence, airfield signs and parked aircraft. Instanced and merged so the whole lot is a few dozen draws.
+import { NL, NL_GLSL } from './nightLights.js';
 import * as THREE from 'three';
 import { buildTerminals } from './terminals.js';
 import { BOUNDARY, ROADS, BUILDINGS, STANDS, T3, NET, RUNWAYS, OWN_STAND } from './airport.js';
@@ -23,9 +24,10 @@ const EXT = 13000;   // scenery radius (m)
 // ------------------------------------------------------------------ sky
 export function buildSky() {
   const m = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { ...U },
+    side: THREE.BackSide, depthWrite: false, uniforms: { ...U, ...NL },
     vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_Position.z = gl_Position.w * 0.99999; }',
-    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos, sunCol, skyCol, gndCol, sunDisc; uniform float night, time, volClouds, rain; varying vec3 vD;
+    fragmentShader: /* glsl */`uniform vec3 sunDir, fogCol, camPos, sunCol, skyCol, gndCol, sunDisc; uniform float night, time, volClouds, rain, fogDen; varying vec3 vD;
+      ${NL_GLSL}
       ${ATMO_GLSL}
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -103,6 +105,13 @@ export function buildSky() {
         float disc = 1.0 - smoothstep(0.0042, 0.0048, md), phase = smoothstep(-0.55, -0.35, mx);
         nc += vec3(0.95, 0.93, 0.86) * disc * mix(0.035, 1.6, phase) + vec3(0.06, 0.065, 0.08) * exp(-md * 22.0) + vec3(0.02, 0.022, 0.03) * exp(-md * 4.0);
         c += nc * night * exp(-fogE * 0.4);   // no stars through fog
+        // the ground is drawn to 40 km; past that a line of sight that meets the Earth shows the lights it falls on there
+        float eH = max(camPos.y, 2.0), eR = 6371000.0, eB = (eR + eH) * min(y, -1e-5), eQ = eH * (2.0 * eR + eH), ds = eB * eB - eQ, eT = eQ / (-eB + sqrt(max(ds, 0.0)));
+        vec2 eG = camPos.xz + d.xz * eT, gx = dFdx(eG), gy = dFdy(eG); float gpx = max(sqrt(abs(gx.x * gy.y - gx.y * gy.x)), 0.3 * max(length(gx), length(gy)));
+        if (night > 0.01 && nlOn > 0.5) {
+          vec3 eL = nightFar(eG, gpx);
+          c += eL * night * step(0.0, ds) * step(y, 0.0) * (1.0 - nightHaze(eT, camPos.y, fogDen)) * (1.0 - 0.9 * rain) * exp(-fogE * 0.4);
+        }
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -128,7 +137,8 @@ export function buildGround() {
   const g = new THREE.PlaneGeometry(EXT * 6, EXT * 6, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, -0.15, 0);   // just under the pavement: no depth fight
   AF.afMask.value = airfieldMask();
   const R0 = RUNWAYS.reduce((a, b) => (b.len > a.len ? b : a)), md = new THREE.Vector2(R0.u[0], -R0.u[1]);   // the longest runway's direction (x east, z south)
-  const m = worldMaterial({ name: 'ground', uniforms: { land: { value: tex }, ext: { value: EXT }, mowD: { value: md }, mowN: { value: new THREE.Vector2(-md.y, md.x) }, ...AF }, decl: 'uniform sampler2D land; uniform float ext; uniform float photoOn; uniform vec2 mowD, mowN;' + AF_GLSL,
+  const m = worldMaterial({ name: 'ground', uniforms: { ...NL, land: { value: tex }, ext: { value: EXT }, mowD: { value: md }, mowN: { value: new THREE.Vector2(-md.y, md.x) }, ...AF }, decl: 'uniform sampler2D land; uniform float ext; uniform float photoOn; uniform vec2 mowD, mowN;' + AF_GLSL + NL_GLSL,
+    post: 'if (night > 0.01 && nlOn > 0.5) { vec2 gx = dFdx(vW.xz), gy = dFdy(vW.xz); float en = 1.0 - smoothstep(0.0, 0.05, airfield(vW.xz).g), gpx = max(sqrt(abs(gx.x * gy.y - gx.y * gy.x)), 0.3 * max(length(gx), length(gy))); if (en > 0.0) c += nightFar(vW.xz, gpx) * en * night * (1.0 - nightHaze(distance(vW, camPos), camPos.y, fogDen)) * (1.0 - 0.72 * min(rain, 1.0)); }',
     frag: `vec2 p = vW.xz; if (photoOn > 0.5 && airfield(p).g < 0.03) discard;   // photo scenery outside the fence, ours inside
       vec2 uv = vec2((p.x + ext) / (2.0 * ext), 1.0 - (ext + p.y) / (2.0 * ext));
       vec3 base = texture2D(land, uv).rgb;

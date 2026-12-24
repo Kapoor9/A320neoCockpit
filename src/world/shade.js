@@ -198,7 +198,7 @@ vec3 haze(vec3 c, vec3 wp){
 
 // a ShaderMaterial in world space with the shared lighting; `frag` sets vec3 alb, vec3 nrm, float ao, float rough,
 // vec3 emis, float alpha; `decl` holds the fragment shader's own uniform declarations
-export function worldMaterial({ name, uniforms = {}, vert = '', varyings = '', attributes = '', decl = '', frag, side = THREE.FrontSide, transparent = false, polygonOffset = 0, defines = {} }) {
+export function worldMaterial({ name, uniforms = {}, vert = '', varyings = '', attributes = '', decl = '', frag, post = '', side = THREE.FrontSide, transparent = false, polygonOffset = 0, defines = {} }) {
   const m = new THREE.ShaderMaterial({
     name, side, transparent, defines,
     uniforms: { ...U, ...uniforms },
@@ -230,6 +230,7 @@ export function worldMaterial({ name, uniforms = {}, vert = '', varyings = '', a
         ${frag}
         vec3 c = lit(alb, nrm, ao, rough, vW) + emis;
         c = haze(c, vW);
+        ${post}
         if (inMed > 0.5) { float dm = distance(vW, camPos); if (dm < 160.0) { vec4 md = texture2D(camMed, vec2(0.5)); c = mix(c, md.rgb, (1.0 - exp(-md.a * dm)) * (1.0 - smoothstep(60.0, 160.0, dm))); } }   // in a cloud: your own wing fades into it
         gl_FragColor = vec4(c, alpha);
         #include <tonemapping_fragment>
