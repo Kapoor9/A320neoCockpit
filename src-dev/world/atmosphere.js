@@ -150,7 +150,7 @@ function buildSkyView(hKm, muS, j0 = 0, j1 = SH, sky = skyA, skyT = skyTA) {
           Lr[c] += thr[c] * S * (1 - st) / Math.max(e[c], 1e-9); thr[c] *= st;
         }
       }
-      if (tw > 0) { twilight(az, el, deg, hKm, tq); for (let c = 0; c < 3; c++) Lr[c] = Lr[c] * (1 - tw) + tq[c] * tw; }
+      if (tw > 0) { twilight(az, el, deg, hKm, tq); for (let c = 0; c < 3; c++) Lr[c] = Lr[c] * (1 - tw) + tq[c] * tw * (el < 0 ? 1 - thr[c] : 1); }   // (towards the ground: only as much as there is air in the way)
       const o = (j * SW + i) * 4; sky[o] = Lr[0]; sky[o + 1] = Lr[1]; sky[o + 2] = Lr[2]; sky[o + 3] = 1;
       skyT[o] = thr[0]; skyT[o + 1] = thr[1]; skyT[o + 2] = thr[2]; skyT[o + 3] = L;
     }
