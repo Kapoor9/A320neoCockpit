@@ -92,6 +92,7 @@ function carParks() {
     else { vec2 c = vec2(vW.x * 0.87 + vW.z * 0.5, -vW.x * 0.5 + vW.z * 0.87), id = floor(c / vec2(2.7, 5.6)); vec2 q = fract(c / vec2(2.7, 5.6)); float car = band(q.x, 0.14, 0.86) * band(q.y, 0.1, 0.9) * step(0.45, h21(id)) * step(0.34, fract(c.y / 16.8)); alb = mix(alb * 0.6, vec3(0.08) + 0.7 * vec3(h21(id + 3.0)) * mix(vec3(1.0), vec3(1.0, 0.4, 0.3), step(0.85, h21(id + 5.0))), car); rough = mix(0.85, 0.35, car); }` }), T.parks.length);
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(); T.parks.forEach(([e, n, w, d, h, a], i) => m.setMatrixAt(i, M.compose(new THREE.Vector3(e, 0, -n), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), a), new THREE.Vector3(w, h, d)))); m.frustumCulled = false; return m;
 }
+export const TOWER_AT = T?.tower ? [...T.tower, (APT === 'KJFK' ? 97 : 78) + 4] : null;   // where the tower camera sits
 function tower() {
   const g = new THREE.Group(), [e, n] = T.tower, H = APT === 'KJFK' ? 97 : 78, tm = worldMaterial({ name: 'tower', side: THREE.DoubleSide, uniforms: { hh: { value: H } }, decl: 'uniform float hh;',
     frag: `alb = vec3(0.74, 0.73, 0.70) * (0.92 + 0.08 * n21(vec2(vW.y * 0.4, vW.x))); alb *= 0.9 + 0.1 * step(0.03, fract(vW.y / 4.0)); rough = 0.8;

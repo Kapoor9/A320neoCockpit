@@ -193,7 +193,7 @@ export class World {
     let near = this.cabinView ? 0.45 : 1.5;
     if (this.debugView && this.ownModel) { const d = this.debugView, p = this._np ??= new THREE.Vector3(); p.set(d.e, d.y, -d.n).applyMatrix4(FLEX.inv.value); if (Math.abs(p.x) < 22 && p.y < 16 && p.z > -12 && p.z < 40) near = 0.3; }   // close to the aircraft: don't slice through its skin
      if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
-    if (c.fov !== cockpitCam.fov || c.aspect !== cockpitCam.aspect) { c.fov = cockpitCam.fov; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
+    const fv = (this.debugView && this.viewFov) || cockpitCam.fov; if (c.fov !== fv || c.aspect !== cockpitCam.aspect) { c.fov = fv; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();
     if (this.cabinView) {   // a window seat in the cabin: { seat, yaw, pitch } relative to the aircraft
       // the head follows the drag with a little weight, and rides the aircraft: the same bumps, g and lag the
