@@ -87,7 +87,7 @@ export class AtcPilot {
 
   // ---------------------------------------------------------------- push to talk
   key(e, down) {
-    if (e.code !== 'Space' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable) return;
+    if (this.sys.replaying || e.code !== 'Space' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable) return;
     e.preventDefault(); e.stopPropagation();   // Space never scrolls the page or presses a focused button
     if (down && !e.repeat) this.pttDown(); else if (!down) this.pttUp();
   }
@@ -160,6 +160,7 @@ export class AtcPilot {
 
   // controller-initiated calls (line up, take-off clearance, handoffs, "stop!")
   async tick() {
+    if (this.sys.replaying) return;   // (a replay is running: nobody is on the radio)
     const brain = this.radio && this.brain; if (!brain || this.tx || this.busy) return;
     let p = null; try { p = brain.tick(this.ctx()); } catch (e) { console.warn('atc', e); } if (!p) return;
     this.busy = true; this.radio.holdFor(p.stn, 30000); await wait(rnd(300, 900));

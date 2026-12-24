@@ -25,7 +25,7 @@ export class Replay {
   constructor({ own, systems, sim, world, drone, setTime }) {
     Object.assign(this, { own, systems, sim, world, drone, setTime }); this.on = false; this.t = 0; this.chunks = []; this.first = 0; this.n = 0; this.acc = 0; this.k = 0;
     this.ctl = new Log(); this.sys = new Log(); this.env = new Log(); this.ap = new Log(); this.traf = { t: [], v: [], i: 0 }; this.marks = []; this.touches = []; this.speed = 1; this.play = true; this.q0 = new THREE.Quaternion(); this.q1 = new THREE.Quaternion();
-    this.ui();
+    this.ui(); const rt = own.resetTo; own.resetTo = (w) => { this.close(); return rt.call(own, w); };   // a new start ends the replay
   }
   get t0() { return this.first * 60; } get end() { return (this.first * ROWS + this.n - 1) / HZ; }
 
@@ -58,13 +58,13 @@ export class Replay {
   open() {
     if (this.on || this.n < HZ * 3) return; const o = this.own, fm = o.fm, S = this.systems.s, T = this.world.traffic?.sim, w = this.world.weather; this.controls(this.end); this.state(this.end);
     this.live = { fm: { ...fm, pos: [...fm.pos], vel: [...fm.vel], w: [...fm.w], q: [...fm.q] }, nav: { lat: o.nav.lat, lon: o.nav.lon, gamma: o.nav.gamma }, groundY: o.groundY, brakeT: o.brakeT, t: this.systems.t, touch: fm.touch, ac: T?.ac, own: T?.own, hours: this.world.hours, wx: [w.mode, w.cover, w.rainS, w.groundSet], S: Object.fromEntries(Object.keys(S).filter((k) => !SKIP.has(k)).map((k) => [k, S[k]])), C: new Map([...this.sim.controls.values()].filter((c) => c.kind !== 'ind').map((c) => [c, c.value !== null && typeof c.value === 'object' ? enc(c.value) : c.value])), ap: { ...o.ap }, view: [this.drone.active, this.drone.mode, this.drone.cab?.seat] };
-    this.on = true; this.systems.replaying = true; this.play = true; this.speed = 1; const last = this.marks.filter((m) => m.name === 'New start').pop(); this.pt = Math.max(this.t0, last && this.end - last.t > 20 ? last.t + 0.2 : this.t0); this.last = this.pt; this.bar.style.display = 'flex'; this.btn?.classList.add('sel'); if (!this.drone.active) this.drone.view(6); this.apply(this.pt, true); this.show(true);
+    this.on = true; this.systems.replaying = true; this.play = true; this.speed = 1; const last = this.marks.filter((m) => m.name === 'New start').pop(); this.pt = Math.max(this.t0, last && this.end - last.t > 20 ? last.t + 0.2 : this.t0); this.last = this.pt; this.bar.style.display = 'flex'; document.body.classList.add('rp-on'); this.btn?.classList.add('sel'); if (!this.drone.active) this.drone.view(6); this.apply(this.pt, true); this.show(true);
   }
   close() {
     if (!this.on) return; const L = this.live, o = this.own, fm = o.fm, S = this.systems.s, T = this.world.traffic?.sim, w = this.world.weather; this.on = false; this.systems.replaying = false; this.mute(false);
     Object.assign(fm, L.fm); fm.touch = L.touch; o.lastTouch = L.touch; this.world.weather.fallRain.lastT = L.touch; Object.assign(o.nav, L.nav); o.groundY = L.groundY; o.groundFt = o.groundY * 3.28084; o.brakeT = L.brakeT; for (const k in L.S) S[k] = L.S[k]; this.systems.t = L.t; Object.assign(o.ap, L.ap);
     for (const [c, v] of L.C) this.setCtl(c, v); if (T) { T.ac = L.ac; T.own = L.own; } this.setTime(L.hours); [w.mode, w.cover, w.rainS, w.groundSet] = L.wx; o._vis = null; o.sync();
-    this.bar.style.display = 'none'; this.btn?.classList.remove('sel'); if (!L.view[0]) this.drone.view(1); this.sim.dirty = true;
+    this.bar.style.display = 'none'; document.body.classList.remove('rp-on'); this.btn?.classList.remove('sel'); if (!L.view[0]) this.drone.view(1); this.sim.dirty = true;
   }
   setCtl(c, v) { const obj = typeof v === 'string' && /^[[{]/.test(v), cur = c.value !== null && typeof c.value === 'object' ? enc(c.value) : c.value; if (v === undefined || cur === v) return; c.value = obj ? dec(v) : v; try { this.sim.visual(c); } catch { /* a control without a moving part */ } this.sim.dirty = true; }
   row(i) { i = Math.max(0, Math.min(this.n - 1, i)); return [this.chunks[(i / ROWS) | 0], (i % ROWS) * N]; }
@@ -96,7 +96,8 @@ export class Replay {
 
   // ------------------------------------------------------------------ the bar: play, speed, timeline with take-offs and landings
   ui() {
-    const st = document.createElement('style'); st.textContent = `#rp{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--bh,0px) + 14px);z-index:8;display:none;align-items:center;gap:8px;background:rgba(14,18,24,.86);color:#e6ecf2;font:13px system-ui,sans-serif;padding:8px 12px;border-radius:10px;width:min(860px,calc(100vw - 24px));box-sizing:border-box;user-select:none}
+    const st = document.createElement('style'); st.textContent = `body.rp-on #atc-hud,body.rp-on #fma-strip,body.rp-on #state,body.rp-on #gnd-hud button,body.rp-on #fp-tab,body.rp-on #fp{display:none!important}
+#rp{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--bh,0px) + 92px);z-index:8;display:none;align-items:center;gap:8px;background:rgba(14,18,24,.86);color:#e6ecf2;font:13px system-ui,sans-serif;padding:8px 12px;border-radius:10px;width:min(860px,calc(100vw - 24px));box-sizing:border-box;user-select:none}
 #rp button{background:#2b333b;color:#e6ecf2;border:1px solid #47515a;border-radius:6px;font:600 13px system-ui;padding:6px 10px;cursor:pointer;min-width:36px}#rp button:hover{background:#3a444d}#rp select{background:#2b333b;color:#e6ecf2;border:1px solid #47515a;border-radius:6px;padding:5px;font:13px system-ui}
 #rp .tl{position:relative;flex:1;height:30px;cursor:pointer;touch-action:none}#rp .tl .ln{position:absolute;left:0;right:0;top:13px;height:4px;border-radius:2px;background:#47515a}#rp .tl .dn{position:absolute;left:0;top:13px;height:4px;border-radius:2px;background:#ffb74a}#rp .tl .hd{position:absolute;top:7px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0008}
 #rp .mk{position:absolute;top:9px;width:3px;height:12px;margin-left:-1px;background:#7fd3ff;border-radius:1px}#rp .mk.d{background:#8be28b}#rp .mk.n{background:#8a949d}#rp .tm{font-variant-numeric:tabular-nums;white-space:nowrap}`; document.head.appendChild(st);

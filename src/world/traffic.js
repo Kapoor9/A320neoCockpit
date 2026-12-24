@@ -31,7 +31,7 @@ export class Traffic {
   }
   get ac() { return this.sim.ac; }
   // own: your aircraft { p: nose wheel [e, n], hdg, alt (m above the ground), onGround }
-  step(dt, own) { this.t += dt; this.sim.step(dt, own); this.draw(); this.cars.step(dt); }
+  step(dt, own) { this.t += dt; if (!this.replay) this.sim.step(dt, own); this.draw(); this.cars.step(dt); }
   // ------------------------------------------------------------------ drawing: instances and lights
   draw() {
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();

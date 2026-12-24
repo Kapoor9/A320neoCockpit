@@ -26,6 +26,7 @@ import { World } from '../world/world.js';
 import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
+import { Replay } from './replay.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
 import { makeOccluder } from './occlude.js';
@@ -369,7 +370,7 @@ function lightCockpit(dt) {
   }
   if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
-  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.viewH = renderer.domElement.height; { const I = own?.fm.info(); world.weather.update(dt, ias, I ? { fm: own.fm, groundY: own.groundY, spd: I.u, onGround: I.onGround } : null); } if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; own.fm.pool = WU.pool.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000;
+  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.viewH = renderer.domElement.height; { const I = own?.fm.info(); world.weather.update(dt, ias, I ? { fm: own.fm, groundY: own.groundY, spd: I.u, onGround: I.onGround } : null); } if (own) { if (!replay?.on) own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; own.fm.pool = WU.pool.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000;
     if (wipers) wipers.cabOn = !!world.cabinView; if (wipers && world.cabinView) wipers.cabSide = Math.sign(SEATS[world.cabinView.seat]?.pos[0] || 1);
     if (wipers && sim) { const sel = [sim.val('callsWiper.wiperL') || 0, sim.val('wiperR.wiperR') || 0]; wipers.sel = sel; wipers.step(dt, GLASS_U.gTime.value, sel, systems?.s?.elec?.dcEss !== false && !!systems?.s?.elec?.ac, RAIN_U.rainAmt.value, ias); if (!wipers.outside && world.ownModel) wipers.addOutside(world); } }
 }
@@ -434,7 +435,7 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--bh', Math
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
-let dirty = 3; let sim = null, lighting = null, systems = null, own = null;
+let dirty = 3; let sim = null, lighting = null, systems = null, own = null, replay = null;
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -498,7 +499,7 @@ renderer.setAnimationLoop(() => {
     let want = dynScale; if (frameMs > 21.5 && dynScale > 0.85) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(0.85, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
     else if (frameMs < 17.6 && dynScale < 1 && now - dynUp > 6000) { if (now > dynCapT) dynCap = 1; want = Math.min(dynCap, dynScale + 0.05); if (want < dynScale + 0.03) want = dynScale; dynUp = now; }
     if (want !== dynScale) { dynScale = want; if (world.clouds) world.clouds.grow = 1 / dynScale; setQuality(true); } }
-  if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
+  if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); if (replay?.on) replay.setState(); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) { contentChanged(); AO.moved = true; } if (stick.on || stick.x || stick.y) AO.moved = true;
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
   if (own && refs.gearInd) {   // LDG GEAR lights: green down & locked, red in transit, off up & locked (needs DC power)
@@ -525,8 +526,9 @@ renderer.setAnimationLoop(() => {
     const c = sim.get('sidestick.capt'), v = [stick.x * 0.3, stick.y * 0.28];
     if (c && (Math.abs(c.value[0] - v[0]) > 0.002 || Math.abs(c.value[1] - v[1]) > 0.002)) sim.set(c, v);
   }
-  try { world.step(dt, own ? own.forTraffic() : null); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
-  if (own) { try { own.step(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
+  if (replay?.on) { try { replay.step(dt); } catch (e) { console.error('replay', e); replay.close(); } }
+  try { world.step(replay?.on ? { replay: true, dt } : dt, own ? own.forTraffic() : null); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
+  if (own && !replay?.on) { try { own.step(dt); replay?.record(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   drone.follow(dt);
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
   controls.update();
@@ -574,6 +576,7 @@ const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
 systems.atc = new AtcPilot(sim, systems, world);   // hold SPACE to talk to Ground / Tower
 own = new Ownship(world, sim, systems); systems.own = own;
+try { replay = new Replay({ own, systems, sim, world, drone, setTime }); window.cockpit.replay = replay; const b = document.createElement('button'); b.id = 'replay-btn'; b.textContent = 'Replay'; b.title = 'Watch your flight again, from any camera: play, pause, rewind, speed'; b.onclick = () => (replay.on ? replay.close() : replay.open()); document.getElementById('drone-btn')?.after(b); replay.btn = b; } catch (e) { console.error('replay', e); }
 try { makeFlyPanel({ sim, systems, own, stick, drone }); } catch (e) { console.error('fly panel', e); }
 // the live map / flight planner, and a small flight-mode strip at the bottom of the screen (FMA: LOC / G/S go green)
 const fmap = new FlightMap(own);
@@ -602,7 +605,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-r';
+{ const BUILD = '24-Dec-s';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
