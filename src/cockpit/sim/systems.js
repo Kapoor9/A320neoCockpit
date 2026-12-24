@@ -113,6 +113,7 @@ export class Systems {
       if (P.cont) { P.cont = false; this.sound?.apWarning(false); return; }
       if (P.ap1 || P.ap2) { P.ap1 = P.ap2 = false; P.onceT = this.t; this.sound?.apOnce(); }
       else if (this.t - P.onceT < 9) this.sound?.apOnce();   // second press: silences the remaining tones
+      else if (this.s.nav && !this.s.nav.onGround || this.s.eng.some((e) => e.running)) this.sound?.callout?.(id.startsWith('sidestick.fo') ? 'priority_right' : 'priority_left');   // no autopilot to cut: it takes the controls
     } else if (id === 'FCU.ATHR' || /^thrust\.athrDisc/.test(id)) {
       if (!fcu) return;
       if (P.athr) { P.athr = false; P.athrOffT = this.t; }

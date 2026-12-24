@@ -226,7 +226,7 @@ function fromFlightGear(D, cfg) {
   const ORIGIN = D.origin, toEN = enFrom(ORIGIN), PLACE = cfg.PLACE;
   const FLOW = Math.random() < 0.5 ? 'west' : 'east';
   const DEP = [cfg.dep[FLOW]], ARR = [cfg.arr[FLOW]];
-  const RWY = D.runways.map((r) => ({ ...r })); finishRunways(RWY);
+  const RWY = D.runways.map((r) => ({ ...r, hold: 85 })); finishRunways(RWY);   // (hold lines 85 m from the centreline: apt_from_flightgear.py)
   const nodes = D.nodes.map((p, id) => ({ id, p, edges: [] }));
   const edges = D.edges.map((e, id) => { let len = 0; for (let i = 1; i < e.pts.length; i++) len += Math.hypot(e.pts[i][0] - e.pts[i - 1][0], e.pts[i][1] - e.pts[i - 1][1]); return { id, ...e, len }; });
   for (const e of edges) { nodes[e.a].edges.push(e.id); nodes[e.b].edges.push(e.id); }

@@ -5,7 +5,8 @@
 // side they face, as on a real airfield; colours follow ICAO (edge yellow over the last 600 m, centreline red/white
 // over the last 900 m, red over the last 300 m).
 import * as THREE from 'three';
-import { RUNWAYS, NET, STANDS, ROADS, runwayEnd } from './airport.js';
+import { APT, RUNWAYS, NET, STANDS, ROADS, runwayEnd } from './airport.js';
+import { TAXI_EDGE } from './pavement.js';
 import { U } from './shade.js';
 
 const VS = /* glsl */`
@@ -122,8 +123,9 @@ export function buildAirfieldLights() {
     for (let s = -10.5; s <= 10.5; s += 3) L.add(h.p[0] + t[0] * s, h.p[1] + t[1] * s, 0.15, 'red', 0.4, [h.dir[0], h.dir[1], 0.05], 0.0);
     for (const sd of [-1, 1]) { const p = [h.p[0] + t[0] * sd * 14 + h.dir[0] * 2, h.p[1] + t[1] * sd * 14 + h.dir[1] * 2]; L.add(p[0], p[1], 0.6, 'yellow', 0.5, [h.dir[0], h.dir[1], 0.1], -0.2, 0.9, sd > 0 ? 0 : 0.5); }
   }
-  // apron edge lights (blue) and flood masts
-  for (const [e0, e1, n0, n1] of [[-1720, -90, 140, 640], [1810, 2500, 50, 205]]) {
+  for (const p of TAXI_EDGE) L.add(p[0], p[1], 0.35, 'blue', 0.35, null, 0, 0, 0, 0, 0);   // taxiway edge lights
+  // apron edge lights (blue) and flood masts (Delhi's aprons)
+  if (APT === 'VIDP') for (const [e0, e1, n0, n1] of [[-1720, -90, 140, 640], [1810, 2500, 50, 205]]) {
     for (let e = e0; e <= e1; e += 40) for (const n of [n0, n1]) L.add(e, n, 0.35, 'blue', 0.35, null, 0, 0, 0, 0, 0);
     for (let e = e0 + 60; e < e1; e += 160) for (const n of [n1 + 8]) for (let k = 0; k < 4; k++) L.add(e + (k - 1.5) * 1.2, n, 30, 'flood', 0.9, null, 0, 0, 0, 0, 1);
   }

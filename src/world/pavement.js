@@ -190,13 +190,23 @@ function merge(parts, attr = 'tw', n = 3) {
   g.computeBoundingSphere(); return g;
 }
 
+// Flat layers on the ground: always painted in the same order, right after the ground itself (renderOrder -5), and none of
+// them writes depth, so two of them can never fight over a pixel, near or far. Everything that stands on them is drawn later.
+// (the offset only has to beat the ground 15 cm below, at any distance; blend: soft-edged paint, still in this order)
+function flat(mesh, layer, blend = false) {
+  const m = mesh.material; mesh.renderOrder = -4.9 + layer * 0.1; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -6; m.polygonOffsetUnits = -48;
+  if (blend) { m.blending = THREE.CustomBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; }
+  return mesh;
+}
+export const TAXI_EDGE = [];   // where the blue edge lights stand: along the outline of the paved area (lights.js)
+
 export function buildPavement() {
   AF.afMask.value = airfieldMask();
   const group = new THREE.Group(); group.name = 'pavement';
   // ---------------- runways (with 60 m blast pads), one mesh each, markings in the shader
   const atlas = designatorAtlas();
   for (const r of RUNWAYS) {
-    const pad = 60, pos = [], rs = [], idx = [], h = r.w / 2 + 1.5, N = 40;
+    const pad = 60, pos = [], rs = [], idx = [], h = r.w / 2 + 1.5, N = 80;
     for (let i = 0; i <= N; i++) {
       const s = -pad + ((r.len + 2 * pad) * i) / N;
       for (const d of [-h, h]) { const p = r.P(s, d); pos.push(p[0], 0.06, -p[1]); rs.push(s, d); }
@@ -208,33 +218,64 @@ export function buildPavement() {
       uniforms: { L: { value: r.len }, W: { value: r.w }, dLe: { value: r.dLe }, dHe: { value: r.dHe }, atlas: { value: atlas.tex },
         cellLe: { value: new THREE.Vector4(...atlas.cells[r.le], 0, 0) }, cellHe: { value: new THREE.Vector4(...atlas.cells[r.he], 0, 0) } },
       decl: 'uniform float L, W, dLe, dHe; uniform sampler2D atlas; uniform vec4 cellLe, cellHe;' + PAVE, frag: RUNWAY_FRAG });
-    const mesh = new THREE.Mesh(g, m); mesh.name = 'runway ' + r.id; group.add(mesh);
+    const mesh = new THREE.Mesh(g, m); mesh.name = 'runway ' + r.id; group.add(flat(mesh, 3));
   }
 
-  // ---------------- taxiways: ribbons, cut back at runway edges; plain asphalt discs at junctions
-  const deg = NET.nodes.map((n) => n.edges.filter((e) => NET.edges[e].kind !== 'stand' && NET.edges[e].kind !== 'runway').length);
+  // ---------------- taxiways. Everything flat is laid in a fixed order (see flat() above): paved shoulders, then the
+  // asphalt, then the runways, then the paint. Overlapping pieces are the same asphalt in the same order every frame, so
+  // junctions neither flicker nor cut each other's lines; the edge lines follow only the outline of the whole paved area.
+  const taxiParts = [], shParts = [], paintTaxi = [], apronParts = [];
+  const inPoly = (p, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > p[1]) !== (P[j][1] > p[1]) && p[0] < ((P[j][0] - P[i][0]) * (p[1] - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) c = !c; return c; };
+  const boxes = APRONS.map((P) => [Math.min(...P.map((q) => q[0])), Math.max(...P.map((q) => q[0])), Math.min(...P.map((q) => q[1])), Math.max(...P.map((q) => q[1]))]);
+  const onApron = (p) => APRONS.some((P, i) => p[0] > boxes[i][0] && p[0] < boxes[i][1] && p[1] > boxes[i][2] && p[1] < boxes[i][3] && inPoly(p, P));
   const onRunway = (p, m = 1.5) => RUNWAYS.some((r) => { const [s, d] = r.S(p); return s > -60 && s < r.len + 60 && Math.abs(d) < r.w / 2 + m; });
-  const taxiParts = [], apronParts = [];
-  for (const e of NET.edges) {
-    if (e.kind === 'runway' || e.kind === 'stand') continue;
-    // densify, then drop the stretch that lies on a runway
-    let pts = []; for (let i = 0; i < e.pts.length - 1; i++) { const a = e.pts[i], b = e.pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 25)); for (let k = 0; k < n; k++) pts.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); }
-    pts.push(e.pts[e.pts.length - 1]);
-    const runs = []; let cur = [];
-    for (const p of pts) { if (onRunway(p)) { if (cur.length > 1) runs.push(cur); cur = []; } else cur.push(p); }
-    if (cur.length > 1) runs.push(cur);
-    const ja = deg[e.a] >= 3, jb = deg[e.b] >= 3, apron = /^(Tango|Sierra|Juliet)$/.test(e.name);
-    for (const run of runs) {
-      let tot = 0; for (let i = 1; i < run.length; i++) tot += Math.hypot(run[i][0] - run[i - 1][0], run[i][1] - run[i - 1][1]);
-      const rb = ribbon(run, apron ? 26 : 23, apron ? 0.045 : 0.05, (i, along) => Math.min(ja ? along : 1e4, jb ? tot - along : 1e4));
-      (apron ? apronParts : taxiParts).push(rb);
+  const HW = 11.5, SH = 9;   // half width of the taxiway (75 ft and a bit), width of the paved shoulder beside it
+  const dense = (P, step) => { const out = []; for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let k = 0; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); } out.push(P[P.length - 1]); return out; };
+  // round the corners a polyline has (the data turns sharply in places; tyres do not)
+  const soften = (P) => { if (P.length < 3) return P; const o = [P[0]]; for (let i = 1; i < P.length - 1; i++) { const a = P[i - 1], b = P[i], c = P[i + 1], u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]], lu = Math.hypot(...u) || 1, lv = Math.hypot(...v) || 1, cs = (u[0] * v[0] + u[1] * v[1]) / (lu * lv);
+      if (cs > 0.996) { o.push(b); continue; } const t = Math.min(lu * 0.45, lv * 0.45, 26), p0 = [b[0] - (u[0] / lu) * t, b[1] - (u[1] / lu) * t], p1 = [b[0] + (v[0] / lv) * t, b[1] + (v[1] / lv) * t]; for (let k = 0; k <= 6; k++) { const q = k / 6, w = 1 - q; o.push([w * w * p0[0] + 2 * w * q * b[0] + q * q * p1[0], w * w * p0[1] + 2 * w * q * b[1] + q * q * p1[1]]); } } o.push(P[P.length - 1]); return o; };
+  const lines = [];   // every centreline: { pts, taxi }
+  const isTaxi = (e) => e.kind !== 'stand' && e.kind !== 'runway';
+  for (const e of NET.edges) if (isTaxi(e)) lines.push({ pts: soften(e.pts), name: e.name });
+  // curved turn-offs at the junctions: an arc between every pair of taxiways that meet at an angle
+  for (const n of NET.nodes) {
+    const es = n.edges.map((i) => NET.edges[i]).filter(isTaxi); if (es.length < 3) continue;
+    const out = es.map((e) => { const P = e.a === n.id ? e.pts : [...e.pts].reverse(), q = P[1], l = Math.hypot(q[0] - P[0][0], q[1] - P[0][1]) || 1; return { u: [(q[0] - P[0][0]) / l, (q[1] - P[0][1]) / l], l }; });
+    for (let i = 0; i < out.length; i++) for (let j = i + 1; j < out.length; j++) {
+      const a = out[i], b = out[j], ang = Math.acos(Math.max(-1, Math.min(1, a.u[0] * b.u[0] + a.u[1] * b.u[1]))), defl = Math.PI - ang; if (defl < 0.35 || defl > 2.3) continue;
+      const t = Math.min(38 * Math.tan(defl / 2), a.l * 0.9, b.l * 0.9, 60); if (t < 9) continue;
+      const p0 = [n.p[0] + a.u[0] * t, n.p[1] + a.u[1] * t], p1 = [n.p[0] + b.u[0] * t, n.p[1] + b.u[1] * t], pts = []; for (let k = 0; k <= 10; k++) { const q = k / 10, w = 1 - q; pts.push([w * w * p0[0] + 2 * w * q * n.p[0] + q * q * p1[0], w * w * p0[1] + 2 * w * q * n.p[1] + q * q * p1[1]]); }
+      lines.push({ pts, name: 'turn', turn: true });
     }
   }
-  for (const n of NET.nodes) {
-    if (deg[n.id] < 3 || onRunway(n.p, 20)) continue;
-    const pos = [n.p[0], 0.04, -n.p[1]], tw = [0, 0, 0], idx = [], K = 24;
-    for (let k = 0; k <= K; k++) { const a = (k / K) * Math.PI * 2; pos.push(n.p[0] + Math.cos(a) * 15, 0.04, -(n.p[1] + Math.sin(a) * 15)); tw.push(0, 99, 0); if (k) idx.push(0, k, k + 1); }
-    taxiParts.push({ pos, tw, idx: idx.slice(0, -3).concat([0, K, 1]) });
+  // segment grid, to ask how far a point is from the nearest taxiway centreline
+  const CELL = 40, grid = new Map(), key = (x, y) => x * 100003 + y;
+  lines.forEach((L, li) => { if (L.turn) L.pts.t = true; for (let i = 0; i < L.pts.length - 1; i++) { const a = L.pts[i], b = L.pts[i + 1], x0 = Math.floor((Math.min(a[0], b[0]) - 14) / CELL), x1 = Math.floor((Math.max(a[0], b[0]) + 14) / CELL), y0 = Math.floor((Math.min(a[1], b[1]) - 14) / CELL), y1 = Math.floor((Math.max(a[1], b[1]) + 14) / CELL);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) { const k = key(x, y); let g = grid.get(k); if (!g) grid.set(k, (g = [])); g.push(li, a, b); } } });
+  const inside = (p, own, r) => { const g = grid.get(key(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL))); if (!g) return false; for (let i = 0; i < g.length; i += 3) { if (g[i] === own) continue; const a = g[i + 1], b = g[i + 2], dx = b[0] - a[0], dy = b[1] - a[1], q = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(p[0] - a[0] - dx * q, p[1] - a[1] - dy * q) < r) return true; } return false; };
+  const strip = (pts, side, o0, o1) => {   // the band between two offsets beside a line
+    const pos = [], tw = [], idx = []; let al = 0;
+    for (let i = 0; i < pts.length; i++) { const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l; if (i) al += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
+      for (const o of side > 0 ? [o0, o1] : [-o1, -o0]) { pos.push(p[0] + nx * o, 0.05, -(p[1] + ny * o)); tw.push(al, o, 0); } if (i) { const k = i * 2; idx.push(k - 2, k, k - 1, k - 1, k, k + 1); } }
+    return { pos, tw, idx };
+  };
+  const runsOf = (pts, ok) => { const out = []; let cur = []; for (const p of pts) { if (ok(p)) cur.push(p); else { if (cur.length > 1) out.push(cur); cur = []; } } if (cur.length > 1) out.push(cur); return out; };
+  lines.forEach((L, li) => {
+    const lane = /^(Tango|Sierra|Juliet)$/.test(L.name); if (lane) { apronParts.push(ribbon(dense(L.pts, 25), 26, 0.05, () => 1e4)); return; }
+    const P = dense(L.pts, L.turn ? 4 : 8);
+    for (const run of runsOf(P, (p) => !onApron(p))) { taxiParts.push(ribbon(run, HW * 2, 0.05)); for (const sd of [-1, 1]) shParts.push(strip(run, sd, HW - 0.5, HW + SH)); }
+    for (const run of runsOf(dense(L.pts, 3), (p) => !onRunway(p, 0.5))) paintTaxi.push(ribbon(run, 0.62, 0.05, (i) => (onApron(run[i]) ? 1 : 0)));   // centreline, with a black border on concrete
+    // double yellow edge line, only where no other taxiway, apron or runway continues beyond it
+    const F = dense(L.pts, 3), side = (sd) => { let cur = []; const flush = () => { if (cur.length > 1) paintTaxi.push(ribbon(cur, 0.62, 0.05, () => 2)); cur = []; };
+      for (let i = 0; i < F.length; i++) { const p = F[i], a = F[Math.max(0, i - 1)], b = F[Math.min(F.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = sd * (HW - 0.7), q = [p[0] - ((b[1] - a[1]) / l) * o, p[1] + ((b[0] - a[0]) / l) * o];
+        if (onApron(q) || onRunway(q, 6) || inside(q, li, HW - 0.4)) flush(); else { cur.push(q); eg += 3; if (eg >= 45) { eg = 0; const k = (HW + 1.6) / (HW - 0.7), x = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; if (!inside(x, li, HW + 2)) TAXI_EDGE.push(x); } } } flush(); };
+    let eg = 20; side(1); eg = 20; side(-1);
+  });
+  for (const n of NET.nodes) {   // the middle of a junction
+    const k3 = n.edges.filter((e) => isTaxi(NET.edges[e])).length; if (k3 < 3 || onApron(n.p)) continue;
+    const pos = [n.p[0], 0.05, -n.p[1]], tw = [0, 99, 0], idx = [], K = 24;
+    for (let k = 0; k <= K; k++) { const a = (k / K) * Math.PI * 2; pos.push(n.p[0] + Math.cos(a) * 14, 0.05, -(n.p[1] + Math.sin(a) * 14)); tw.push(0, 99, 0); if (k) idx.push(0, k, k + 1); }
+    taxiParts.push({ pos, tw, idx });
   }
   const TAXI_FRAG = /* glsl */`
     float al = vTw.x, ac = vTw.y, jd = vTw.z, aac = abs(ac);
@@ -245,23 +286,29 @@ export function buildPavement() {
     float tyre = smoothstep(1.3, 0.2, abs(ac - wob)) * 0.9 + smoothstep(1.1, 0.25, abs(aac - 3.8 - wob * 0.5)) + 0.55 * smoothstep(1.1, 0.25, abs(aac - 5.6 - wob * 0.5));
     tyre = min(tyre, 1.0) * (0.45 + 0.55 * n21(vec2(al * 0.05, ac * 1.3))) * step(ac, 90.0);
     col = mix(col, vec3(0.06, 0.06, 0.065), tyre * 0.42);
-    col *= 1.0 + 0.12 * smoothstep(9.0, 11.5, aac);   // older, paler shoulders
-    float yel = 0.0;
-    if (ac < 90.0) {
-      yel += band(aac, 0.0, 0.15);                                                     // centreline
-      yel += band(aac, 10.25, 10.4) * smoothstep(28.0, 32.0, jd);                       // edge lines (not across junctions)
-      yel += band(aac, 10.6, 10.75) * smoothstep(28.0, 32.0, jd);
-    }
-    yel = clamp(yel, 0.0, 1.0) * (0.75 + 0.25 * fbm(vW.xz * 1.3));
-    col = mix(col, vec3(0.78, 0.6, 0.12), yel);
-    if (yel > 0.1 && olOn > 0.5) { float bead = step(0.93, h21(floor(vW.xz * 55.0))) * detailFade(vW.xz, 0.03);
-      emis += ownLight(vec3(1.0, 0.85, 0.4), vec3(0.0, 1.0, 0.0), 0.9, vW) * bead * yel * 2.5; }   // retroreflective beads
     // centreline lights (green at night) flush every 30 m: a steel rim round the lens
     float lp = length(vec2(mod(al + 15.0, 30.0) - 15.0, ac)) + (ac > 90.0 ? 99.0 : 0.0), lf = detailFade(vW.xz, 0.08);
     col = mix(col, vec3(0.5, 0.51, 0.52), band(lp, 0.1, 0.16) * lf); col = mix(col, vec3(0.04, 0.06, 0.05), (1.0 - smoothstep(0.09, 0.1, lp)) * lf);
-    alb = col; rough = mix(mix(0.72, 0.5, tyre), 0.55, yel); nrm = bump(vW.xz, 0.12);`;
-  const taxiMat = worldMaterial({ name: 'taxiway', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag: TAXI_FRAG });
-  group.add(new THREE.Mesh(merge(taxiParts), taxiMat));
+    alb = col; rough = mix(0.72, 0.5, tyre); nrm = bump(vW.xz, 0.12);`;
+  // the paved shoulders: thinner, paler, older asphalt, never driven on; dust and grass creep in from the outside
+  const SHOULDER_FRAG = /* glsl */`
+    float o = (abs(vTw.y) - 11.0) / 9.5; vec3 col = asphalt(vW.xz + 37.0) * vec3(1.32, 1.29, 1.22);
+    float dirt = smoothstep(0.55, 1.0, o + 0.35 * (fbm(vW.xz * 0.35) - 0.5)); col = mix(col, vec3(0.2, 0.185, 0.13), dirt * 0.55);
+    col *= 1.0 - 0.25 * smoothstep(0.08, 0.0, o);   // the joint against the taxiway
+    alb = col; rough = 0.85; nrm = bump(vW.xz, 0.16);`;
+  // the paint on its own: centreline (0; 1 = on concrete, with a black border) and double edge line (2)
+  const LINE_FRAG = /* glsl */`
+    float a = abs(vTw.y), px = max(fwidth(vTw.y), 1e-4), k = vTw.z, y;
+    if (k > 1.5) y = smoothstep(px, -px, abs(a - 0.19) - 0.075); else y = smoothstep(px, -px, a - 0.075);
+    float far = smoothstep(0.05, 0.5, px), blk = k > 0.5 && k < 1.5 ? smoothstep(px, -px, a - 0.24) * (1.0 - far) : 0.0;
+    y = mix(y, k > 1.5 ? 0.48 : 0.24, far);   // far off the line is thinner than a pixel: its average, not a crawl of dots
+    float w = 0.8 + 0.2 * fbm(vW.xz * 1.3); alpha = max(y * w, blk * 0.85); if (alpha < 0.01) discard;
+    alb = mix(vec3(0.045), vec3(0.78, 0.6, 0.12), y / max(max(y, blk), 0.001)); rough = 0.55; nrm = bump(vW.xz, 0.08);
+    if (olOn > 0.5) { float bead = step(0.93, h21(floor(vW.xz * 55.0))) * detailFade(vW.xz, 0.03); emis += ownLight(vec3(1.0, 0.85, 0.4), vec3(0.0, 1.0, 0.0), 0.9, vW) * bead * y * 2.5; }`;
+  const tm = (name, frag, o = {}) => worldMaterial({ name, attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag, ...o });
+  if (shParts.length) group.add(flat(new THREE.Mesh(merge(shParts), tm('taxiway shoulder', SHOULDER_FRAG)), 0));
+  group.add(flat(new THREE.Mesh(merge(taxiParts), tm('taxiway', TAXI_FRAG)), 1));
+  group.add(flat(new THREE.Mesh(merge(paintTaxi), tm('taxi lines', LINE_FRAG)), 4, true));
 
   // ---------------- aprons: concrete slabs with joints, oil stains; floodlit at night
   const apronGeo = [];   // convex outlines (airport.js), drawn as fans
@@ -291,8 +338,8 @@ export function buildPavement() {
         vec3 st = vec3(0.3, 0.3, 0.31) * (0.75 + 0.35 * gr) * (1.0 + 0.25 * dia);
         col = mix(col, mix(vec3(0.03), st, smoothstep(0.55, 0.9, sd.a)), smoothstep(0.02, 0.4, sd.a)); pvRough = mix(pvRough, mix(0.9, 0.38, dia), sd.a); } }
     alb = col; rough = mix(pvRough, 0.6, yel); nrm = pvN; ao = contactAO(vW); emis = col * vec3(1.0, 0.84, 0.6) * 0.03 * night;   // (the floodlights are real lights now: shade.js floodLight)`;
-  group.add(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })));
-  group.add(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })));
+  group.add(flat(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })), 2));
+  if (apronParts.length) group.add(flat(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })), 2.5));
 
   // ---------------- paint: holding-position markings, stand lead-in lines, stop bars
   const paint = { pos: [], col: [], idx: [] };
@@ -322,7 +369,7 @@ export function buildPavement() {
   }
   const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(paint.pos, 3)); pg.setAttribute('color', new THREE.Float32BufferAttribute(paint.col, 3)); pg.setIndex(paint.idx);
   pg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(paint.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  group.add(new THREE.Mesh(pg, worldMaterial({ name: 'paint', attributes: 'attribute vec3 color;', varyings: 'varying vec3 vC;', vert: 'vC = color;', polygonOffset: 4, frag: 'alb = vC * (0.72 + 0.28 * fbm(vW.xz * 1.5)); rough = 0.6;' })));
+  group.add(flat(new THREE.Mesh(pg, worldMaterial({ name: 'paint', attributes: 'attribute vec3 color;', varyings: 'varying vec3 vC;', vert: 'vC = color;', polygonOffset: 4, frag: 'alb = vC * (0.72 + 0.28 * fbm(vW.xz * 1.5)); rough = 0.6;' })), 5));
 
   // ---------------- stand numbers painted on the apron (yellow on black), one texture
   const sn = STANDS.length, cw = 64, ch = 48, cols = 32, rows = Math.ceil(sn / cols), cv = document.createElement('canvas'); cv.width = cw * cols; cv.height = ch * rows; const c = cv.getContext('2d');
@@ -339,6 +386,6 @@ export function buildPavement() {
   });
   const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(npos, 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(nuv, 2)); ng.setIndex(nidx);
   ng.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(npos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  group.add(new THREE.Mesh(ng, worldMaterial({ name: 'stand numbers', varyings: 'varying vec2 vUv;', vert: 'vUv = uv;', uniforms: { tex: { value: tex } }, decl: 'uniform sampler2D tex;', polygonOffset: 5, frag: 'alb = texture2D(tex, vUv).rgb;' })));
+  group.add(flat(new THREE.Mesh(ng, worldMaterial({ name: 'stand numbers', varyings: 'varying vec2 vUv;', vert: 'vUv = uv;', uniforms: { tex: { value: tex } }, decl: 'uniform sampler2D tex;', polygonOffset: 5, frag: 'alb = texture2D(tex, vUv).rgb;' })), 6));
   return group;
 }

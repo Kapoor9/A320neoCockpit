@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET, math, json, sys, collections, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICAO = (sys.argv[1] if len(sys.argv) > 1 else 'KJFK').upper()
 CFG = {
-  'KJFK': {'origin': (40.63975, -73.77893), 'wid': {'4L': 46, '4R': 61, '13L': 46, '13R': 61}, 'ring': True, 'name': 'JFK',
+  'KJFK': {'origin': (40.63975, -73.77893), 'wid': {'4L': 61, '4R': 61, '13L': 61, '13R': 61}, 'ring': True, 'name': 'JFK',
            'stand': lambda nm: nm.startswith('T'), 'sid': lambda nm, num: (nm.rstrip('-'), f"{nm.rstrip('-')} {num}", num, True)},
   'WSSS': {'origin': (1.35019, 103.994433), 'wid': {'02L': 60, '02C': 60, '02R': 60}, 'ring': False, 'zero': True, 'name': 'Singapore Changi',
            'stand': lambda nm: bool(nm), 'sid': lambda nm, num: (nm, nm + str(int(num)) if nm.isalpha() else nm + num, (nm + str(int(num))) if nm.isalpha() else nm + num, nm.isalpha())},
@@ -33,6 +33,9 @@ for r in TH.findall('runway'):
         des = x.find('rwy').text if CFG.get('zero') else x.find('rwy').text.lstrip('0'); ends.append((des, EN(float(x.find('lat').text), float(x.find('lon').text)), float(x.find('displ-m').text)))
     ends.sort(key=lambda e: int(''.join(c for c in e[0] if c.isdigit())))
     (le, a, dle), (he, b, dhe) = ends
+    # the file's positions are the landing thresholds: the pavement starts the displacement further back
+    Lt = d(a, b); ux, uy = (b[0] - a[0]) / Lt, (b[1] - a[1]) / Lt
+    a = (round(a[0] - ux * dle, 1), round(a[1] - uy * dle, 1)); b = (round(b[0] + ux * dhe, 1), round(b[1] + uy * dhe, 1))
     rw.append({'id': f'{le}/{he}', 'le': le, 'he': he, 'a': a, 'b': b, 'w': WID[le], 'dLe': dle, 'dHe': dhe})
 def rframe(r):
     dx, dy = r['b'][0] - r['a'][0], r['b'][1] - r['a'][1]; L = math.hypot(dx, dy); u = (dx / L, dy / L); n = (-u[1], u[0])

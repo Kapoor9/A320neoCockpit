@@ -11,6 +11,7 @@
 import { CockpitAudio } from '../../audio/audioEngine.js';
 import { RadioChatter, STATIONS } from '../../audio/radio.js';
 
+import { Callouts } from './callouts.js';
 import { RAIN_U } from '../../world/weather.js';
 
 // rain on the metal and glass over your head: single drops, each a short dull tick (a few big ones, many small), not a hiss
@@ -116,7 +117,7 @@ export class CockpitSound {
     this.airOn = want; P.apuAir = apuAir;
     const engRun = engOn;
     P.both = both; P.ac = ac; P.engRun = engRun;
-    for (const f of [() => this.radioUpdate(S), () => this.rainUpdate(t)]) try { f(); } catch (e) { if (!this._extraErr) { this._extraErr = true; console.error('sound extra', e); } }   // neither may ever silence the engines
+    for (const f of [() => { if (a.bus) (this.co ??= new Callouts(a, this.sim, () => this.sys.own)).update(S); }, () => this.radioUpdate(S), () => this.rainUpdate(t)]) try { f(); } catch (e) { if (!this._extraErr) { this._extraErr = true; console.error('sound extra', e); } }   // neither may ever silence the engines
     if (!a.ready) return;
     // APU: start recording when the start begins, running loop if it is already running, wind-down when it stops
     const A = S.apu;
@@ -172,6 +173,9 @@ export class CockpitSound {
     }
     this.radio.set(gains);
   }
+  callout(n, prio = 2) { this.co?.say(n, prio); }        // PRIORITY LEFT / RIGHT
+  tripleClick() { this.co?.effect('triple_click', 0.9); }   // the autopilot changed a mode by itself
+  buzzer() { this.co?.effect('buzzer', 0.6); }             // cabin crew or ground calling
   apOnce() { const a = this.audio; if (a.ready) a.apDisconnect(); }
   apWarning(on) { const a = this.audio; if (a.ready) a.apDisconnectContinuous(on); }
   airSample(name) { const a = this.audio, c = a.ctx; if (!a.buffers.has(name)) return null; const s = c.createBufferSource(); s.buffer = a.buffers.get(name); s.connect(this.rampIn); s.start(); return s; }   // through the air's tone

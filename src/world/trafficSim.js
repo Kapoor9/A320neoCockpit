@@ -15,7 +15,7 @@ export const fwd = (h) => [Math.sin(h * RAD), Math.cos(h * RAD)];
 export const hdgOf = (dx, dy) => ((Math.atan2(dx, dy) / RAD) + 360) % 360;
 export const angDiff = (a, b) => ((b - a + 540) % 360) - 180;
 export const WB = 12.64;                 // nose wheel to main wheels
-const HOLD = (r) => (r.w > 50 ? 107 : 90);   // holding point distance from the runway centreline
+const HOLD = (r) => r.hold ?? (r.w > 50 ? 107 : 90);   // holding point distance from the runway centreline
 const GAP = 46;                          // stop this far short of whatever is on the path ahead
 
 // ------------------------------------------------------------------ paths: a polyline with rounded corners, by distance
