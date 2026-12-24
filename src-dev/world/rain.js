@@ -27,7 +27,7 @@ const DAY = `uniform vec3 skyCol, ovcCol; uniform float night; uniform vec3 sunC
   vec3 dayCol(){ return (skyCol * 0.42 + ovcCol * 0.62) * (1.0 - night); }`;
 const OWN = 'uniform mat4 ownInv; bool inOwn(vec3 p, float r){ vec3 q = (ownInv * vec4(p, 1.0)).xyz; return length(q.xy - vec2(0.0, 3.95)) < r && q.z > -5.2 && q.z < 31.0; }';
 
-const NP = 260;   // puffs of tyre smoke in the air at once, at most
+const NP = 420;   // puffs of tyre smoke in the air at once, at most
 const NF = 34000, NH = 7000;   // the most there can be; only as many as it takes are drawn
 export class Rain {
   constructor(world) {
@@ -85,12 +85,12 @@ export class Rain {
     this.smoke = mesh(g, mat(`attribute vec4 aP, aV; uniform float time; uniform vec2 wnd; varying vec2 vQ; varying float vA; varying float vS; varying float vT; varying vec3 vL; uniform vec3 camPos; ${LAMPS}
       void main(){
         float t = time - aP.w, L = 2.6 + 1.6 * aV.w, a = t / L; vec3 w = vec3(aP.x, aP.y, aP.z); float gl = 0.4 * (1.0 - exp(-t / 0.4));
-        w.xz += aV.xy * gl + wnd * max(0.0, t - gl) * 0.8; w.y += 0.25 + 0.95 * (1.0 - exp(-t * 1.3)) * (0.5 + aV.w) + 0.10 * t; float s = 0.32 + 1.75 * sqrt(max(t, 0.0)) * (0.7 + 0.6 * aV.w);
+        w.xz += aV.xy * gl + wnd * max(0.0, t - gl) * 0.8; w.y += 0.25 + 0.95 * (1.0 - exp(-t * 1.3)) * (0.5 + aV.w) + 0.10 * t; float s = 0.45 + 2.1 * sqrt(max(t, 0.0)) * (0.7 + 0.6 * aV.w);
         vec4 mv = viewMatrix * vec4(w, 1.0); vQ = vec2(position.x, position.y * 2.0 - 1.0); float r = aV.w * 6.28 + t * (aV.w - 0.5) * 1.4; mv.xy += mat2(cos(r), sin(r), -sin(r), cos(r)) * vQ * s; vS = aV.w; vT = t; vL = lamps(w, camPos);
-        vA = (a > 0.0 && a < 1.0) ? aV.z * smoothstep(0.0, 0.03, t) * (1.0 - a) * (1.0 - a) / (1.0 + 0.9 * t) : 0.0; gl_Position = vA > 0.003 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+        vA = (a > 0.0 && a < 1.0) ? aV.z * smoothstep(0.0, 0.03, t) * (1.0 - a) * (1.0 - a) / (1.0 + 0.45 * t) : 0.0; gl_Position = vA > 0.003 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
       }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying float vT; varying vec3 vL;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      void main(){ float r = length(vQ); if (r > 1.0) discard; vec2 q = vQ * 2.3 + vS * 40.0; float b = n(q + vT * 0.35) * 0.6 + n(q * 2.3 - vT * 0.3) * 0.4, a = vA * smoothstep(1.0, 0.15, r + (b - 0.5) * 0.9) * (0.45 + b); a = min(a, 0.85); if (a < 0.003) discard;
+      void main(){ float r = length(vQ); if (r > 1.0) discard; vec2 q = vQ * 2.3 + vS * 40.0; float b = n(q + vT * 0.35) * 0.6 + n(q * 2.3 - vT * 0.3) * 0.4, a = vA * smoothstep(1.0, 0.15, r + (b - 0.5) * 0.9) * (0.45 + b); a = min(a, 0.9); if (a < 0.003) discard;
         vec3 c = mist() * vec3(0.96, 0.98, 1.02) * (0.78 + 0.34 * b + 0.18 * vQ.y); gl_FragColor = vec4(c * a + vL * a * 0.9, a * mix(1.0, 0.6, night)); }`), 27);
   }
   // burning rubber, frame by frame, while the wheels spin up
@@ -102,11 +102,11 @@ export class Rain {
     if (!P.burn.length) { this.smoke.visible = t - (this.lastPuff ?? -99) < 5; return; }
     const M = this.world.own?.matrixWorld, w = this._w ??= new THREE.Vector3();
     for (const b of P.burn) {
-      const n = Math.max(1, Math.min(14, Math.round(dt * 170))), L = b.src.leg, x0 = L === 0 ? 0 : L === 1 ? -3.8 : 3.8, z0 = L === 0 ? 0.4 : 12.9; let vx, vz;
+      const n = Math.max(1, Math.min(18, Math.round(dt * 300))), L = b.src.leg, x0 = L === 0 ? 0 : L === 1 ? -3.8 : 3.8, z0 = L === 0 ? 0.4 : 12.9; let vx, vz;
       for (let i = 0; i < n; i++) {
         const ty = (i & 1 ? 1 : -1) * (L ? 0.46 : 0.25), back = Math.random() * dt; w.set(x0 + ty, 0, z0 + 0.35);
         if (b.src.a) { const a = b.src.a, h = (a.hdg * Math.PI) / 180, fx = Math.sin(h), fz = -Math.cos(h); vx = fx * a.v; vz = fz * a.v; w.set(a.m[0] + Math.cos(h) * (x0 + ty), 0, -a.m[1] + Math.sin(h) * (x0 + ty)); } else { if (!M) break; w.applyMatrix4(M); vx = F.vel[1]; vz = -F.vel[0]; w.y = own.groundY || 0; }
-        const k = P.i = (P.i + 1) % P.n; P.p.setXYZW(k, w.x - vx * back, w.y, w.z - vz * back, t - back); P.v.setXYZW(k, vx * (0.25 + 0.3 * Math.random()), vz * (0.25 + 0.3 * Math.random()), b.k * (0.5 + 0.35 * Math.random()) * (1 - 0.7 * b.t / b.dur), Math.random());
+        const k = P.i = (P.i + 1) % P.n; P.p.setXYZW(k, w.x - vx * back, w.y, w.z - vz * back, t - back); P.v.setXYZW(k, vx * (0.25 + 0.3 * Math.random()), vz * (0.25 + 0.3 * Math.random()), b.k * (0.95 + 0.6 * Math.random()) * (1 - 0.6 * b.t / b.dur), Math.random());
       }
       b.t += dt;
     }
