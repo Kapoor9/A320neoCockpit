@@ -567,7 +567,7 @@ if (screens) screens.onChange = contentChanged;
 systems = new Systems(sim, { ...lighting, screens }); sim.systems = systems;
 const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
-systems.atc = new AtcPilot(sim, systems);   // hold SPACE to talk to Ground / Tower
+systems.atc = new AtcPilot(sim, systems, world);   // hold SPACE to talk to Ground / Tower
 own = new Ownship(world, sim, systems); systems.own = own;
 try { makeFlyPanel({ sim, systems, own, stick, drone }); } catch (e) { console.error('fly panel', e); }
 // the live map / flight planner, and a small flight-mode strip at the bottom of the screen (FMA: LOC / G/S go green)
@@ -597,7 +597,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-o';
+{ const BUILD = '24-Dec-p';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

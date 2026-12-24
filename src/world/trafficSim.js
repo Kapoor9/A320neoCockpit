@@ -15,11 +15,11 @@ export const fwd = (h) => [Math.sin(h * RAD), Math.cos(h * RAD)];
 export const hdgOf = (dx, dy) => ((Math.atan2(dx, dy) / RAD) + 360) % 360;
 export const angDiff = (a, b) => ((b - a + 540) % 360) - 180;
 export const WB = 12.64;                 // nose wheel to main wheels
-const HOLD = (r) => r.hold ?? (r.w > 50 ? 107 : 90);   // holding point distance from the runway centreline
+export const HOLD = (r) => r.hold ?? (r.w > 50 ? 107 : 90);   // holding point distance from the runway centreline
 const GAP = 46;                          // stop this far short of whatever is on the path ahead
 
 // ------------------------------------------------------------------ paths: a polyline with rounded corners, by distance
-class Path {
+export class Path {
   constructor(pts, marks = []) {
     const P = [pts[0]]; for (let i = 1; i < pts.length; i++) { const p = pts[i], q = P[P.length - 1]; if (dist(p, q) > 3 || i === pts.length - 1) { if (dist(p, q) < 0.5) continue; if (i === pts.length - 1 && dist(p, q) <= 3 && P.length > 1) P.pop(); P.push(p); } }
     const out = [P[0]];
@@ -49,14 +49,17 @@ const onStrip = (r, p, m = 0) => { const [s, d] = r.S(p); return s > -60 && s < 
 // taxi edges that run along a runway rather than across it are not used as taxiways
 // (JFK and Changi: the short 'runway' edges are the lead-on / lead-off curves)
 const alongRwy = NET.edges.map((e) => (e.kind === 'runway' ? APT === 'VIDP' || e.len > 260 : RUNWAYS.some((r) => { let n = 0, len = 0; for (let i = 1; i < e.pts.length; i++) { const l = dist(e.pts[i - 1], e.pts[i]), m = [(e.pts[i][0] + e.pts[i - 1][0]) / 2, (e.pts[i][1] + e.pts[i - 1][1]) / 2]; const a = Math.abs(((e.pts[i][0] - e.pts[i - 1][0]) * r.u[0] + (e.pts[i][1] - e.pts[i - 1][1]) * r.u[1]) / (l || 1)); if (onStrip(r, m, r.w / 2 + 8) && a > 0.94) n += l; len += l; } return n > 160 && n > len * 0.5; })));
-const standOf = new Map(STANDS.map((s) => [s.id, s]));
-const laneNodeOf = (s) => { if (s.laneNode != null) return s.laneNode; let b = null, bd = 1e9; for (const n of NET.nodes) { const d = dist(n.p, s.laneAt); if (d < bd) { bd = d; b = n.id; } } return (s.laneNode = b); };
+export const standOf = new Map(STANDS.map((s) => [s.id, s]));
+export const laneNodeOf = (s) => { if (s.laneNode != null) return s.laneNode; let b = null, bd = 1e9; for (const n of NET.nodes) { const d = dist(n.p, s.laneAt); if (d < bd) { bd = d; b = n.id; } } return (s.laneNode = b); };
 // junctions on a runway centreline, with the taxiway edges leaving them
-const rwyNodes = {}; for (const r of RUNWAYS) rwyNodes[r.id] = NET.nodes.filter((n) => { const [s, d] = r.S(n.p); return Math.abs(d) < 6 && s > -130 && s < r.len + 130 && n.edges.some((e) => !alongRwy[e] && NET.edges[e].kind !== 'stand'); }).map((n) => ({ id: n.id, s: r.S(n.p)[0], p: n.p }));
+export const rwyNodes = {}; for (const r of RUNWAYS) rwyNodes[r.id] = NET.nodes.filter((n) => { const [s, d] = r.S(n.p); return Math.abs(d) < 6 && s > -130 && s < r.len + 130 && n.edges.some((e) => !alongRwy[e] && NET.edges[e].kind !== 'stand'); }).map((n) => ({ id: n.id, s: r.S(n.p)[0], p: n.p }));
 
+// where a departure can enter a runway: the junctions in its first 900 m, else (JFK 31L / 13R: the mapped taxiways start
+// further along) the first ones there are, with at least 2000 m left ahead
+export const entries = (E) => { const L = rwyNodes[E.r.id].map((n) => ({ id: n.id, along: (n.s - E.sStart) * E.dir })).filter((g) => g.along > -130 && E.r.len - g.along > 2000), m = Math.min(...L.map((g) => g.along)), top = Math.max(900, Math.min(m, 1500) + 120); return L.filter((g) => g.along < top).map((g) => ({ id: g.id, cost: Math.max(0, g.along) * 1.6 })); };
 // shortest route by edges and directions (so that no turn is sharper than an aircraft can make)
 // block(edge, from): true = may not be used in that direction. start: heading on entry (or null)
-function findRoute(from, goals, { h0 = null, block = null, maxTurn = 118 } = {}) {
+export function findRoute(from, goals, { h0 = null, block = null, maxTurn = 118 } = {}) {
   const E = NET.edges, N = NET.nodes, D = new Map(), prev = new Map(), open = new Map(); const goal = new Map(goals.map((g) => [g.id, g.cost || 0]));
   const key = (e, f) => e * 2 + (E[e].a === f ? 0 : 1); let done = null, dc = Infinity;
   const relax = (ei, f, c, pk) => { const e = E[ei]; if (alongRwy[ei] || e.kind === 'stand') return; if (block && block(ei, f)) return; const k = key(ei, f), w = c + e.len * (e.kind === 'cross' ? 1.5 : 1) + (e.runway && e.kind !== 'cross' ? 30 : 0); if (w < (D.get(k) ?? Infinity)) { D.set(k, w); prev.set(k, pk); open.set(k, w); } };
@@ -70,14 +73,17 @@ function findRoute(from, goals, { h0 = null, block = null, maxTurn = 118 } = {})
   if (done == null) return null; const path = []; for (let k = done; k !== -1; k = prev.get(k)) { const e = E[k >> 1]; path.unshift({ edge: e.id, from: k & 1 ? e.b : e.a, to: k & 1 ? e.a : e.b }); }
   return path;
 }
-const routePts = (R) => { const out = []; for (const st of R) { const p = ptsOf(NET.edges[st.edge], st.from); for (let i = out.length ? 1 : 0; i < p.length; i++) out.push(p[i]); } return out; };
+export const routePts = (R) => { const out = []; for (const st of R) { const p = ptsOf(NET.edges[st.edge], st.from); for (let i = out.length ? 1 : 0; i < p.length; i++) out.push(p[i]); } return out; };
 
 export class TrafficSim {
   constructor({ n = 12, busy = [] } = {}) {
     this.N = n; this.t = 0; this.uid = 0; this.ac = []; this.busy = new Set([OWN_STAND, ...busy]); this.own = null; this.lastDep = {}; this.lastArr = {}; this.yields = new Map(); this.stats = { dep: 0, arr: 0, goAround: 0, removed: 0 };
+    this.on = null;         // (event, aircraft, detail): the controller's radio (src/audio/control.js) speaks each decision as it is taken
+    this.ownRes = null;     // id of the runway you have been cleared onto (line up, take-off, landing, crossing): nobody else gets it
     for (let i = 0; i < 5; i++) this.addParked(i < 2 ? rr(2, 25) : rr(60, 300));
     this.nextArr = 1; this.addArrival(5200); this.nextArr = rr(110, 160);
   }
+  tell(ev, a, x = null) { if (this.on) { try { this.on(ev, a, x); } catch (e) { console.warn('atc', e); } } }
   slot() { const u = new Set(this.ac.map((a) => a.slot)); for (let i = 0; i < this.N; i++) if (!u.has(i)) return i; return -1; }
   mk(o) { const a = { id: ++this.uid, slot: this.slot(), v: 0, alt: 0, pitch: 0, stuck: 0, ...o }; this.ac.push(a); return a; }
   standFree(s) { return !this.busy.has(s.id) && !this.ac.some((a) => a.stand === s.id) && (APT !== 'VIDP' || s.term === 'T3'); }
@@ -96,7 +102,7 @@ export class TrafficSim {
   // departure: gate -> push back -> runway. Returns null when no route is free just now
   planDep(a) {
     const s = standOf.get(a.stand), ln = laneNodeOf(s), end = pick(DEP), E = runwayEnd(end), r = E.r, lane = NET.nodes[ln].p;
-    const goals = rwyNodes[r.id].map((n) => ({ id: n.id, along: (n.s - E.sStart) * E.dir })).filter((g) => g.along > -130 && g.along < 900).map((g) => ({ id: g.id, cost: Math.max(0, g.along) * 1.6 }));
+    const goals = entries(E);
     const R = findRoute(ln, goals, { block: this.blocker(a) }); if (!R) return null;
     const pts = routePts(R); let q = pts[1]; for (const p of pts) if (dist(p, lane) > 30) { q = p; break; } const l = dist(q, lane) || 1, u = [(q[0] - lane[0]) / l, (q[1] - lane[1]) / l];
     // the tail goes straight back, then round onto the taxilane, away from the way it will leave
@@ -108,7 +114,7 @@ export class TrafficSim {
   addArrival(D0 = 15500) {
     if (this.ac.length >= this.N) return null; const end = pick(ARR), E = runwayEnd(end); const thr = E.r.P(E.sThr, 0), dir = [E.r.u[0] * E.dir, E.r.u[1] * E.dir];
     for (const o of this.ac) if (o.state === 'final' && o.E.r === E.r && Math.abs(o.d - D0) < 9000) return null;
-    const a = this.mk({ kind: 'arr', state: 'final', E, thr, dir, d: D0, v: 72, hdg: E.hdg, pitch: 2.5, ownRwy: E.r.id }); a.m = [thr[0] - dir[0] * D0, thr[1] - dir[1] * D0]; a.alt = D0 * Math.tan(3 * RAD); return a;
+    const a = this.mk({ kind: 'arr', state: 'final', E, thr, dir, d: D0, v: 72, hdg: E.hdg, pitch: 2.5, ownRwy: E.r.id }); a.m = [thr[0] - dir[0] * D0, thr[1] - dir[1] * D0]; a.alt = D0 * Math.tan(3 * RAD); this.tell('final', a); return a;
   }
   // exit, taxi route and gate, booked on the approach
   planArr(a) {
@@ -125,10 +131,15 @@ export class TrafficSim {
 
   // ------------------------------------------------------------------ runways
   // who is on (or about to touch) a runway. km: how close an arrival may be
-  busyRwy(r, me, arr = 0) {
+  busyRwy(r, me, arr = 0) { return (this.ownRes === r.id ? 'you' : this.busyOwn(r)) || this.busyAc(r, me, arr); }
+  busyOwn(r) {
     const zone = HOLD(r) - 12, u = this.own;
     if (u) { if (onStrip(r, u.p, zone) && u.alt < 120 && !u.gate) return 'you';
       if (!u.onGround && u.alt < 900) for (const end of [r.le, r.he]) { const E = runwayEnd(end), [s, d] = r.S(u.p), D = (E.sThr - s) * E.dir; if (D > -200 && D < 9000 && Math.abs(d) < 60 + D * 0.12 && Math.abs(angDiff(u.hdg, E.hdg)) < 25) return 'you'; } }
+    return null;
+  }
+  busyAc(r, me, arr = 0) {
+    const zone = HOLD(r) - 12;
     for (const o of this.ac) { if (o === me) continue;
       if (o.lock === r.id) return o;
       if (o.state === 'final' || o.state === 'goaround') { if (o.state === 'final' && o.E.r === r && o.d < arr) return o; continue; }
@@ -158,7 +169,7 @@ export class TrafficSim {
       const da = hit[0].s1 - a.s, dn = hit[1].s1 - o.s; let y = this.yields.get(key);
       // already one behind the other on the same edge: keeping the distance is enough
       const ea = a.route.find((x) => x.s1 >= a.s), eo = o.route.find((x) => x.s1 >= o.s); if (ea && eo && ea.edge === eo.edge) { this.yields.delete(key); continue; }
-      if (!y || y.node !== hit[0].node) { let loser = o.state === 'rollout' ? a.id : a.state === 'rollout' ? o.id : da > dn || (da === dn && a.id > o.id) ? a.id : o.id; const dl = loser === a.id ? da : dn; if (dl < 40) loser = loser === a.id && dn > 60 ? o.id : loser === o.id && da > 60 ? a.id : loser; y = { node: hit[0].node, loser }; this.yields.set(key, y); }
+      if (!y || y.node !== hit[0].node) { let loser = o.state === 'rollout' ? a.id : a.state === 'rollout' ? o.id : da > dn || (da === dn && a.id > o.id) ? a.id : o.id; const dl = loser === a.id ? da : dn; if (dl < 40) loser = loser === a.id && dn > 60 ? o.id : loser === o.id && da > 60 ? a.id : loser; y = { node: hit[0].node, loser }; this.yields.set(key, y); const L = y.loser === a.id ? a : o; this.tell('giveway', L, L === a ? o : a); }
       if (y.loser === a.id && da - 52 < stop && da > 8) { stop = da - 52; who = o; } }
     return [stop, who];
   }
@@ -176,7 +187,7 @@ export class TrafficSim {
     a.holding = false;
     if (a.holdS != null && !a.cleared) { stopIn(a.holdS - a.s, 'runway'); if (a.holdS - a.s < 4) a.holding = true; }
     for (const c of a.cross || []) { if (a.s > c.clear && c.ok) { c.ok = 'done'; if (a.lock === c.r.id) a.lock = null; } if (c.ok) continue; const d = c.hold - a.s; if (d < -30) { c.ok = 'done'; continue; }
-      if (d < 60 && !this.busyRwy(c.r, a, 5500) && !(a.lock && a.lock !== c.r.id)) { const [free] = this.ahead(a, Math.min(240, c.clear - a.s + 30)); if (free > c.clear - a.s) { c.ok = true; a.lock = c.r.id; continue; } } stopIn(d, 'crossing'); if (d < 6) a.holding = true; break; }
+      if (d < 60 && !this.busyRwy(c.r, a, 5500) && !(a.lock && a.lock !== c.r.id)) { const [free] = this.ahead(a, Math.min(240, c.clear - a.s + 30)); if (free > c.clear - a.s) { if (!c.said) { c.said = true; this.tell('cross', a, c.r); } c.ok = true; a.lock = c.r.id; continue; } } stopIn(d, 'crossing'); if (d < 6) a.holding = true; break; }
     const [free, who] = this.ahead(a, 110); if (free < Infinity) stopIn(free - GAP, who);
     if (!(a.push > 0)) { const [gw, w2] = this.giveWay(a); if (gw < Infinity) stopIn(gw, w2); }
     if (a.state === 'taxiIn') stopIn(a.path.len - a.s + 1.2, 'gate');
@@ -203,25 +214,29 @@ export class TrafficSim {
         if (this.ac.some((o) => o.state === 'final' && !o.path)) break;   // an arrival still waiting for its exit and gate goes first
         const P = this.planDep(a); if (!P) break; if (!this.pushClear(a, P)) break;
         a.E = P.E; a.ownRwy = P.E.r.id; a.pushPath = P.push; a.ps = 0; a.state = 'push'; const R = P.R;
-        this.setRoute(a, R, P.pts); a.s = 0; const r = a.E.r; let h = a.path.len; while (h > 0 && Math.abs(r.S(a.path.at(h))[1]) < HOLD(r)) h -= 4; a.holdS = h; a.cleared = false; break; }
+        this.setRoute(a, R, P.pts); a.s = 0; const r = a.E.r; let h = a.path.len; while (h > 0 && Math.abs(r.S(a.path.at(h))[1]) < HOLD(r)) h -= 4; a.holdS = h; a.cleared = false; a.pause = 8; this.tell('push', a); break; }
       case 'push': {   // the tail leads: main wheels along the push line, towed at walking pace
+        if (a.pause > 0) { a.pause -= dt; break; }
         const L = a.pushPath.len; a.v = Math.min(a.v + 0.3 * dt, Math.max(0.25, Math.min(1.9, (L - a.ps) * 0.25))); if (this.own && !this.own.gate && this.own.alt < 5 && dist(this.own.m, a.m) < 62) a.v = 0;
         a.ps = Math.min(L, a.ps + a.v * dt); a.m = a.pushPath.at(a.ps); const want = (a.pushPath.hdg(a.ps) + 180) % 360; a.hdg = (a.hdg + clamp(angDiff(a.hdg, want), -5 * dt, 5 * dt) + 360) % 360;
         if (a.ps >= L - 0.05 && Math.abs(angDiff(a.hdg, want)) < 1) { a.v = 0; a.state = 'start'; a.wait = rr(35, 60); a.s = a.path.nearest([a.m[0] + fwd(a.hdg)[0] * WB, a.m[1] + fwd(a.hdg)[1] * WB]); } break; }
-      case 'start': if ((a.wait -= dt) < 0) { a.state = 'taxi'; a.stand = null; } break;
+      case 'start': if ((a.wait -= dt) < 0) { a.state = 'taxi'; a.stand = null; a.pause = 9; this.tell('taxi', a); } break;
       case 'taxi': {
-        this.taxi(a, dt, 10);
-        if (a.holding && a.holdS - a.s < 4 && a.v < 0.3) { a.held = (a.held || 0) + dt; const r = a.E.r; if (a.held > 4 && this.t - (this.lastDep[r.id] ?? -999) > 75 && !this.busyRwy(r, a, 7500)) { a.cleared = true; a.lock = r.id; a.state = 'lineup'; this.lastDep[r.id] = this.t; const E = a.E, n = a.path.at(a.path.len), s0 = r.S(n)[0]; this.setRouteRwy(a, s0); } } break; }
+        if (a.pause > 0) { a.pause -= dt; a.v = 0; break; }
+        this.taxi(a, dt, 10); if (!a.toTwr && a.holdS - a.s < 420) { a.toTwr = true; this.tell('toTower', a); }
+        if (a.holding && a.holdS - a.s < 4 && a.v < 0.3) { if (!a.held) this.tell('ready', a); a.held = (a.held || 0) + dt; const r = a.E.r; if (a.held > 4 && this.t - (this.lastDep[r.id] ?? -999) > 75 && !this.busyRwy(r, a, 7500)) { a.cleared = true; a.lock = r.id; a.state = 'lineup'; a.pause = 5; this.tell('lineup', a); this.lastDep[r.id] = this.t; const E = a.E, n = a.path.at(a.path.len), s0 = r.S(n)[0]; this.setRouteRwy(a, s0); } } break; }
       case 'lineup': {
-        const v = this.curveSpeed(a, 7); this.roll(a, dt, v); if (Math.abs(angDiff(a.hdg, a.E.hdg)) < 0.8 && Math.abs(a.E.r.S(a.m)[1]) < 1.5) { a.wait = (a.wait2 = (a.wait2 || 0) + dt); if (a.wait2 > 2) { a.state = 'takeoff'; a.hdg = a.E.hdg; } } break; }
+        if (a.pause > 0) { a.pause -= dt; a.v = 0; break; }
+        const v = this.curveSpeed(a, 7); this.roll(a, dt, v); if (Math.abs(angDiff(a.hdg, a.E.hdg)) < 0.8 && Math.abs(a.E.r.S(a.m)[1]) < 1.5) { a.wait = (a.wait2 = (a.wait2 || 0) + dt); if (a.wait2 > 0.5 && !a.tko) { a.tko = true; this.tell('takeoff', a); } if (a.wait2 > (a.noWait ? 2 : 7)) { a.state = 'takeoff'; a.hdg = a.E.hdg; } } break; }
       case 'takeoff': {
         const r = a.E.r, f = fwd(a.E.hdg); a.v += (a.v < 78 ? 2.2 : 1.0) * dt * (a.v > 95 ? 0 : 1); if (a.v > 74) { a.pitch = Math.min(12, a.pitch + 2.8 * dt); if (a.pitch > 6) { a.climb = Math.min(13, (a.climb || 0) + 3.2 * dt); a.alt += a.climb * dt; } }
         const d = r.S(a.m)[1]; a.m = [a.m[0] + f[0] * a.v * dt - r.n[0] * d * Math.min(1, dt), a.m[1] + f[1] * a.v * dt - r.n[1] * d * Math.min(1, dt)];
-        if (a.lock && a.alt > 60) { a.lock = null; this.lastDep[r.id] = this.t - 30; } if (a.alt > 1500) { a.state = 'done'; this.stats.dep++; } break; }
+        if (a.alt > 260 && !a.gone) { a.gone = true; this.tell('airborne', a); } if (a.lock && a.alt > 60) { a.lock = null; this.lastDep[r.id] = this.t - 30; } if (a.alt > 1500) { a.state = 'done'; this.stats.dep++; } break; }
       case 'final': {
         const r = a.E.r; if (!a.path && (a.try = (a.try || 0) - dt) < 0) { a.try = 3; this.planArr(a); }
         if (a.d < 1900 && a.d > 250 && (!a.path || (a.d < 900 && this.busyRwy(r, a)))) { this.goAround(a); break; }
         if (a.d < 3000 && a.path && !a.lock && !this.busyRwy(r, a)) a.lock = r.id;
+        if (a.d < 9500 && a.d > 1000 && a.path && !a.ldg && !this.busyRwy(r, a, a.d - 1)) { a.ldg = true; this.tell('land', a); }
         a.v = a.d < 60 ? Math.max(66, a.v - 1.5 * dt) : a.v; a.d -= a.v * dt; a.m = [a.thr[0] - a.dir[0] * a.d, a.thr[1] - a.dir[1] * a.d];
         const gs = Math.tan(3 * RAD) * Math.max(0, a.d + 300); a.alt = a.d > -120 ? gs : Math.max(0, a.alt - Math.max(0.7, a.alt * 0.45) * dt); a.pitch = a.d < 100 ? Math.min(5, a.pitch + 1.2 * dt) : 2.5;
         if (a.alt < 0.05) { a.alt = 0; a.state = 'rollout'; a.lock = r.id; const f = fwd(a.hdg); a.s = a.path.nearest([a.m[0] + f[0] * WB, a.m[1] + f[1] * WB]); this.stats.arr++; } break; }
@@ -231,16 +246,16 @@ export class TrafficSim {
         const vt = ex > 0 ? Math.sqrt(100 + 2 * 1.9 * Math.max(0, ex - 45)) : 99; let v = Math.min(a.v, vt, 70); const dec = a.v > 28 ? 2.3 : 2.0; if (ex > 0) { const need = Math.min(vt, Math.max(ex > 500 ? 38 : 24, a.v - dec * dt)); v = need; }
         else v = this.curveSpeed(a, 10);
         const [free] = this.ahead(a, 200); if (free < 200) v = Math.min(v, Math.sqrt(Math.max(0, 2 * 1.5 * (free - GAP)))); if (ex > 0) { a.v = v; a.s = Math.min(a.path.len, a.s + a.v * dt); this.trail(a); } else this.roll(a, dt, v);
-        const f = fwd(a.hdg), tail = [a.m[0] - f[0] * 24, a.m[1] - f[1] * 24]; if (Math.abs(r.S(nose)[1]) > 45 && Math.abs(r.S(tail)[1]) > r.w / 2 + 25) { a.lock = null; a.state = 'taxiIn'; } break; }
+        const f = fwd(a.hdg), tail = [a.m[0] - f[0] * 24, a.m[1] - f[1] * 24]; if (Math.abs(r.S(nose)[1]) > 45 && Math.abs(r.S(tail)[1]) > r.w / 2 + 25) { a.lock = null; a.state = 'taxiIn'; this.tell('vacated', a); } break; }
       case 'taxiIn': {
         this.taxi(a, dt, 10); if (a.path.len - a.s < 0.8 && a.v < 0.5) { const s = standOf.get(a.stand), f = fwd(s.hdg), T = [s.stop[0] - f[0] * WB, s.stop[1] - f[1] * WB]; a.dock = { m: a.m, h: a.hdg, T, H: s.hdg, k: 0 }; a.state = 'dock'; a.v = 0; } break; }
-      case 'dock': { const D = a.dock; D.k = Math.min(1, D.k + dt / 9); const e = D.k * D.k * (3 - 2 * D.k); a.hdg = (D.h + angDiff(D.h, D.H) * e + 360) % 360; a.m = [lerp(D.m[0], D.T[0], e), lerp(D.m[1], D.T[1], e)]; if (D.k >= 1) { a.state = 'parked'; a.kind = 'dep'; a.wait = rr(260, 620); a.route = a.path = a.lock = null; a.cross = null; a.E = null; a.ownRwy = null; a.holdS = null; a.cleared = false; a.held = 0; a.wait2 = 0; } break; }
+      case 'dock': { const D = a.dock; D.k = Math.min(1, D.k + dt / 9); const e = D.k * D.k * (3 - 2 * D.k); a.hdg = (D.h + angDiff(D.h, D.H) * e + 360) % 360; a.m = [lerp(D.m[0], D.T[0], e), lerp(D.m[1], D.T[1], e)]; if (D.k >= 1) { a.state = 'parked'; a.kind = 'dep'; a.wait = rr(260, 620); a.route = a.path = a.lock = null; a.cross = null; a.E = null; a.ownRwy = null; a.holdS = null; a.cleared = false; a.held = 0; a.wait2 = 0; a.toTwr = a.tko = a.gone = a.ldg = a.noWait = false; } break; }
     }
   }
   exitDist(a) { const r = a.E.r, E = a.E, first = NET.nodes[a.route[0].from].p, [se] = r.S(first), [s] = r.S(a.path.at(a.s)); return (se - s) * E.dir - 34; }
   // line up: the entry taxiway, then the runway centreline
   setRouteRwy(a, s0) { const r = a.E.r, E = a.E; const cur = a.s, P = a.path; const pts = P.p.filter((_, i) => P.cum[i] > cur + 1); a.path = new Path([P.at(cur), ...pts, r.P(s0 + E.dir * 70, 0), r.P(s0 + E.dir * 400, 0)]); a.s = 0; a.route = null; a.cross = null; }
-  goAround(a) { a.state = 'goaround'; a.lock = a.path = a.route = a.stand = null; this.stats.goAround++; }
+  goAround(a) { this.tell('goaround', a, this.busyRwy(a.E.r, a)); a.state = 'goaround'; a.lock = a.path = a.route = a.stand = null; this.stats.goAround++; }
   // push-back only with nobody coming along the lane, nobody pushing next door and you well clear
   pushClear(a, P) {
     const Z = []; for (let q = 0; q <= P.push.len; q += 10) Z.push(P.push.at(q));

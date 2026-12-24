@@ -88,7 +88,7 @@ export function crewVoice(grp) {
 // the controllers for this session: Delhi's Indian, JFK's American; quick, Ground and Tower clearly different people
 export function controllerVoices() {
   const g = AP.PLACE.voices, bases = [...V[g].m, ...V[g].f].sort(() => Math.random() - 0.5);
-  return bases.slice(0, 2).map((a) => {
+  return bases.slice(0, 3).map((a) => {
     const sex = V[g].f.includes(a) ? 'f' : 'm';
     return g === 'in' ? { voice: { a, b: pick(anyOf(sex, 'gb', 'ot')), w: 0.7 + Math.random() * 0.15 }, speed: 0.8 + Math.random() * 0.08 }
       : { voice: { a, b: pick(V[g][sex]), w: 0.6 + Math.random() * 0.25 }, speed: 0.78 + Math.random() * 0.06 };   // New York: fast

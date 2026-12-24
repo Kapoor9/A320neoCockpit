@@ -70,7 +70,7 @@ export class ApronProps {
   }
   update(t) {
     const wx = this.world.weather; if (!wx) return;
-    const kt = wx.windKt || 8, from = ((wx.windFrom || 300) * Math.PI) / 180;
+    const kt = wx.windKt || 8, from = ((wx.windFrom ?? 300) * Math.PI) / 180;
     const fill = Math.min(1, kt / 15);   // stretched out at 15 kt
     for (const s of this.socks) {
       const fl = Math.sin(t * 3.1 + s.phase) * 0.06 + Math.sin(t * 7.3 + s.phase * 2) * 0.03;

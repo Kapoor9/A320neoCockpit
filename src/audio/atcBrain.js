@@ -2,10 +2,12 @@
 // (already turned into text), keeps the flight's details and answers in the airport's phraseology (US at JFK, ICAO at Delhi) - never the same wording twice in a row,
 // and a repeated request gets an answer that says the same thing differently.
 // The first call fixes the callsign for the flight; the flight is kept for this browser session only.
+// It answers from what it can see (control.js: every aircraft, the runways, the wind): nothing is left to chance but the wording.
 // Everything is rules and phrase banks: no network, no outside service. To add a call: add a pattern in INTENTS and
 // an entry in the handler table (H) below; wording lives in BANK.
 import { dig, rwy, freq, GROUND, TOWER, DEPARTURE, setRng, S, plain } from './atcPhrases.js';
-import { OWN_STAND, FLOW, PLACE, pushFace } from '../world/airport.js';
+import { OWN_STAND, PLACE, pushFace, } from '../world/airport.js';
+import { Path, runwayEnd, runway, RUNWAYS, HOLD, DEP, ARR, twy, compass, miles, angDiff, hdgOf, dist } from './control.js';
 
 // Every choice the controller makes (wording, squawk, route, runway roll...) comes from a seeded generator kept in the
 // flight state. Replaying the same state gives the same reply, so likely replies can be voiced before you call.
@@ -17,15 +19,17 @@ const FIXES = PLACE.fixes;
 const NATO_WORDS = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu';
 const TWY = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'Juliet', 'Kilo', 'Lima', 'Mike', 'November', 'Papa', 'Sierra', 'Tango', 'Victor', 'Whiskey', 'Yankee', 'Zulu'];
 const SPOKEN = { spicejet: 'Spice jet', speedbird: 'Speed bird', ifly: 'Eye fly', akasa: 'Akasa', indigo: 'Indigo', jetblue: 'Jet Blue', endeavor: 'Endeavor', republic: 'Republic', alaska: 'Alaska', shamrock: 'Shamrock', american: 'American', delta: 'Delta', united: 'United' };
-const STATION = { ground: PLACE.ground, tower: PLACE.tower };
+const STATION = { ground: PLACE.ground, tower: PLACE.tower, approach: PLACE.departure };
 const OPP = { east: 'west', west: 'east', north: 'south', south: 'north' };
 const US = PLACE.style === 'us', PR = US ? 'altimeter' : 'Q N H', HP = US ? 'runway' : 'holding point runway', HPS = US ? 'runway' : 'holding point';
 const GN = PLACE.ground, TN = PLACE.tower, DN = PLACE.departure, BYE2 = US ? 'so long' : PLACE.hello || 'good day', NM = PLACE.name.toLowerCase();
 
 // ------------------------------------------------------------------ what the pilot said, cleaned up
 const NUM = { zero: '0', oh: '0', one: '1', two: '2', three: '3', tree: '3', four: '4', five: '5', fife: '5', six: '6', seven: '7', eight: '8', nine: '9', niner: '9' };
+const TEEN = { ten: '10', eleven: '11', twelve: '12', thirteen: '13', fourteen: '14', fifteen: '15', sixteen: '16', seventeen: '17', eighteen: '18', nineteen: '19' }, TENS = { twenty: '2', thirty: '3', forty: '4', fifty: '5', sixty: '6', seventy: '7', eighty: '8', ninety: '9' };
 export function normalize(raw) {
   let t = ' ' + raw.toLowerCase().replace(/(\d)(er|r)\b/g, '$1').replace(/\b(\d) to knots\b/g, '$1 2 knots').replace(/(\d),(\d{3})\b/g, '$1$2') + ' ';
+  t = t.replace(/\b(ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen)\b/g, (w) => TEEN[w]).replace(/\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[\s-]+(one|two|three|four|five|six|seven|eight|nine|niner))?\b/g, (_, a, b) => TENS[a] + (b ? NUM[b] : '0'));
   t = t.replace(/\b(zero|oh|one|two|three|tree|four|five|fife|six|seven|eight|nine|niner)\b/g, (w) => NUM[w]);
   t = t.replace(/\b(\d) (thousand|hundred)\b/g, (_, d, u) => d + (u === 'thousand' ? '000' : '00'));   // "four thousand" -> "4000"
   t = t.replace(/\b(\d)\b(?:[\s,\-]+\b(\d)\b)+/g, (m) => m.replace(/[^\d]/g, ''));   // "2, 4 5" -> "245"
@@ -39,10 +43,10 @@ export function normalize(raw) {
 const AIRLINE_WORDS = ['jetblue', 'endeavor', 'republic', 'alaska', 'shamrock', 'indigo', 'spicejet', 'akasa', 'vistara', 'emirates', 'qatari', 'etihad', 'speedbird', 'lufthansa', 'singapore', 'thai', 'saudia', 'united', 'virgin', 'allied', 'express', 'india', 'air', 'gulf', 'france', 'japan', 'china', 'british', 'american', 'delta', 'qantas', 'turkish', 'oman', 'kuwaiti', 'cathay', 'alliance'];
 // words a misheard word may be corrected TO: everyday radio words, callsigns, the alphabet, cities. Words that change
 // what happens in a serious way (mayday, reject, abort, stop, emergency) are never guessed: they must be heard clearly.
-const VOCAB = new Set(('kennedy changi singapore altimeter delhi ground tower delivery departure request requesting clearance pushback startup taxi takeoff ready runway holding point short lined wait cleared squawk qnh weather information atis radio check vacated stand gate frequency wilco roger copy standby affirm negative approved facing east west north south destination temperature morning afternoon evening namaste contact monitor engines running heading metar position traffic '
+const VOCAB = new Set(('crossing cross traffic vectors heading climb descend approach established final landing land inbound around braking position route progressive unable direct delay center centre kennedy changi singapore altimeter delhi ground tower delivery departure request requesting clearance pushback startup taxi takeoff ready runway holding point short lined wait cleared squawk qnh weather information atis radio check vacated stand gate frequency wilco roger copy standby affirm negative approved facing east west north south destination temperature morning afternoon evening namaste contact monitor engines running heading metar position traffic '
   + NATO_WORDS + ' ' + AIRLINE_WORDS.join(' ') + ' ' + CITIES.join(' ').toLowerCase()).split(/\s+/));
 // everyday words that are never "corrected" even when close to a radio word (about/abort, where/tower, ...)
-const KEEP = new Set('about above after again also back been before being both bring call came come could does done down each even every from give going good have here into just keep know last like look make many maybe more most much must need next only other over please right said same some such take than thank thanks that them then there these they this those time today tomorrow very want well were what when where which while will with would your yours left right stop power water about after hello sorry truck catering weather'.split(' '));
+const KEEP = new Set('long longer much soon many number delay waiting wait turn progressive who which why aircraft plane planes airline behind front wet slippery busy happy merry christmas diwali nice work higher lower instead lost cancel intersection holdup problem reason hear heard catch going gone around landing landed rolling roll whats thats whos moving stopped passing about above after again also back been before being both bring call came come could does done down each even every from give going good have here into just keep know last like look make many maybe more most much must need next only other over please right said same some such take than thank thanks that them then there these they this those time today tomorrow very want well were what when where which while will with would your yours left right stop power water about after hello sorry truck catering weather'.split(' '));
 const PHRASES = [
   [/\b(canady|kenedy|kennedys|kenned[ie]|canidy|kennedy's)\b(?= (ground|tower|delivery|clearance|departure))/g, 'kennedy'], [/\bjet\s?blue\b|\bjet blew\b/g, 'jetblue'],
   [/\b(alti meter|ultimeter|altimeters)\b/g, 'altimeter'],
@@ -93,25 +97,41 @@ const cityIn = (t) => CITIES.find((c) => t.includes(c.toLowerCase()));
 // ------------------------------------------------------------------ intents, checked in order
 const INTENTS = [
   ['mayday', /\b(mayday|may day|pan pan|emergency)\b/],
+  ['goAround', /\b(go|going|went) around\b|\bmissed approach\b/],
+  ['reject', /\breject(ing|ed)?\b|\babort(ing|ed)?\b|\bstopping\b/],
   ['radio', /\bradio check\b|\bhow do you read\b|\bread(ing)? me\b/],
-  ['sayAgain', /\bsay again\b|\bsay that again\b|\brepeat (that|the|your|last)\b|\bdid not copy\b|\bdidn t copy\b/],
+  ['sayAgain', /\bsay again\b|\bsay that again\b|\brepeat (that|the|your|last)\b|\b(did not|didn t|not) (copy|get that|catch that|hear)\b/],
   ['time', /\btime check\b|\bwhat time\b/],
-  ['reject', /\breject(ing)?\b|\babort(ing)?\b|\bstopping\b/],
-  ['returnStand', /\b(taxi back|return) to (the )?(stand|gate|bay|apron)\b|\breturn(ing)? to (stand|gate|bay)\b/],
-  ['arrival', /\bvacated\b|\bclear of (the )?runway\b/],
+  ['why', /\bwhy\b|\bwaiting for\b|\bwhat s (the )?(hold|holdup|delay|problem|reason)\b|\bwhat is the (hold|delay|reason|problem)\b|\breason for\b/],
+  ['howLong', /\bhow (long|much longer|many|soon)\b|\b(any|expected?|expecting) delay\b|\bdelay\b|\bwhat number\b|\bare we number\b|\bam i number\b|\bnumber 1\b/],
+  ['nextTurn', /\bnext (turn|taxiway)\b|\bwhich way\b|\bprogressive\b|\blost\b|\bleft or right\b|\bwhere (do|should|to) (we|i)?\b|\b(confirm|say|what is|what s)\b.*\b(route|taxi route)\b/],
+  ['where', /\bwhere (am i|are we)\b|\bwhat taxiway\b|\bour position\b|\bmy position\b/],
+  ['traffic', /\b(who|which|what)\b.*\b(traffic|aircraft|plane|that|ahead|left|right|behind|airline)\b|\b(any|see|where s the|where is the|looking for)\b.*\b(traffic|aircraft|plane)\b|\btraffic (in sight|check)\b/],
+  ['braking', /\bbraking\b|\brunway condition\b|\brunway (is )?wet\b|\bslippery\b/],
+  ['returnStand', /\b(taxi back|return|back|go back) to (the |our |my )?(stand|gate|bay|apron|ramp)\b|\breturn(ing)? to (stand|gate|bay)\b/],
+  ['cross', /\bcross(ing)?\b/],
+  ['arrival', /\bvacated\b|\bclear of (the )?runway\b|\boff the runway\b/],
+  ['land', /\bland(ing)?\b|\bestablished\b|\bfinal\b|\bto go for\b|\binbound\b|\bon the (ils|localizer|approach)\b/],
+  ['vectors', /\bvectors?\b|\b(ils|visual|rnav) approach\b|\brequest(ing)? approach\b|\b(return|come back|coming back|returning) to (the )?(field|airport|kennedy|jfk|delhi|changi|singapore)\b|\bdivert/],
+  ['level', /\b(climb|descend|descent|higher|lower|flight level)\b/],
+  ['heading', /\b(heading|direct|turn (left|right)|deviat(e|ion|ing))\b/],
   ['clearance', /\bclearance\b|\bready to copy\b|\bifr\b/],
   ['push', /\bpushback\b|\bpush\b/],
-  ['startup', /\bstartup\b|\bengine start\b|\brequest(ing)? start\b/],
-  ['rwyChange', /\brequest(ing)? runway \d/],
+  ['startup', /\bstartup\b|\bengine start\b|\bstart (the )?engines?\b|\brequest(ing)? start\b/],
+  ['linedUp', /\blined up\b|\bline up and wait\b|\bon the runway\b|\bready on runway\b|\bcan we (line up|go|roll)\b|\bready to roll\b/],
+  ['readyDep', /\bready for (departure|takeoff|the runway)\b|\bready\b.*\bholding\b|\bholding (point|short)\b|\brequest(ing)? (takeoff|departure|line up)\b|\bcleared? (for )?takeoff\b|\b(fully )?ready\b.*\brunway\b|\bshort of (runway )?\d/],
   ['taxi', /\btaxi\b/],
-  ['readyDep', /\bready for (departure|takeoff)\b|\bready\b.*\bholding\b|\bholding (point|short)\b.*\bready\b|\brequest(ing)? (takeoff|departure)\b/],
-  ['linedUp', /\blined up\b|\bon the runway\b|\bready on runway\b/],
+  ['rwyChange', /\brunway \d|\b\d{1,2} (left|right|center|centre)\b/],
+  ['unable', /\bunable\b|\bnegative\b|\b(can t|cannot|can not) (do|accept|make)\b/],
   ['freq', /\bfrequency\b/],
   ['qnh', /\b(qnh|altimeter)\b/],
-  ['info', /\b(weather|atis|wind check|temperature|runway in use|active runway|metar|information)\b/],
+  ['windCheck', /\bwind\b/],
+  ['info', /\b(weather|atis|temperature|visibility|runway in use|active runway|which runway|what runway|metar|information|rain)\b/],
+  ['smalltalk', /\bhow (are|s) (you|it going|your)\b|\b(merry|happy) \w+|\bnice (day|work|job)\b|\bgood job\b|\bbusy (today|tonight|day)\b/],
   ['bye', /\bgood ?day\b|\bbye\b|\bnamaste\b|\bthank(s| you)\b|\bcheers\b|\bsee you\b/],
-  ['ack', /^(.* )?(roger|wilco|copy|copied|standing by|standby|stand by|affirm|affirmative|will do)( .*)?$/],
+  ['ack', /^(.* )?(roger|wilco|copy|copied|standing by|standby|stand by|affirm|affirmative|will do|holding|continue|continuing)( .*)?$/],
 ];
+const QUESTION = /\b(why|how long|how many|how much|how soon|where|who|which|what|is there|are we|am i|can we|can i|could we|may we|do we|do you|any traffic)\b/;
 
 // ------------------------------------------------------------------ wording: several ways to say each thing
 export const BANK = {
@@ -159,18 +179,70 @@ export const BANK = {
   arrival: [(v) => `${v.cs}, ${GN}, taxi to ${v.stand} via ${v.route}.`, (v) => `${v.cs}, welcome to ${PLACE.city}, taxi ${v.stand}, via ${v.route}.`, (v) => `${v.cs}, taxi via ${v.route} to ${v.stand}, give way to the A three twenty on your left.`],
   returnStand: [(v) => `${v.cs}, roger, taxi back to ${v.stand} via ${v.route}, advise if you need assistance.`, (v) => `${v.cs}, approved, return to ${v.stand} via ${v.route}.`],
   mayday: [(v) => `${v.cs}, roger mayday, ${v.stn}, emergency services alerted, runway ${v.rwy} available, ${v.wind}.`, (v) => `${v.cs}, mayday acknowledged, all traffic on this frequency stand by, emergency services on the way.`],
+  pushHold: [(v) => `${v.cs}, hold position, the ${v.w} is ${v.what} behind you, I'll call you.`, (v) => `${v.cs}, standby for push, ${v.w} ${v.what} behind you.`],
+  offGate: [(v) => `${v.cs}, you are already off the ${US ? 'gate' : 'stand'}, report ready for taxi.`],
+  taxiFollow: [(v) => `${v.head}${v.route}${v.hs}, you are number ${v.n}, follow the ${v.w} ahead.`, (v) => `${v.head}${v.route}${v.hs}, number ${v.n} for departure behind the ${v.w}.`],
+  taxiGive: [(v) => `${v.cs}, first give way to the ${v.w} ${v.side}, then ${v.tail}${v.route}${v.hs}.`],
+  noRoute: [(v) => `${v.cs}, unable, there is no taxi route to runway ${v.rwy} from your position, say another runway.`],
+  hold: [(v) => `${v.cs}, ${TN}, hold short of runway ${v.rwy}, ${v.why}.`, (v) => `${v.cs}, hold short runway ${v.rwy}, ${v.why}.`, (v) => `${v.cs}, ${v.why}, hold short runway ${v.rwy}, I'll call you.`],
+  notThere: [(v) => `${v.cs}, roger, continue to ${HP} ${v.rwy}${v.num}, report holding short.`, (v) => `${v.cs}, you still have some taxi to go, continue to runway ${v.rwy}${v.num}.`],
+  tkoNow: [(v) => `${v.cs}, ${v.wind}, runway ${v.rwy}, cleared for take off, no delay, traffic ${v.mi} final.`, (v) => `${v.cs}, runway ${v.rwy}, cleared for immediate take off, ${v.wind}, landing traffic at ${v.mi}.`],
+  luwWhy: [(v) => `${v.cs}, runway ${v.rwy}, line up and wait, ${v.why}.`, (v) => `${v.cs}, line up and wait runway ${v.rwy}, ${v.why}.`],
+  waitLined: [(v) => `${v.cs}, hold in position, ${v.why}.`, (v) => `${v.cs}, standby on the runway, ${v.why}.`],
+  roll: [(v) => `${v.cs}, you are cleared for take off, any problem?`, (v) => `${v.cs}, confirm rolling? You have take off clearance.`],
+  crossOk: [(v) => `${v.cs}, cross runway ${v.x}.`, (v) => `${v.cs}, cross runway ${v.x}, no delay.`],
+  crossHold: [(v) => `${v.cs}, hold short of runway ${v.x}, ${v.why}.`, (v) => `${v.cs}, ${v.why}, hold short runway ${v.x}.`],
+  crossNone: [(v) => `${v.cs}, no runway crossing on your route, continue via ${v.route}.`],
+  incursion: [(v) => `${v.cs}, stop! Hold position, you are entering runway ${v.x} without clearance!`, (v) => `${v.cs}, hold position immediately, you are not cleared onto runway ${v.x}!`],
+  wrongTurn: [(v) => `${v.cs}, you have left your route, you are on ${v.on}. New routing, taxi via ${v.route}${v.hs}.`, (v) => `${v.cs}, that was a wrong turn, you are on ${v.on}, continue via ${v.route}${v.hs}.`],
+  giveWay: [(v) => `${v.cs}, give way to the ${v.w} ${v.side}, then continue.`, (v) => `${v.cs}, hold position, traffic ${v.side}, a ${v.w}, let him pass.`],
+  carryOn: [(v) => `${v.cs}, traffic has passed, continue taxi.`, (v) => `${v.cs}, continue, traffic is clear.`],
+  xpdr: [(v) => `${v.cs}, I am not receiving your transponder, squawk ${v.sq}.`, (v) => `${v.cs}, check your transponder, no reply on radar, squawk ${v.sq}.`],
+  xpdrWrong: [(v) => `${v.cs}, I have you squawking ${v.now}, your code is ${v.sq}.`, (v) => `${v.cs}, recycle transponder, squawk ${v.sq}, you are showing ${v.now}.`],
+  rwyBad: [(v) => `${v.cs}, unable runway ${v.want}, ${v.why}. Expect ${v.rwy}.`, (v) => `${v.cs}, negative ${v.want}, ${v.why}, runway ${v.rwy} is available.`],
+  rwyGood: [(v) => `${v.cs}, runway ${v.rwy} approved${v.note}.`, (v) => `${v.cs}, roger, expect runway ${v.rwy}${v.note}.`],
+  rwySame: [(v) => `${v.cs}, affirm, runway ${v.rwy} is your runway.`],
+  whyNot: [(v) => `${v.cs}, ${v.why}.`, (v) => `${v.cs}, it's ${v.why}.`],
+  noWait: [(v) => `${v.cs}, no delay for you, ${v.now}.`, (v) => `${v.cs}, nothing in your way, ${v.now}.`],
+  delay: [(v) => `${v.cs}, about ${v.min}, you are number ${v.n}, ${v.why}.`, (v) => `${v.cs}, expect ${v.min}, number ${v.n}, ${v.why}.`],
+  seen: [(v) => `${v.cs}, that is a ${v.w}, ${v.what}, ${v.dist} ${v.side}.`, (v) => `${v.cs}, ${v.side} ${v.dist}, a ${v.w}, ${v.what}.`],
+  noTraffic: [(v) => `${v.cs}, no traffic ${v.side || 'close to you'}.`, (v) => `${v.cs}, nothing ${v.side || 'near you'} at the moment.`],
+  where: [(v) => `${v.cs}, I see you on ${v.on}, facing ${v.face}.`, (v) => `${v.cs}, you are on ${v.on}, heading ${v.face}.`],
+  turn: [(v) => `${v.cs}, in ${v.dist} ${v.turn} on ${v.tw}${v.then}.`, (v) => `${v.cs}, continue, ${v.turn} on ${v.tw} in ${v.dist}${v.then}.`],
+  lastTurn: [(v) => `${v.cs}, stay on this taxiway to the end, ${v.where}.`],
+  braking: [(v) => `${v.cs}, runway ${v.rwy} is ${v.sfc}, braking action ${v.br}.`],
+  windOnly: [(v) => `${v.cs}, ${v.wind}.`, (v) => `${v.cs}, ${v.wind}, runway ${v.rwy}.`],
+  landOk: [(v) => `${v.cs}, ${v.wind}, runway ${v.rwy}, cleared to land.`, (v) => `${v.cs}, runway ${v.rwy}, cleared to land, ${v.wind}.`],
+  cont: [(v) => `${v.cs}, ${TN}, continue approach runway ${v.rwy}, number ${v.n}, ${v.why}.`, (v) => `${v.cs}, continue approach, ${v.why}, number ${v.n}.`],
+  landFar: [(v) => `${v.cs}, ${TN}, runway ${v.rwy}, number ${v.n}, ${v.wind}, continue approach.`],
+  goAroundCmd: [(v) => `${v.cs}, go around, I say again, go around, ${v.why}.`],
+  goAroundAck: [(v) => `${v.cs}, roger, going around, climb ${US ? 'and maintain two thousand' : 'four thousand feet'}, runway heading, contact Approach ${v.depf}.`],
+  vacate: [(v) => `${v.cs}, welcome to ${PLACE.city}, vacate when able, then contact Ground ${v.gnd}.`, (v) => `${v.cs}, take the next exit, contact Ground ${v.gnd} when vacated.`],
+  badLanding: [(v) => `${v.cs}, you landed without clearance. Vacate the runway and contact Ground ${v.gnd}.`],
+  radar: [(v) => `${v.cs}, ${v.stn}, radar contact, climb and maintain ${v.alt}.`, (v) => `${v.cs}, ${v.stn}, identified, passing ${v.at}, climb and maintain ${v.alt}.`],
+  radarIn: [(v) => `${v.cs}, ${v.stn}, radar contact, ${v.mi} ${v.dir} of the field at ${v.at}, say your request.`],
+  lvl: [(v) => `${v.cs}, ${v.verb} and maintain ${v.lv}.`, (v) => `${v.cs}, ${v.verb} ${v.lv}.`],
+  hdgOk: [(v) => `${v.cs}, approved, ${v.what}.`, (v) => `${v.cs}, roger, ${v.what} approved.`],
+  vecStart: [(v) => `${v.cs}, roger, vectors for the I L S runway ${v.rwy}, ${v.what}.`],
+  vec: [(v) => `${v.cs}, ${v.what}.`],
+  ilsOk: [(v) => `${v.cs}, ${v.what}, cleared I L S approach runway ${v.rwy}.`],
+  toTwrAir: [(v) => `${v.cs}, contact Tower ${v.twr}.`, (v) => `${v.cs}, ${v.mi} from touchdown, contact Tower ${v.twr}.`],
+  onGround: [(v) => `${v.cs}, I show you on the ground, contact Ground ${v.gnd}.`],
+  ok: [(v) => `${v.cs}, roger.`, (v) => `${v.cs}, copied.`],
+  unableAck: [(v) => `${v.cs}, roger, say your intentions.`, (v) => `${v.cs}, copied, what would you like instead?`],
+  small: [(v) => `${v.cs}, all good here, thanks, ${v.busy}.`, (v) => `Doing fine, ${v.cs}, ${v.busy}.`],
   bye: [(v) => `${v.cs}, ${v.bye}.`, (v) => `${US ? 'So long' : 'Namaste'}, ${v.cs}.`, (v) => `${v.cs}, good day, safe flight.`],
 };
 
 export class AtcBrain {
-  constructor(gen) {
-    this.gen = gen;
+  constructor(gen, ctl) {
+    this.gen = gen; this.ctl = ctl; this.c = {};   // ctl: what the controllers see; c: the latest facts about you
     try { this.f = JSON.parse(sessionStorage.getItem(STORE) || 'null'); } catch { this.f = null; }
     this.f ||= this.fresh();
   }
   fresh() {
     const g = this.gen.f;
-    return { seed: (Math.random() * 2 ** 31) | 0, cs: null, phase: 'new', dest: null, rwy: pick(g.dep), used: {}, count: {}, pending: null, last: null, timers: [], qnh: g.qnh, atis: g.atis, temp: int(18, 36), vis: US ? pick(['10', '10', '7', '5']) : pick(['6', '8', '10', '5']) };
+    return { seed: (Math.random() * 2 ** 31) | 0, cs: null, phase: 'new', dest: null, rwy: pick(DEP), used: {}, count: {}, pending: null, last: null, timers: [], qnh: g.qnh, atis: g.atis, temp: int(18, 30), vis: US ? pick(['10', '10', '7', '5']) : pick(['6', '8', '10', '5']) };
   }
   run(fn) {
     const f = this.f, r = () => { let t = (f.seed = (f.seed + 0x6D2B79F5) | 0); t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -197,12 +269,12 @@ export class AtcBrain {
   vars(stn, extra = {}) {
     const f = this.f, d = new Date(), g = this.gen;
     return { cs: f.cs?.say || 'Station calling', stn: STATION[stn], tod: f.greet && f.greet !== 'namaste' && f.greet !== 'day' ? f.greet : d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening',
-      rwy: rwy(f.rwy), qnh: dig(f.qnh), atis: S(f.atis), temp: dig(f.temp), vis: dig(f.vis), wind: g.wind(), hhmm: dig(String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0')),
+      rwy: rwy(f.rwy), qnh: dig(f.qnh), atis: S(f.atis), temp: dig(f.temp), vis: dig(f.vis), wind: this.ctl.wind(), hhmm: dig(String(d.getUTCHours()).padStart(2, '0') + String(d.getUTCMinutes()).padStart(2, '0')),
       twr: freq(TOWER), gnd: freq(GROUND), dep: freq(DEPARTURE), depf: freq(DEPARTURE), bye: pick(['good day', BYE2, 'bye bye', 'have a good flight']), next: '', hi: f.greet === 'namaste' ? 'namaste, ' : f.greet ? `good ${f.greet === 'day' ? 'day' : f.greet}, ` : '', ...extra };
   }
 
   // the pilot's call -> {say, after?} ; ctx: live aircraft facts
-  handle(raw, stn, ctx, dry = false) { return this.run(() => this.handle0(raw, stn, ctx, dry)); }
+  handle(raw, stn, ctx, dry = false) { this.c = ctx; return this.run(() => this.handle0(raw, stn, ctx, dry)); }
   handle0(raw, stn, ctx, dry) {
     const t = understand(raw); const f = this.f;
     if (!t) return null;
@@ -212,6 +284,7 @@ export class AtcBrain {
       const words = c.name.split(' ').map((w) => SPOKEN[w] || w[0].toUpperCase() + w.slice(1)).join(' ');
       f.cs = { display: words + ' ' + c.num.toUpperCase(), say: S(words) + ' ' + c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' ') };
     }
+    if (!dry) f.stn = stn;
     let intent = (f.pending && this.isReadback(t)) ? 'readback' : (INTENTS.find(([, re]) => re.test(t))?.[0] || null);
     if (!intent) intent = this.guess(t, stn);
     f.count[intent] = (f.count[intent] || 0) + 1;
@@ -231,13 +304,12 @@ export class AtcBrain {
       else if (!f.pushOk) tries.push(['h', 'request pushback'], ['h', 'request startup']);
       else if (!f.taxiOk) tries.push(['h', 'request taxi']);
     } else tries.push(['h', f.phase === 'luw' ? 'lined up ready' : US ? 'holding short ready' : 'holding point ready for departure']);
-    for (const x of f.timers) tries.push(['timer', x]);
     tries.push(['h', GN.split(' ')[0].toLowerCase() + ' ' + stn + ' ' + f.cs.say.toLowerCase()], ['h', 'radio check'], ['h', 'say again']);
     }
     const out = [];
     for (const [k, v] of tries) {
       const saved = this.f; this.f = JSON.parse(JSON.stringify(saved));
-      try { const r = k === 'timer' ? this.run(() => PROACTIVE[v.fn].call(this)) : this.handle(v, stn, ctx, true); if (r?.say) out.push(r.say); } catch { /* a guess that does not apply */ } finally { this.f = saved; }
+      try { const r = this.handle(v, stn, ctx, true); if (r?.say) out.push(r.say); } catch { /* a guess that does not apply */ } finally { this.f = saved; }
     }
     return [...new Set(out)];
   }
@@ -248,6 +320,7 @@ export class AtcBrain {
 
   // no clear request: use where the flight is to work out what the pilot most likely means
   guess(t, stn) {
+    if (stn === 'approach') return 'contact';
     const f = this.f, ready = /\b(ready|request|requesting|looking for|we would like|like to)\b/.test(t);
     if (ready) {
       if (stn === 'tower') return f.phase === 'luw' ? 'linedUp' : 'readyDep';
@@ -263,6 +336,8 @@ export class AtcBrain {
     if (/\b(mayday|pan pan|reject(ing)?|abort(ing)?|stopping|going around|emergency)\b/.test(t)) return false;   // urgent calls always come first
     const p = this.f.pending, own = this.f.cs?.num?.split(' ')[0];
     const nums = numbers(t).filter((n) => n !== own);   // the callsign's own digits are not a readback
+    if (QUESTION.test(t)) return false;   // a question is a question, even with an instruction still to be read back
+    if (/\b(request|requesting)\b/.test(t)) { this.accept(p); return false; }
     if (p.keys.some((k) => new RegExp(k.src).test(t))) return true;
     if (/\b(request|requesting|ready|radio check|say again|mayday|pushback|taxi|startup|takeoff|lined|qnh|weather|time check)\b/.test(t)) {
       // the pilot moved on: the instruction counts as copied (a strict controller would insist; this one is kind)
@@ -277,6 +352,7 @@ export class AtcBrain {
     const nums = numbers(t);
     for (const k of keys) {
       if (k.item === 'direction') { const opp = k.val === 'east' ? 'west' : 'east'; if (new RegExp(`\\b${opp}\\b`).test(t) && !new RegExp(`\\b${k.val}\\b`).test(t)) return { wrong: k }; continue; }
+      if (k.hard === 'num' && /^\d+[LRC]$/.test(k.val)) { const m = t.match(new RegExp(`\\b0?${parseInt(k.val)} ?(left|right|center|centre)\\b`)); if (m && m[1][0].toUpperCase() !== k.val.slice(-1)) return { wrong: k }; }
       if (k.re.test(t)) continue;
       if (k.hard === 'num') {   // a different number where this one belongs: wrong
         const want = k.val.replace(/\D/g, ''), diff = (n) => [...n].filter((ch, i) => ch !== want[i]).length;
@@ -290,36 +366,211 @@ export class AtcBrain {
   }
 
   schedule(ms, stn, fn) { this.f.timers.push({ at: Date.now() + ms, stn, fn }); }
-  // called every half second: controller-initiated calls (line up after landing traffic, cleared take-off, handoffs, stop!)
+
+  // ------------------------------------------------------------------ where you are on your cleared taxi route
+  path() { const r = this.f.rt; if (!r) return null; if (this._pid !== r.id) { this._pid = r.id; this._path = new Path(r.pts); } return this._path; }
+  along() { const P = this.path(); if (!P) return null; const s = P.nearest(this.c.p); return { s, off: dist(P.at(s), this.c.p), left: this.f.rt.holdS - s }; }
+  R() { return runway(this.f.rwy); }
+  // you on a runway? -> { r, d, s }
+  onRwy(margin = 0) { for (const r of RUNWAYS) { const [s, d] = r.S(this.c.p); if (s > -150 && s < r.len + 150 && Math.abs(d) < r.w / 2 + margin) return { r, s, d }; } return null; }
+  // distance to the threshold of your landing runway, and how far off its centreline
+  final(end = this.f.rwy) { const E = runwayEnd(end), [s, d] = E.r.S(this.c.p); return { D: (E.sThr - s) * E.dir, y: d, E }; }
+  routeSay(rt) { return rt.names.length ? rt.names.map(twy).join(', ') : 'the apron'; }
+  hs(rt) { const x = rt.cross.find((k) => !k.ok); return x ? `, hold short of runway ${rwy(x.end)}` : ''; }
+
+  // the departure decision, from the traffic as it is now -> { act: 'tko' | 'now' | 'luw' | 'hold', why, a }
+  decide(lined = false) {
+    const c = this.ctl, r = this.R(), f = this.f, fin = c.finals(r)[0], since = c.sinceDep(r), u = c.user(r, lined ? 0 : 4600);
+    if (!lined) { const t = c.sim.t - (f.readyT ?? c.sim.t), W = c.waiting(r, t); if (W.length) return { act: 'hold', why: `number ${dig(W.length + 1)}, the ${c.who(W[0])} is ahead of you`, a: W[0], n: W.length + 1 }; }
+    if (u) { const why = c.reason(u, f.rwy); if (!lined && ['takeoff'].includes(u.state) && !(fin && fin.d < 9000)) return { act: 'luw', why, a: u }; return { act: 'hold', why, a: u }; }
+    if (since < 55) { const why = 'wake turbulence, the departure ahead has just left'; if (!lined && fin && fin.d < 9000) return { act: 'hold', why, sec: 55 - since }; return { act: 'luw', why, sec: 55 - since }; }
+    if (!lined && fin && fin.d < 5200) return { act: 'hold', why: c.reason(fin, f.rwy), a: fin };
+    if (fin && fin.d < 9000) return { act: 'now', mi: miles(fin.d), a: fin };
+    return { act: 'tko' };
+  }
+  giveTko(d) {
+    const f = this.f; f.phase = 'takeoff'; f.res = this.R().id; f.tkoT = Date.now(); f.toHeld = 0;
+    this.expect('tko', [['runway', f.rwy, RW(f.rwy), 'num'], ['take-off clearance', 'cleared', '\\bcleared\\b|\\btakeoff\\b', false]]);
+    return { say: this.line(d.act === 'now' ? 'tkoNow' : 'tko', this.vars('tower', { mi: d.mi })) };
+  }
+  giveLuw(d) { const f = this.f; f.phase = 'luw'; f.res = this.R().id; f.luwT = Date.now(); this.expect('luw', [['runway', f.rwy, RW(f.rwy), 'num']]); return { say: this.line(d.why ? 'luwWhy' : 'luw', this.vars('tower', { why: d.why })) }; }
+  giveHold(d) { const f = this.f, was = f.phase; f.phase = 'holdShort'; if (f.res === this.R().id) f.res = null; if (was !== 'holdShort') this.expect('holdShort', [['hold short', 'hold', '\\bhold|\\bshort', false]]); return { say: this.line('hold', this.vars('tower', { why: d.why })) }; }
+  depart() { const d = this.decide(); return d.act === 'hold' ? this.giveHold(d) : d.act === 'luw' ? this.giveLuw(d) : this.giveTko(d); }
+
+  // landing: cleared as soon as nobody else has the runway or is due on it first
+  landing() {
+    const c = this.ctl, f = this.f, { D, E } = this.final(), first = c.finals(E.r).filter((o) => o.d < D - 300), u = c.user(E.r, 0);
+    if (first.length) return { ok: false, n: first.length + 1, why: c.reason(first[first.length - 1], f.rwy) };
+    if (u) return { ok: false, n: 1, why: c.reason(u, f.rwy) };
+    return { ok: true, n: 1, D };
+  }
+  clearLand() { const f = this.f; f.phase = 'land'; f.res = this.R().id; this.expect('land', [['runway', f.rwy, RW(f.rwy), 'num']]); return { say: this.line('landOk', this.vars('tower')) }; }
+
+  // a taxi route from where you are now; say: the instruction
+  giveTaxi(end) {
+    const f = this.f, c = this.ctl, p = this.c.p, rt = c.taxiTo(p, this.c.hdg, end); if (!rt) return { say: this.line('noRoute', this.vars('ground', { rwy: rwy(end) })) };
+    f.rwy = end; f.rt = rt; f.taxiOk = true; f.phase = 'taxi'; f.gave = null; f.off = 0;
+    if (rt.cross[0]) rt.cross[0].told = true; const route = this.routeSay(rt); f.route = route; const hs = this.hs(rt), x = rt.cross[0], v = this.vars('ground', { route, hs });
+    this.expect('taxi', [['runway', end, RW(end) + '|\\bholding\\b|\\btaxi\\b|\\bvia\\b', false], ...(x ? [['hold short', 'runway ' + rwy(x.end), '\\bshort\\b', true]] : [])]);
+    const head = US ? `${v.cs}, runway ${v.rwy}, taxi via ` : `${v.cs}, taxi to ${HP} ${v.rwy} via `, tail = US ? `runway ${v.rwy}, taxi via ` : `taxi to ${HP} ${v.rwy} via `;
+    const cf = c.conflict(this.path(), 0, 5), A = c.aheadFor(this.R(), rt.holdS);
+    if (cf) { f.gave = { id: cf.a.id, t: Date.now() }; return { say: this.line('taxiGive', { ...v, w: c.who(cf.a), side: c.side(p, this.c.hdg, cf.a.m), tail }) }; }
+    if (A.length && A.some((a) => dist(a.m, p) < 1200)) return { say: this.line('taxiFollow', { ...v, head, n: dig(A.length + 1), w: c.who(A[A.length - 1]) }) };
+    return { say: this.line('taxi', v) };
+  }
+  taxiIn(line = 'arrival') {
+    const f = this.f, c = this.ctl, st = c.freeStand(this.c.p), rt = c.taxiToStand(this.c.p, this.c.hdg, st.id); if (!rt) return { say: this.line('unreadable', this.vars('ground')) };
+    f.rt = rt; f.phase = 'taxiIn'; f.res = null; f.gave = null; f.stand = this.gen.stand(st.id); f.route = this.routeSay(rt); const x = rt.cross[0]; if (x) x.told = true;
+    this.expect('stand', [['stand', f.stand, `\\bstand\\b|\\bgate\\b|\\bbay\\b|\\bvia\\b`, false], ...(x ? [['hold short', 'runway ' + rwy(x.end), '\\bshort\\b', true]] : [])]);
+    return { say: this.line(line, this.vars('ground', { stand: f.stand, route: f.route + this.hs(rt) })) };
+  }
+  // the runway the pilot asked for in this call: { end } to use, { bad, why } if not possible, or null
+  asked(t, landing = false) {
+    const m = t.match(/\b(?:runway )?(\d{1,2}) ?(left|right|center|centre|l|r|c)\b/) || t.match(/\brunway (\d{1,2})\b/); if (!m) return null;
+    const side = m[2] ? m[2][0].toUpperCase() : '', end = this.ctl.runwayOf(m[1], side), want = String(m[1]).padStart(2, '0') + side;
+    if (!end) return { bad: want, why: `there is no runway ${rwy(want)} here` };
+    const j = this.ctl.judge(end, landing); return j.ok ? { end: j.end, note: j.note } : { bad: end, why: j.why };
+  }
+
+  // ------------------------------------------------------------------ vectors to final: fly out beside the runway, turn base, join at 30 degrees
+  vector() {
+    const f = this.f, { D, y, E } = this.final(f.arr), h = this.c.hdg, side = f.side || (y >= 0 ? 1 : -1), Y = y * (E.dir > 0 ? 1 : 1);
+    // y: metres off the centreline along the runway's normal; right of the landing course is + when its heading says so
+    const n = E.r.n, right = [Math.cos(E.hdg * Math.PI / 180), -Math.sin(E.hdg * Math.PI / 180)], q = Y * (n[0] * right[0] + n[1] * right[1] > 0 ? 1 : -1), sd = f.side || (q >= 0 ? 1 : -1);
+    let leg = f.leg || (D > 13000 ? (Math.abs(q) > 7500 ? 'base' : 'join') : 'down');
+    if (leg === 'down' && D > 21000) leg = 'base'; if (leg === 'base' && (Math.abs(q) < 7000 || Math.sign(q) !== sd)) leg = 'join';
+    if (leg === 'join' && D < 9000 && Math.abs(q) > 1500) leg = 'down';
+    const lined = D > 5000 && Math.abs(q) < 900 && Math.abs(angDiff(h, E.hdg)) < 25; if (lined) leg = 'final';
+    const s2 = q >= 0 ? 1 : -1, rec = E.hdg + 180, to = leg === 'down' ? (Math.abs(q) < (f.wide ? 5000 : 8000) ? rec - (f.side || sd) * 40 : rec) : leg === 'base' ? E.hdg - s2 * 90 : E.hdg - s2 * 30;
+    return { wide: leg === 'down' && Math.abs(q) >= (f.wide ? 5000 : 8000), leg, side: leg === 'join' ? null : f.side || sd, hdg: ((Math.round(to / 10) * 10 + 719) % 360) + 1, alt: leg === 'down' ? 3000 : 2000, D };
+  }
+  turnSay(to) { const d = angDiff(this.c.hdg, to), H3 = dig(String(to).padStart(3, '0')); return Math.abs(d) < 8 ? `fly heading ${H3}` : `turn ${d < 0 ? 'left' : 'right'} heading ${H3}`; }
+  startVectors(end) {
+    const f = this.f; f.arr = f.rwy = end; f.phase = 'vector'; f.leg = f.side = null; f.wide = false; f.res = null; const v = this.vector(); f.leg = v.leg; f.side = v.side; f.vh = v.hdg; f.va = v.alt;
+    return { say: this.line('vecStart', this.vars('approach', { what: `${this.turnSay(v.hdg)}, ${this.c.ft > v.alt + 300 ? 'descend' : this.c.ft < v.alt - 300 ? 'climb' : 'maintain'} ${this.c.ft > v.alt - 300 && this.c.ft < v.alt + 300 ? '' : 'and maintain '}${lvl(v.alt)}` })) };
+  }
+
+  // ------------------------------------------------------------------ twice a second: the controllers watch, and speak up
   tick(ctx) {
-    const f = this.f, now = Date.now(); if (!f.cs) return null;
-    if (ctx.thrustTO && ['new', 'cleared', 'startup', 'push', 'taxi', 'tower', 'holdShort', 'luw'].includes(f.phase) && !f.stopCalled) { f.stopCalled = true; const say = this.run(() => this.line('notCleared', this.vars('tower'))); this.save(); return { stn: f.phase === 'tower' || f.phase === 'holdShort' || f.phase === 'luw' ? 'tower' : 'ground', say }; }
-    if (!ctx.thrustTO) f.stopCalled = false;
-    if (f.phase === 'takeoff' && ctx.thrustTO) { f.toHeld = (f.toHeld || 0) + 0.5; if (f.toHeld > 20) { f.phase = 'departed'; const say = this.run(() => this.line('toDep', this.vars('tower'))); this.save(); return { stn: 'tower', say }; } }
-    const due = f.timers.findIndex((x) => x.at <= now);
-    if (due >= 0) { const [x] = f.timers.splice(due, 1); const r = this.run(() => PROACTIVE[x.fn].call(this)); this.save(); return r && { stn: x.stn, ...r }; }
+    this.c = ctx; const f = this.f; if (!f.cs || !ctx.p) { this.ctl.sim.ownRes = f.cs ? f.res || null : null; return null; }
+    const r = this.run(() => this.watch(Date.now(), ctx)); this.ctl.sim.ownRes = f.res || null;
+    if (r) this.save(); return r;
+  }
+  watch(now, x) {
+    const f = this.f, c = this.ctl, say = (stn, key, v) => ({ stn, say: this.line(key, this.vars(stn, v)) }), once = (k, ms) => { f.said ||= {}; if (now - (f.said[k] || 0) < ms) return false; f.said[k] = now; return true; };
+    const gs = x.v * 0.5144, GT = f.stn === 'tower' ? 'tower' : 'ground', before = ['new', 'cleared', 'startup', 'push', 'taxi', 'tower', 'handoff', 'holdShort', 'luw'].includes(f.phase);
+    // the page was opened again with the flight back at the gate: it starts over with the same callsign
+    if (x.onGround && x.gate && f.rt && !['taxiIn', 'landed'].includes(f.phase)) { const cs = f.cs, d = f.dest; this.f = this.fresh(); this.f.cs = cs; this.f.dest = d; return null; }
+    if (x.onGround && x.gate && f.phase === 'taxiIn' && x.engines === 0) { const cs = f.cs; this.f = this.fresh(); this.f.cs = cs; return null; }
+    // take-off power without a clearance
+    if (x.onGround && x.thrustTO && before && !f.stopCalled) { f.stopCalled = true; return say(GT, 'notCleared'); }
+    if (!x.thrustTO) f.stopCalled = false;
+    if (f.wantPush && once('pushLook', 3000)) { if (!c.pushBlock()) { f.wantPush = false; return { stn: 'ground', ...this.approvePush() }; } }
+
+    if (x.onGround) {
+      const on = this.onRwy();
+      // onto a runway nobody cleared you for
+      if (gs > 1 && gs < 40 && before) for (const r of RUNWAYS) {
+        if (f.res === r.id || f.rt?.cross.some((k) => k.id === r.id && k.ok)) continue; const [s, d] = r.S(x.p); if (s < -60 || s > r.len + 60 || Math.abs(d) > HOLD(r) - 22 || Math.abs(d) < r.w / 2) continue;
+        const nx = r.S([x.p[0] + Math.sin(x.hdg * Math.PI / 180) * 10, x.p[1] + Math.cos(x.hdg * Math.PI / 180) * 10])[1]; if (Math.abs(nx) < Math.abs(d) - 4 && once('inc' + r.id, 40000)) return say(GT, 'incursion', { x: rwy(c.near(r, x.p)) });
+      }
+      if (['taxi', 'handoff', 'tower', 'taxiIn'].includes(f.phase) && f.rt) {
+        const P = this.path(), a = this.along(), rt = f.rt;
+        // off the route
+        f.off = a.off > 65 && gs > 1.5 && a.s > 20 ? (f.off || 0) + 0.5 : 0;
+        if (f.off > 5 && once('turn', 45000)) {
+          const nr = rt.stand ? c.taxiToStand(x.p, x.hdg, rt.stand) : c.taxiTo(x.p, x.hdg, f.rwy);
+          if (nr) { f.rt = nr; f.off = 0; f.route = this.routeSay(nr); return say(GT, 'wrongTurn', { on: c.whereAmI(x.p), route: f.route, hs: this.hs(nr) }); }
+        }
+        // the next runway on the way: across when it is free, else hold short, with the reason
+        const k = rt.cross.find((q) => !q.done);
+        if (k) { const r = runway(k.end), left = k.hold - a.s;
+          if (k.ok) { f.res = r.id; if (a.s > k.clear) { k.done = true; f.res = null; } }
+          else if (left < 220) { const u = c.user(r, 5200); if (!u) { k.ok = true; f.res = r.id; if (f.pending?.kind === 'crossHold') f.pending = null; this.expect('cross', [['runway', k.end, RW(k.end) + '|\\bcross', false]]); return say(GT, 'crossOk', { x: rwy(k.end) }); } if (!k.told && left < 160) { k.told = true; this.expect('crossHold', [['hold short', 'runway ' + rwy(k.end), '\\bhold|\\bshort', false]]); return say(GT, 'crossHold', { x: rwy(k.end), why: c.reason(u, k.end, true) }); } } }
+        // somebody about to cross in front of you
+        if (gs > 1 && !(k && k.hold - a.s < 260)) { const m = c.conflict(P, a.s, gs); if (m && f.gave?.id !== m.a.id && once('give', 25000)) { f.gave = { id: m.a.id, t: now }; return say(GT, 'giveWay', { w: c.who(m.a), side: c.side(x.p, x.hdg, m.a.m) }); } }
+        if (f.gave && !f.gave.done && now - f.gave.t > 8000) { const o = c.sim.ac.find((q) => q.id === f.gave.id), m = o && c.conflict(P, a.s, 5); if (!m || m.a.id !== f.gave.id) { f.gave.done = true; if (gs < 1) return say(GT, 'carryOn'); } }
+        if (f.phase === 'taxi') {
+          if (x.xpdr === 0 && a.left < 900 && f.sq && once('xpdr', 90000)) return say('ground', 'xpdr', { sq: dig(f.sq) });
+          if (a.left < 380 && !(k && !k.done)) { f.phase = 'handoff'; this.expect('freq', [['frequency', PLACE.freq.tower, `\\b${PLACE.freq.tower.replace('.', '\\.?')}|\\btower\\b`, false]]); return say('ground', 'toTower'); }
+        }
+      }
+      if (f.phase === 'holdShort' && once('look', 2500)) {
+        const d = this.decide(), [, off] = this.R().S(x.p);
+        if (d.act !== 'hold' && Math.abs(off) < HOLD(this.R()) + 70) { f.pending = null; return { stn: 'tower', ...(d.act === 'luw' ? this.giveLuw(d) : this.giveTko(d)) }; }
+      }
+      if (f.phase === 'luw' && on && on.r === this.R() && once('look', 1500)) {
+        const E = runwayEnd(f.rwy), al = Math.abs(angDiff(x.hdg, E.hdg)); if (al < 15 && now - f.luwT > 9000) { const d = this.decide(true); if (d.act === 'tko' || d.act === 'now') { f.pending = null; return { stn: 'tower', ...this.giveTko(d) }; } }
+      }
+      if (f.phase === 'takeoff') { if (!x.thrustTO && gs < 5 && on && now - f.tkoT > 45000 && once('roll', 60000)) return say('tower', 'roll'); }
+      // you have landed
+      if (['land', 'final', 'vector'].includes(f.phase) && f.air) { if (gs < 34) { const bad = f.phase !== 'land'; f.phase = 'landed'; f.air = false; f.rt = null; this.expect('freq', [['frequency', PLACE.freq.ground, `\\b${PLACE.freq.ground.replace('.', '\\.?')}|\\bground\\b`, false]]); return say('tower', bad ? 'badLanding' : 'vacate'); } }
+      if (['landed', 'rejected'].includes(f.phase) && f.res && !this.onRwy(25)) f.res = null;
+      return null;
+    }
+    // ------------------------------------------------ in the air
+    f.air = true; const ft = x.ft;
+    if (before || f.phase === 'takeoff') {
+      if (x.alt > 60) f.res = null;
+      if (x.xpdr === 0 && x.alt > 120 && f.sq && once('xpdr', 60000)) return say('tower', 'xpdr', { sq: dig(f.sq) });
+      if (x.alt > 300) { f.phase = 'departed'; f.pending = null; return say('tower', 'toDep'); }
+      return null;
+    }
+    if (f.stn === 'approach' && x.xpdr > 0 && f.sq && x.sq !== f.sq && f.radar && once('sqw', 120000)) return say('approach', 'xpdrWrong', { now: dig(x.sq), sq: dig(f.sq) });
+    if (f.phase === 'vector' && once('vec', 4000)) {
+      const v = this.vector(); f.wide = v.wide;
+      if (v.leg === 'final') { if (!f.ils) { f.ils = true; f.phase = 'inbound'; return say('approach', 'ilsOk', { what: `maintain ${lvl(2000)} until established` }); } }
+      else if (v.leg !== f.leg || Math.abs(angDiff(v.hdg, f.vh)) > 15) {
+        const chg = v.alt !== f.va, join = v.leg === 'join'; Object.assign(f, { leg: v.leg, side: v.side ?? f.side, vh: v.hdg, va: v.alt }); const what = this.turnSay(v.hdg) + (chg ? `, ${ft > v.alt ? 'descend' : 'climb'} and maintain ${lvl(v.alt)}` : '');
+        if (join && !f.ils) { f.ils = true; return say('approach', 'ilsOk', { what }); } return say('approach', 'vec', { what });
+      }
+    }
+    if ((f.phase === 'inbound' || (f.phase === 'vector' && f.ils)) && f.stn === 'approach') { const { D, y } = this.final(); if (D < 16500 && D > 0 && Math.abs(y) < 900 && Math.abs(angDiff(x.hdg, runwayEnd(f.rwy).hdg)) < 25) { f.phase = 'final'; return say('approach', 'toTwrAir', { mi: miles(D) }); } }
+    if (f.phase === 'final' && f.stn === 'tower' && once('look', 2500)) { const { D } = this.final(), L = this.landing(); if (D < 12500 && D > 0 && L.ok) return { stn: 'tower', ...this.clearLand() }; if (D < 900 && D > 0 && !L.ok) { f.phase = 'departed'; f.leg = null; f.ils = false; return say('tower', 'goAroundCmd', { why: L.why }); } }
+    if (f.phase === 'land') { const { D, E } = this.final(), u = c.user(E.r, 0); if (u && D < 1500 && D > 150) { f.phase = 'departed'; f.res = null; f.ils = false; return say('tower', 'goAroundCmd', { why: c.reason(u, f.rwy) }); } }
+    return null;
+  }
+  approvePush() {
+    const f = this.f; f.face = pushFace(OWN_STAND, f.rwy); f.pushOk = true; f.startup = true; f.phase = 'push'; this.expect('push', [['direction', f.face, `\\b${f.face}\\b|\\bpush`, false]]);
+    return { say: this.line('push', this.vars('ground', { face: f.face, tail: OPP[f.face] })) };
+  }
+  // why you are (not) waiting, right now
+  reasonNow() {
+    const f = this.f, c = this.ctl;
+    if (f.wantPush) { const b = c.pushBlock(); return b ? { why: `the ${c.who(b)} is ${c.doing(b)} behind you`, n: 1, sec: 60 } : null; }
+    if (f.phase === 'holdShort') { const d = this.decide(); return d.act === 'hold' ? { why: d.why, n: d.n || 1, sec: d.sec || (d.a?.state === 'final' ? d.a.d / 72 + 45 : 60) + ((d.n || 1) - 1) * 100 } : null; }
+    if (f.phase === 'luw') { const d = this.decide(true); return ['hold', 'luw'].includes(d.act) ? { why: d.why, n: 1, sec: d.sec || 40 } : null; }
+    if (f.gave && !f.gave.done) { const o = c.sim.ac.find((q) => q.id === f.gave.id); if (o) return { why: `the ${c.who(o)} is passing ahead of you`, n: 1, sec: 30 }; }
+    const k = f.rt?.cross.find((q) => !q.ok); if (k) { const u = c.user(runway(k.end), 5200); if (u) return { why: `${c.reason(u, k.end, true)}, on runway ${rwy(k.end)}`, n: 1, sec: 60 }; }
+    if (f.phase === 'final') { const L = this.landing(); if (!L.ok) return { why: L.why, n: L.n, sec: 60 }; }
     return null;
   }
 }
-
-// controller-initiated follow-ups
-const PROACTIVE = {
-  pushNow() { const v = this.vars('ground', { face: this.f.face, tail: OPP[this.f.face] }); this.f.phase = 'push'; this.expect('push', [['direction', this.f.face, `\\b${this.f.face}\\b|\\bpush`, false]]); return { say: this.line('push', v) }; },
-  toTower() { if (this.f.phase !== 'taxi') return null; this.f.phase = 'handoff'; this.expect('freq', [['frequency', PLACE.freq.tower, `\\b${PLACE.freq.tower.replace('.', '\\.?')}|\\b${PLACE.freq.tower.replace('.', '')}|\\btower\\b`, false]]); return { say: this.line('toTower', this.vars('ground')) }; },
-  lineUp() { if (this.f.phase !== 'holdShort') return null; this.f.phase = 'luw'; this.expect('luw', [['runway', this.f.rwy, `\\b${this.f.rwy.slice(0, 2)}[lrc]?\\b`, 'num']]); this.schedule(int(15000, 28000), 'tower', 'cleared'); return { say: this.line('luw', this.vars('tower')) }; },
-  cleared() { if (this.f.phase !== 'luw') return null; this.f.phase = 'takeoff'; this.f.toHeld = 0; this.expect('tko', [['runway', this.f.rwy, `\\b${this.f.rwy.slice(0, 2)}[lrc]?\\b`, 'num'], ['take-off clearance', 'cleared', '\\bcleared\\b|\\btakeoff\\b', false]]); return { say: this.line('tko', this.vars('tower')) }; },
-};
+const RW = (e) => `\\b0?${parseInt(e)} ?(left|right|center|centre|l|r|c)?\\b`;
+const lvl = (ft) => (!US && ft >= 10000) || ft >= 18000 ? `flight level ${dig(String(Math.round(ft / 100)).padStart(3, '0'))}` : (ft >= 10000 ? dig(String(Math.floor(ft / 1000))) : { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine' }[Math.floor(ft / 1000)] || '') + (ft >= 1000 ? ' thousand' : '') + (ft % 1000 ? ` ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][Math.round((ft % 1000) / 100) % 10]} hundred` : '') + (US ? '' : ' feet');
+const metres = (d) => (US ? `${dig(Math.max(100, Math.round(d * 3.28 / 100) * 100) >= 1000 ? Math.round(d * 3.28 / 1000) : Math.max(1, Math.round(d * 3.28 / 100)))} ${d * 3.28 >= 950 ? 'thousand' : 'hundred'} feet` : d >= 950 ? 'one kilometre' + (d >= 1500 ? ' or more' : '') : `${dig(Math.max(1, Math.round(d / 100)))} hundred metres`);
+const mins = (s) => (s < 50 ? 'less than a minute' : s < 90 ? 'one minute' : `${dig(Math.round(s / 60))} minutes`);
 
 // what the controller does with each kind of call (this = AtcBrain)
 const H = {
   unknown(t, stn) { return { say: this.line('unreadable', this.vars(stn)) }; },
-  contact(t, stn) { return { say: this.line('contact', this.vars(stn)) }; },
+  contact(t, stn) {
+    if (stn === 'approach') return H.radar.call(this, t, stn);
+    if (stn === 'tower' && this.c.onGround && ['handoff', 'taxi', 'tower'].includes(this.f.phase)) return H.readyDep.call(this, t, stn);
+    if (stn === 'tower' && !this.c.onGround) return H.land.call(this, t, stn);
+    if (stn === 'ground' && this.f.phase === 'landed') return H.arrival.call(this, t, stn);
+    return { say: this.line('contact', this.vars(stn)) };
+  },
   ack() { return null; },
   radio(t, stn) { return { say: this.line('radio', this.vars(stn)) }; },
   time(t, stn) { return { say: this.line('time', this.vars(stn)) }; },
-  info(t, stn) { return { say: this.line('info', this.vars(stn)) }; },
-  qnh(t, stn) { return /\b(weather|atis|information|wind)\b/.test(t) ? { say: this.line('info', this.vars(stn)) } : { say: this.line('qnh', this.vars(stn)) }; },
-  bye(t, stn) { return this.f.phase === 'handoff' || this.f.phase === 'departed' ? { say: this.line('bye', this.vars(stn)) } : null; },
+  info(t, stn) { const e = this.ctl.env(); return { say: this.line('info', this.vars(stn, { vis: US ? (e.vis >= 16 ? dig(10) : e.vis < 1.6 ? 'less than one' : dig(Math.round(e.vis / 1.6))) : e.vis < 1 ? 'less than one' : dig(Math.min(10, Math.round(e.vis))) })) }; },
+  windCheck(t, stn) { return { say: this.line('windOnly', this.vars(stn)) }; },
+  qnh(t, stn) { return /\b(weather|atis|information|wind)\b/.test(t) ? H.info.call(this, t, stn) : { say: this.line('qnh', this.vars(stn)) }; },
+  braking(t, stn) { const w = this.ctl.env(), wet = w.mmh > 7 ? 'wet with standing water' : w.wet > 0.35 ? 'wet' : w.wet > 0.08 ? 'damp' : 'dry'; return { say: this.line('braking', this.vars(stn, { sfc: wet, br: w.mmh > 7 ? 'medium' : 'good' })) }; },
+  bye(t, stn) { return ['handoff', 'departed', 'final', 'landed'].includes(this.f.phase) ? { say: this.line('bye', this.vars(stn)) } : null; },
+  smalltalk(t, stn) { const n = this.ctl.sim.ac.filter((a) => a.state !== 'parked').length; return { say: this.line('small', this.vars(stn, { busy: n > 6 ? 'busy one today' : n > 3 ? 'steady traffic' : 'quiet at the moment' })) }; },
+  unable(t, stn) { this.f.pending = null; return { say: this.line('unableAck', this.vars(stn)) }; },
   sayAgain(t, stn) {   // the last message again, worded differently
     const L = this.f.last; if (!L || !BANK[L.key]) return { say: this.line('unreadable', this.vars(stn)) };
     const prev = this.f.used[L.key]; let i = (prev + 1) % BANK[L.key].length; this.f.used[L.key] = i;
@@ -327,98 +578,160 @@ const H = {
   },
   mayday(t, stn) { return { say: this.line('mayday', this.vars(stn)) }; },
   freq(t, stn) {
-    const which = /\bdeparture\b/.test(t) ? ['Departure', DEPARTURE] : /\bground\b/.test(t) ? ['Ground', GROUND] : /\btower\b/.test(t) ? ['Tower', TOWER] : this.f.phase === 'takeoff' || this.f.phase === 'departed' ? ['Departure', DEPARTURE] : stn === 'ground' ? ['Tower', TOWER] : ['Ground', GROUND];
+    const D = ['Departure', DEPARTURE], G = ['Ground', GROUND], W = ['Tower', TOWER], f = this.f;
+    const which = /\b(departure|approach)\b/.test(t) ? D : /\bground\b/.test(t) ? G : /\btower\b/.test(t) ? W : ['takeoff', 'departed'].includes(f.phase) ? D : f.phase === 'landed' ? G : stn === 'ground' ? W : G;
     return { say: this.line('freq', this.vars(stn, { which: which[0], f: freq(which[1]) })) };
   },
 
+  // ---------------------------------------------------------------- questions
+  why(t, stn) { const r = this.reasonNow(); return { say: r ? this.line('whyNot', this.vars(stn, { why: r.why })) : this.line('noWait', this.vars(stn, { now: this.nowSay() })) }; },
+  howLong(t, stn) {
+    const r = this.reasonNow(), f = this.f, a = f.phase === 'taxi' && this.along(); if (r) return { say: this.line('delay', this.vars(stn, { min: mins(r.sec), n: dig(r.n), why: r.why })) };
+    if (a) { const A = this.ctl.aheadFor(this.R(), a.left); if (A.length) return { say: this.line('delay', this.vars(stn, { min: mins(a.left / 7 + A.length * 90), n: dig(A.length + 1), why: `behind the ${this.ctl.who(A[A.length - 1])}` })) }; }
+    return { say: this.line('noWait', this.vars(stn, { now: this.nowSay() })) };
+  },
+  traffic(t, stn) {
+    const c = this.c, L = this.ctl.around(c.p, c.hdg, c.onGround ? 1500 : 12000), want = /\bleft\b/.test(t) ? 'on your left' : /\bright\b/.test(t) ? 'on your right' : /\bbehind\b/.test(t) ? 'behind you' : /\b(ahead|front)\b/.test(t) ? 'ahead' : null;
+    const x = want ? L.find((q) => q.side === want) : L[0]; if (!x) { const fin = this.ctl.finals(null)[0]; return fin && !want ? { say: this.line('whyNot', this.vars(stn, { why: `nothing close to you, next is a ${this.ctl.who(fin)} on ${miles(fin.d)} final for runway ${rwy(fin.E.end)}` })) } : { say: this.line('noTraffic', this.vars(stn, { side: want })) }; }
+    return { say: this.line('seen', this.vars(stn, { w: this.ctl.who(x.a), what: this.ctl.doing(x.a), dist: x.d > 1800 ? miles(x.d) : metres(x.d), side: x.side })) };
+  },
+  where(t, stn) { const c = this.c; return { say: this.line('where', this.vars(stn, { on: c.gate ? this.gen.stand(OWN_STAND) : this.ctl.whereAmI(c.p), face: compass(c.hdg) })) }; },
+  nextTurn(t, stn) {
+    const f = this.f, a = this.along(); if (!a) return H.taxi.call(this, t, stn); if (/\b(confirm|say|route)\b/.test(t)) return { say: this.line(f.rt.stand ? 'arrival' : 'taxiAgain', this.vars(stn, { route: f.route, stand: f.stand })) };
+    const i = f.rt.steps.findIndex((s) => s.s > a.s + 15); if (i < 0) return { say: this.line('lastTurn', this.vars(stn, { where: f.rt.stand ? f.stand : `runway ${rwy(f.rwy)}` })) };
+    const s = f.rt.steps[i], n = f.rt.steps[i + 1]; return { say: this.line('turn', this.vars(stn, { dist: metres(s.s - a.s), turn: s.dir === 'straight ahead' ? s.dir : `turn ${s.dir}`, tw: twy(s.name), then: n ? `, then ${n.dir === 'straight ahead' ? n.dir : n.dir} on ${twy(n.name)}` : '' })) };
+  },
+
+  // ---------------------------------------------------------------- on the ground, before departure
   clearance(t, stn) {
     const f = this.f;
-    if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
+    if (stn !== 'ground') return { say: this.line('wrongToGround', this.vars(stn)) };
     const city = cityIn(t); if (city && !f.clr) f.dest = city;   // once cleared, the clearance stands as given
     if (f.clr) return { say: this.line('clearanceAgain', this.vars(stn, this.clrVars())) };
+    const q = this.asked(t); if (q?.end) f.rwy = q.end;
     if (!f.dest) { f.askedDest = true; return { say: this.line('askDest', this.vars(stn)) }; }
     return this.giveClearance(stn);
   },
   startup(t, stn) {
-    const f = this.f; if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
+    const f = this.f; if (stn !== 'ground') return { say: this.line('wrongToGround', this.vars(stn)) };
     if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
     if (f.startup) return { say: this.line('startupAgain', this.vars(stn)) };
     f.startup = true; if (f.phase === 'cleared') f.phase = 'startup'; return { say: this.line('startup', this.vars(stn)) };
   },
   push(t, stn) {
-    const f = this.f; if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
+    const f = this.f; if (stn !== 'ground') return { say: this.line('wrongToGround', this.vars(stn)) };
     if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
-    f.face ||= pushFace(OWN_STAND, f.rwy);   // pushed to face the way departures taxi
-    const v = this.vars(stn, { face: f.face, tail: OPP[f.face] });
-    if (f.pushOk) return { say: this.line('pushAgain', v) };
-    f.pushOk = true; f.startup = true;
-    if (chance(0.2)) { this.schedule(int(9000, 16000), 'ground', 'pushNow'); return { say: this.line('pushWait', v) }; }
-    f.phase = 'push'; this.expect('push', [['direction', f.face, `\\b${f.face}\\b|\\bpush`, false]]);
-    return { say: this.line('push', v) };
+    if (!this.c.gate) return { say: this.line('offGate', this.vars(stn)) };
+    if (f.pushOk) return { say: this.line('pushAgain', this.vars(stn, { face: f.face, tail: OPP[f.face] })) };
+    const b = this.ctl.pushBlock(); if (b) { f.wantPush = true; return { say: this.line('pushHold', this.vars(stn, { w: this.ctl.who(b), what: this.ctl.doing(b) })) }; }
+    return this.approvePush();
   },
-  taxi(t, stn, ctx) {
-    const f = this.f; if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
+  taxi(t, stn) {
+    const f = this.f; if (!this.c.onGround) return H.contact.call(this, t, stn);
+    if (stn !== 'ground') return { say: this.line('wrongToGround', this.vars(stn)) };
+    if (['landed', 'taxiIn'].includes(f.phase) || /\b(gate|stand|bay|parking|ramp)\b/.test(t)) return H.arrival.call(this, t, stn);
     if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
-    if (ctx.engines < 2) return { say: this.line('engNotRunning', this.vars(stn)) };
-    if (f.taxiOk) return { say: this.line('taxiAgain', this.vars(stn, { route: f.route })) };
-    const rt = this.gen.route(3, OWN_STAND, f.rwy); f.route = rt.join(', '); f.taxiOk = true; f.phase = 'taxi';   // the real route from your stand
-    const hs = null;
-    this.expect('taxi', [['holding point runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b|\\bholding\\b|\\btaxi\\b|\\bvia\\b`, false], ...(hs ? [['hold short', hs, `\\bshort\\b|\\b${plain(hs).split(' ')[0].toLowerCase()}\\b`, true]] : [])]);
-    this.schedule(int(55000, 90000), 'ground', 'toTower');   // reaching the holding point
-    return { say: this.line('taxi', this.vars(stn, { route: f.route, hs: hs ? `, hold short of ${hs}` : '' })) };
+    if (this.c.engines < 2) return { say: this.line('engNotRunning', this.vars(stn)) };
+    const q = this.asked(t); if (q?.bad) return { say: this.line('rwyBad', this.vars(stn, { want: rwy(q.bad), why: q.why })) };
+    if (q?.end && q.end !== f.rwy) return this.giveTaxi(q.end);
+    if (f.taxiOk && f.rt && this.along().off < 65) return { say: this.line('taxiAgain', this.vars(stn, { route: f.route })) };
+    return this.giveTaxi(f.rwy);
   },
   rwyChange(t, stn) {
-    const f = this.f, m = t.match(/runway (\d{1,2})\s*(left|right|l|r)?/); if (!m) return H.unknown.call(this, t, stn);
-    const want = m[1].padStart(2, '0') + (m[2] ? m[2][0].toUpperCase() : ''), ok = this.gen.f.dep.find((r) => r.startsWith(want.slice(0, 2)));
-    if (ok && chance(0.8)) { f.rwy = ok; const rt = this.gen.route(3, OWN_STAND, ok); f.route = rt.join(', '); return { say: this.line('rwyOk', this.vars(stn, { route: f.route })) }; }
-    return { say: this.line('rwyNo', this.vars(stn, { want: rwy(want) })) };
+    const f = this.f; if (!this.c.onGround) return stn === 'approach' ? H.vectors.call(this, t, stn) : H.land.call(this, t, stn);
+    const q = this.asked(t); if (!q) return H.unknown.call(this, t, stn);
+    if (q.bad) return { say: this.line('rwyBad', this.vars(stn, { want: rwy(q.bad), why: q.why })) };
+    if (q.end === f.rwy) return { say: this.line('rwySame', this.vars(stn)) };
+    if (f.taxiOk && f.rt && ['taxi', 'handoff', 'tower', 'holdShort'].includes(f.phase)) { f.res = null; return this.giveTaxi(q.end); }   // already moving: the new way there
+    f.rwy = q.end; return { say: this.line('rwyGood', this.vars(stn, { note: q.note ? ', ' + q.note : '' })) };
+  },
+  cross(t, stn) {
+    const f = this.f, a = this.along(), k = f.rt?.cross.find((q) => !q.done); if (!k) return { say: this.line('crossNone', this.vars(stn, { route: f.route || 'your route' })) };
+    if (k.ok) return { say: this.line('crossOk', this.vars(stn, { x: rwy(k.end) })) };
+    const u = this.ctl.user(runway(k.end), 5200); if (u || a.s < k.hold - 400) { k.told = true; return { say: this.line('crossHold', this.vars(stn, { x: rwy(k.end), why: u ? this.ctl.reason(u, k.end, true) : 'I will call you when you get there' })) }; }
+    k.ok = true; f.res = runway(k.end).id; return { say: this.line('crossOk', this.vars(stn, { x: rwy(k.end) })) };
   },
   readyDep(t, stn) {
-    const f = this.f; if (stn === 'ground') return { say: this.line('wrongToTower', this.vars(stn)) };
+    const f = this.f; if (!this.c.onGround) return H.land.call(this, t, stn);
+    if (stn !== 'tower') return { say: this.line('wrongToTower', this.vars(stn)) };
     if (f.phase === 'takeoff') return { say: this.line('tkoAgain', this.vars(stn)) };
-    const roll = R();
-    if (roll < 0.35) { f.phase = 'takeoff'; f.toHeld = 0; this.expect('tko', [['runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b`, 'num'], ['take-off clearance', 'cleared', '\\bcleared\\b|\\btakeoff\\b', false]]); return { say: this.line('tko', this.vars(stn)) }; }
-    if (roll < 0.75) { f.phase = 'luw'; this.expect('luw', [['runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b`, 'num']]); this.schedule(int(15000, 28000), 'tower', 'cleared'); return { say: this.line('luw', this.vars(stn)) }; }
-    f.phase = 'holdShort'; this.expect('holdShort', [['hold short', 'hold', '\\bhold', false]]); this.schedule(int(20000, 35000), 'tower', 'lineUp');
-    return { say: this.line('holdShort', this.vars(stn)) };
+    if (this.onRwy() && this.onRwy().r === this.R()) return H.linedUp.call(this, t, stn);
+    const q = this.asked(t); if (q?.end && q.end !== f.rwy) { const [, d] = runway(q.end).S(this.c.p); if (Math.abs(d) < HOLD(runway(q.end)) + 90) f.rwy = q.end; }
+    if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
+    const [s, d] = this.R().S(this.c.p), a = this.along(), there = a ? a.left < 90 && a.off < 90 : Math.abs(d) < HOLD(this.R()) + 60 && s > -100 && s < this.R().len + 100;
+    if (!there) { f.phase = 'tower'; const A = a ? this.ctl.aheadFor(this.R(), a.left) : []; return { say: this.line('notThere', this.vars(stn, { num: A.length ? `, you are number ${dig(A.length + 1)} behind the ${this.ctl.who(A[A.length - 1])}` : '' })) }; }
+    if (this.c.xpdr === 0 && f.sq && !(f.xpdrTold > Date.now() - 60000)) { f.xpdrTold = Date.now(); f.phase = 'tower'; return { say: this.line('xpdr', this.vars(stn, { sq: dig(f.sq) })) }; }
+    f.readyT ??= this.ctl.sim.t; return this.depart();
   },
   linedUp(t, stn) {
-    const f = this.f; if (stn === 'ground') return { say: this.line('wrongToTower', this.vars(stn)) };
-    if (f.phase === 'luw') { f.timers = f.timers.filter((x) => x.fn !== 'cleared'); return PROACTIVE.cleared.call(this); }
-    return H.readyDep.call(this, t, stn);
+    const f = this.f; if (stn !== 'tower') return { say: this.line('wrongToTower', this.vars(stn)) };
+    const on = this.onRwy(); if (!on || on.r !== this.R()) return H.readyDep.call(this, t, stn);
+    if (f.phase === 'takeoff') return { say: this.line('tkoAgain', this.vars(stn)) };
+    const d = this.decide(true); if (d.act === 'tko' || d.act === 'now') return this.giveTko(d);
+    f.phase = 'luw'; f.res = this.R().id; f.luwT = Date.now(); return { say: this.line('waitLined', this.vars(stn, { why: d.why })) };
   },
-  reject(t, stn) { const f = this.f; f.phase = 'rejected'; f.timers = []; return { say: this.line('reject', this.vars(stn)) }; },
+  reject(t, stn) { const f = this.f; f.phase = 'rejected'; f.timers = []; f.pending = null; f.rt = null; f.taxiOk = false; f.readyT = null; return { say: this.line('reject', this.vars(stn)) }; },
   arrival(t, stn) {
-    if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
-    const st = this.gen.stand(), rt = this.gen.route(int(2, 3)).join(', '); this.expect('stand', [['stand', st, `\\b${st.replace(/\D/g, '').split('').join('\\s?') || 'stand'}\\b|\\bstand\\b|\\bbay\\b`, false]]);
-    return { say: this.line('arrival', this.vars(stn, { stand: st, route: rt })) };
+    if (stn !== 'ground') return { say: this.line('wrongToGround', this.vars(stn)) };
+    if (this.f.phase === 'taxiIn' && this.along()?.off < 65) return { say: this.line('arrival', this.vars(stn, { stand: this.f.stand, route: this.f.route })) };
+    return this.taxiIn();
   },
-  returnStand(t, stn) {
-    const f = this.f; if (stn === 'tower') return { say: this.line('wrongToGround', this.vars(stn)) };
-    f.phase = 'return'; f.timers = []; const st = this.gen.stand(), rt = this.gen.route(int(2, 3)).join(', ');
-    return { say: this.line('returnStand', this.vars(stn, { stand: st, route: rt })) };
+  returnStand(t, stn) { if (stn !== 'ground') return { say: this.line('wrongToGround', this.vars(stn)) }; this.f.timers = []; return this.taxiIn('returnStand'); },
+
+  // ---------------------------------------------------------------- in the air
+  radar(t, stn) {
+    const f = this.f, c = this.c; if (c.onGround) return { say: this.line('onGround', this.vars(stn)) }; f.radar = true; if (f.phase === 'takeoff') f.phase = 'departed';
+    if (c.xpdr === 0) return { say: this.line('xpdr', this.vars(stn, { sq: dig(f.sq || (f.sq = '4' + int(0, 7) + int(0, 7) + int(1, 7))) })) };
+    const D = Math.hypot(...c.p), at = lvl(Math.round(c.ft / 100) * 100); if (f.phase === 'departed' && !f.up) { f.up = 10000; return { say: this.line('radar', this.vars(stn, { alt: lvl(10000), at })) }; }
+    return { say: this.line('radarIn', this.vars(stn, { mi: miles(D), dir: compass(hdgOf(c.p[0], c.p[1])), at })) };
   },
+  level(t, stn) {
+    const fl = t.match(/flight level (\d{2,3})/), n = fl ? +fl[1] * 100 : +(t.match(/\b(\d{4,5})\b/)?.[1] || 0), up = n ? n > this.c.ft : !/\b(descend|descent|lower)\b/.test(t), to = n || (up ? Math.ceil((this.c.ft + 4000) / 1000) * 1000 : Math.max(2000, Math.floor((this.c.ft - 3000) / 1000) * 1000));
+    if (this.c.onGround || stn === 'ground') return H.unknown.call(this, t, stn); if (to > 39800 || to < 1500) return { say: this.line('unableAck', this.vars(stn)) }; this.f.up = to; return { say: this.line('lvl', this.vars(stn, { verb: up ? 'climb' : 'descend', lv: lvl(to) })) };
+  },
+  heading(t, stn) {
+    if (this.c.onGround || stn === 'ground') return H.unknown.call(this, t, stn); const h = t.match(/heading (\d{1,3})/), dr = t.match(/direct (?:to )?([a-z]+)/), lr = t.match(/turn (left|right)/);
+    return { say: this.line('hdgOk', this.vars(stn, { what: h ? `heading ${dig(h[1].padStart(3, '0'))}` : dr ? `direct ${S(dr[1][0].toUpperCase() + dr[1].slice(1))}` : lr ? `${lr[1]} turn` : 'deviation, report back on course' })) };
+  },
+  vectors(t, stn) {
+    const f = this.f; if (this.c.onGround) return H.unknown.call(this, t, stn); if (stn === 'tower') return H.land.call(this, t, stn); if (stn === 'ground') return { say: this.line('wrongToTower', this.vars(stn)) };
+    const q = this.asked(t, true); if (q?.bad) { return { say: this.line('rwyBad', this.vars(stn, { want: rwy(q.bad), why: q.why, rwy: rwy(ARR[0]) })) }; }
+    f.radar = true; f.ils = false; return this.startVectors(q?.end || ARR[0]);
+  },
+  land(t, stn) {
+    const f = this.f; if (this.c.onGround) return ['landed', 'land'].includes(f.phase) ? null : H.unknown.call(this, t, stn);
+    if (stn === 'approach') return H.vectors.call(this, t, stn); if (stn === 'ground') return { say: this.line('wrongToTower', this.vars(stn)) };
+    const q = this.asked(t, true); if (q?.bad) return { say: this.line('rwyBad', this.vars(stn, { want: rwy(q.bad), why: q.why, rwy: rwy(ARR[0]) })) };
+    if (f.phase === 'land' && (!q || q.end === f.rwy)) return { say: this.line('landOk', this.vars(stn)) };
+    if (q?.end) f.rwy = q.end; else if (!['final', 'inbound', 'vector'].includes(f.phase)) { let b = ARR[0], bd = 1e9; for (const r of RUNWAYS) for (const e of [r.le, r.he]) { const F = this.final(e); if (F.D > 0 && Math.abs(angDiff(this.c.hdg, F.E.hdg)) < 40 && Math.abs(F.y) < F.D * 0.3 && Math.abs(F.y) < bd) { bd = Math.abs(F.y); b = e; } } f.rwy = b; }
+    f.res = null; const { D } = this.final(), L = this.landing(); f.phase = 'final'; f.air = true;
+    if (L.ok && D > 0 && D < 12500) return this.clearLand();
+    if (!L.ok) return { say: this.line('cont', this.vars(stn, { n: dig(L.n), why: L.why })) };
+    return { say: this.line('landFar', this.vars(stn, { n: dig(L.n) })) };
+  },
+  goAround(t, stn) { const f = this.f; if (this.c.onGround) return H.unknown.call(this, t, stn); f.phase = 'departed'; f.up = 3000; f.leg = null; f.ils = false; f.res = null; f.pending = null; return { say: this.line('goAroundAck', this.vars(stn)) }; },
 
   readback(t, stn) {
     const f = this.f, p = f.pending, r = this.checkReadback(t);
     if ((r.wrong || r.missing) && (f.rbTries = (f.rbTries || 0) + 1) <= 2) {   // corrected at most twice, then accepted
-      const k = r.wrong || r.missing; const fix = k.item === 'direction' ? `facing ${k.val}` : k.item === 'squawk' ? `squawk ${dig(k.val)}` : k.item.includes('runway') ? `runway ${rwy(k.val)}` : `${k.item} ${/\u2039/.test(k.val) ? k.val : S(k.val)}`;
+      const k = r.wrong || r.missing; const fix = k.item === 'hold short' ? `hold short of ${k.val}` : k.item === 'direction' ? `facing ${k.val}` : k.item === 'squawk' ? `squawk ${dig(k.val)}` : k.item.includes('runway') ? `runway ${rwy(k.val)}` : `${k.item} ${/\u2039/.test(k.val) ? k.val : S(k.val)}`;
       return { say: this.line(r.wrong ? 'rbWrong' : 'rbMissing', this.vars(stn, { fix, item: k.item })) };
     }
     f.pending = null; f.rbTries = 0;
     if (p.kind === 'clearance') { f.clr = true; f.phase = 'cleared'; return { say: this.line('rbCorrect', this.vars(stn, { next: pick([', report ready for start up', ', call for push and start', '', ', report ready']) })) }; }
     if (p.kind === 'freq' && f.phase === 'handoff') { f.phase = 'tower'; return null; }
-    return chance(0.15) ? { say: this.line('rbCorrect', this.vars(stn)) } : null;   // routine readbacks mostly need no answer
+    return null;   // routine readbacks need no answer
   },
 };
+AtcBrain.prototype.nowSay = function () { const f = this.f; return { new: 'call when ready to copy your clearance', cleared: 'call for push when ready', startup: 'call for push when ready', push: 'call for taxi when ready', taxi: 'continue as cleared', handoff: 'continue to the runway', tower: 'continue to the runway', luw: 'stand by for take off', takeoff: 'you are cleared for take off', land: 'you are cleared to land' }[f.phase] || 'continue'; };
 
 // clearance details, kept for the flight
 AtcBrain.prototype.clrVars = function () { const f = this.f; return { dest: S(f.dest), sid: f.sidSay, alt: f.alt, sq: dig(f.sq) }; };
 AtcBrain.prototype.giveClearance = function (stn) {
   const f = this.f; const [fx, n, l] = this.gen.sid();
-  f.sidSay = US ? `${fx} ${dig(n)}` : `${fx} ${dig(n)} ${l}`; f.alt = US ? pick(['five thousand', 'four thousand', 'six thousand']) : pick(['four thousand feet', 'six thousand feet', 'flight level one one zero', 'seven thousand feet']);
-  f.sq = String(int(1, 7)) + int(0, 7) + int(0, 7) + int(0, 7);
-  this.expect('clearance', [['squawk', f.sq, `\\b${f.sq}\\b`, 'num'], ['runway', f.rwy, `\\b${f.rwy.slice(0, 2)}[lrc]?\\b`, 'num'], ['destination', f.dest, f.dest.toLowerCase().slice(0, 4), false]]);
+  f.sidSay = US ? `${fx} ${dig(n)}` : `${fx} ${dig(n)} ${l}`; f.alt = US ? 'five thousand' : 'six thousand feet';
+  f.sq = String(int(1, 6)) + int(0, 7) + int(0, 7) + int(0, 7);
+  this.expect('clearance', [['squawk', f.sq, `\\b${f.sq}\\b`, 'num'], ['runway', f.rwy, RW(f.rwy), 'num'], ['destination', f.dest, f.dest.toLowerCase().slice(0, 4), false]]);
   return { say: this.line('clearance', this.vars(stn, this.clrVars())) };
 };
 // a destination said on its own after "say destination"

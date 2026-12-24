@@ -9,6 +9,7 @@ import { U } from './shade.js';
 import { CLOUD } from './clouds.js';
 import { setVisibility, setFog, setRainVis, LIGHT } from './atmosphere.js';
 import { Rain } from './rain.js';
+import { PLACE, FLOW } from './airport.js';
 
 export const WX = {
   clear: { cov: 0.30, base: 1150, top: 4950, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
@@ -17,6 +18,7 @@ export const WX = {
   rain: { cov: 0.97, base: 550, top: 4200, vis: 6, rain: 1, wkt: 18, gust: 9, label: 'Rain' },
   fog: { cov: 0.0, base: 1150, top: 4950, vis: 25, fog: 0.35, rain: 0, wkt: 3, gust: 1, label: 'Fog (CAT III)' },   // 350 m: the approach lights before the runway
 };
+const WIND0 = PLACE.flows[FLOW].wind.reduce((a, b) => a + b, 0) / 2;
 export const RAIN_U = { rainAmt: { value: 0 }, mmh: { value: 0 } };   // for the windshield drops: strength (1 at 7 mm/h, 0.35 drizzle .. 3 downpour)
 
 // ---- the two sliders' scales
@@ -68,11 +70,11 @@ export class Weather {
       if (W < soak) U.wet.value = Math.min(soak, W + dt / Math.min(400, 60 * Math.pow(7 / R, 0.7))); else if (P < 0.06) U.wet.value = Math.max(soak, W - dt / 420);
       const k2 = P < lie ? (W > 0.6 ? 1 - Math.exp(-dt / Math.min(300, 75 * Math.pow(7 / R, 0.6))) : 0) : 1 - Math.exp(-dt / 110); U.pool.value = P + (lie - P) * k2; if (U.pool.value < 0.004) U.pool.value = 0;
     }
-    // wind from about 300 degrees (the usual for these airports' main runways is near), with smooth gusts and
+    // wind from the direction of today's runways (airport.js: aircraft take off and land into it), with smooth gusts and
     // a slow wander in direction; NED velocity of the air for the flight model. Weaker near the ground.
     this.t = (this.t || 0) + dt; const t = this.t;
     const g = (Math.sin(t * 0.31) * 0.5 + Math.sin(t * 0.83 + 1.7) * 0.3 + Math.sin(t * 1.9 + 0.4) * 0.2) * 0.5 + 0.5;
-    const kt = (c.wkt ?? 8) + (c.gust ?? 2) * g, dirFrom = (300 + 12 * Math.sin(t * 0.05)) * Math.PI / 180, ms = kt * 0.5144;
+    const kt = (c.wkt ?? 8) + (c.gust ?? 2) * g, dirFrom = (WIND0 + 12 * Math.sin(t * 0.05)) * Math.PI / 180, ms = kt * 0.5144;
     const hAgl = Math.max(0, U.camPos.value.y), shear = Math.min(1, 0.55 + 0.45 * Math.log10(1 + hAgl / 10) / 2);
     this.windNED = [-Math.cos(dirFrom) * ms * shear, -Math.sin(dirFrom) * ms * shear, 0]; this.windKt = kt; this.windFrom = dirFrom * 180 / Math.PI;
     U.rain.value = this.I; RAIN_U.rainAmt.value = wet; RAIN_U.mmh.value = R;

@@ -162,7 +162,7 @@ export class CockpitSound {
   radioUpdate(S) {
     const a = this.audio; if (!a.out) return;
     this.radio ??= new RadioChatter(a.ctx, a.out);
-    const E = S.elec, R = S.rmp || [], gains = { ground: 0, tower: 0 };
+    const E = S.elec, R = S.rmp || [], gains = { ground: 0, tower: 0, approach: 0 };
     const vhf = [{ pw: E.dcEss, f: R[0]?.freq.VHF1[0], rx: 'rxVHF 1' }, { pw: E.dc2, f: R[1]?.freq.VHF2[0], rx: 'rxVHF 2' }];
     const sw = this.sim.val('audio.audioSw');   // AUDIO SWITCHING: that pilot uses the third panel overhead
     for (const [acp, loud, pw] of [[sw === 0 ? 'acp' : 'acpPed', 'lighting-1.loud', E.dcEss], [sw === 2 ? 'acp' : 'acpPed#2', 'lighting1.loud', E.dc2]]) {

@@ -6,10 +6,14 @@
 import { AtcBrain } from './atcBrain.js';
 import { STATIONS, voiceState } from './radio.js';
 import { plain } from './atcPhrases.js';
-import { PLACE } from '../world/airport.js';
+import { PLACE, STANDS, OWN_STAND } from '../world/airport.js';
+import { Control } from './control.js';
+import { U } from '../world/shade.js';
+import { RAIN_U } from '../world/weather.js';
 
 const ORT = new URL('../../vendor/tts/ort.wasm.min.mjs', import.meta.url).href;
 const STT = new URL('../../vendor/stt/', import.meta.url).href;
+const E0 = (S) => !!(S.elec?.ac1 ?? S.elec?.ac ?? S.elec?.dcEss);
 const rnd = (a, b) => a + Math.random() * (b - a), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // the good recogniser (sttWorker.js): 663 MB once, straight from its public home, then kept by the browser
 const PRO = 'https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming/resolve/8c3a10fb13408c7a7054f6898958bf1c64a8d6c7/';
@@ -27,7 +31,8 @@ const CSS = `
 `;
 
 export class AtcPilot {
-  constructor(sim, systems) {
+  constructor(sim, systems, world) {
+    this.world = world; this.home = STANDS.find((s) => s.id === OWN_STAND);
     this.sim = sim; this.sys = systems; this.jobs = new Map(); this.seq = 0; this.busy = false;
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
     this.hud = document.createElement('div'); this.hud.id = 'atc-hud';
@@ -42,7 +47,10 @@ export class AtcPilot {
     setInterval(() => { this.tick(); if (!this.tx) this.show(); }, 500);
   }
   get radio() { return this.sys.sound?.radio; }
-  get brain() { if (!this.radio) return null; this.b ??= new AtcBrain(this.radio.gen); return this.b; }
+  get brain() { const t = this.world?.traffic?.sim; if (!this.radio || !t) return null;
+    if (!this.b) { this.ctl = new Control(t, this.radio.gen, () => this.env()); this.radio.ctl = this.ctl; this.b = new AtcBrain(this.radio.gen, this.ctl); } return this.b; }
+  // the weather as the controllers read it out: the wind that blows, the rain that falls
+  env() { const w = this.world.weather, c = w?.cur || {}; return { from: w?.windFrom ?? 300, kt: w?.windKt ?? 8, gust: c.gust ?? 2, vis: c.fog ? c.fog : w?.rainVis || c.vis || 20, base: c.base ?? 1200, mmh: RAIN_U.mmh.value, wet: U.wet.value }; }
   newFlight() { this.b?.reset(); this.show(); this.tellEars(); }
 
   // ---------------------------------------------------------------- speech recognition worker
@@ -72,7 +80,9 @@ export class AtcPilot {
   ctx() {
     const S = this.sys.s, run = (S.eng || []).filter((e) => e.running).length;
     const tla = Math.max(this.sim.val('thrust.lever1') ?? 0, this.sim.val('thrust.lever2') ?? 0);
-    return { engines: run, thrustTO: run > 0 && tla >= 33 };
+    const own = this.sys.own, P = own?.fm.pose(), I = own?.fm.info(), base = { engines: run, thrustTO: run > 0 && tla >= 33, xpdr: E0(S) ? this.sim.val('atc.xpdrMode') : 0, sq: S.squawk };
+    if (!P) { const p = this.world.pose; return { ...base, p: [p.e, p.n], hdg: p.hdg || 0, alt: 0, ft: PLACE.elev, onGround: true, v: 0, gate: true }; }
+    return { ...base, p: [P.e, P.n], hdg: P.hdg, alt: I.onGround ? 0 : Math.max(0.1, P.h), ft: I.alt, onGround: !!I.onGround, v: Math.abs(I.gs), gate: !!I.onGround && Math.hypot(P.e - this.home.stop[0], P.n - this.home.stop[1]) < 15 };
   }
 
   // ---------------------------------------------------------------- push to talk
@@ -137,7 +147,7 @@ export class AtcPilot {
     try { r = brain.handle(text, pos, this.ctx()); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
     this.show(ch); this.tellEars();
     const cs = brain.f.cs?.say && plain(brain.f.cs.say) + ',';   // both controllers get your callsign ready: replies start at once
-    if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower']) this.radio.prime(p, cs); }
+    if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower', 'approach']) this.radio.prime(p, cs); }
     if (!r?.say) { this.release(pos, QUIET_AFTER); return; }
     this.busy = true; this.say('atc', plain(r.say));
     try {
@@ -189,7 +199,7 @@ export class AtcPilot {
 
   // ---------------------------------------------------------------- on-screen strip: frequency, callsign, last calls
   show(ch = this.txStation()) {
-    const name = { ground: PLACE.ground, tower: PLACE.tower }[ch.pos] || '';
+    const name = { ground: PLACE.ground, tower: PLACE.tower, approach: PLACE.departure }[ch.pos] || '';
     this.hud.querySelector('.fq').textContent = `${ch.name} ${ch.f || ''}${name ? ' · ' + name : ''}`;
     this.hud.querySelector('.cs').textContent = (this.b?.callsign ? '· ' + this.b.callsign : '· SPACE to talk') + (this.pro?.state === 'loading' ? ` · better hearing ${this.pro.pct}%` : '');
   }

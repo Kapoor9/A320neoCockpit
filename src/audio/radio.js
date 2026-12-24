@@ -1,5 +1,5 @@
 // VHF radio: the airport's Ground and Tower (Kennedy Ground 121.900 / Tower 119.100 at JFK, Delhi 121.800 / 118.700).
-// Background traffic is made up on the spot (atcPhrases.js) and replies to you come from the controller logic
+// The other traffic you hear is what the aircraft around you are really being told (control.js), and replies to you come from the controller logic
 // (atcBrain.js). Everything is spoken by one in-browser voice model (ttsWorker.js: Piper, a light model that runs
 // several times faster than real time on a single ordinary CPU core, no graphics card), so anything can be said,
 // including sentences nobody wrote in advance. Every crew has a voice of its own; each station keeps its controller
@@ -10,11 +10,11 @@
 import { AtcGen, crewVoice, controllerVoices, plain } from './atcPhrases.js';
 import { FLOW, PLACE } from '../world/airport.js';
 
-export const STATIONS = { [PLACE.freq.ground]: 'ground', [PLACE.freq.tower]: 'tower' };   // frequency (MHz, as the RMP shows it) -> position
+export const STATIONS = { [PLACE.freq.ground]: 'ground', [PLACE.freq.tower]: 'tower', [PLACE.freq.departure]: 'approach' };   // frequency (MHz, as the RMP shows it) -> position
 const rnd = (a, b) => a + Math.random() * (b - a);
 const TTS = new URL('../../vendor/tts/', import.meta.url).href;
-const [cg, ct] = controllerVoices();
-export const SESSION_VOICES = { ground: cg, tower: ct };   // this session's two controllers
+const [cg, ct, ca] = controllerVoices();
+export const SESSION_VOICES = { ground: cg, tower: ct, approach: ca || ct };   // this session's controllers
 
 // ------------------------------------------------------------------ the voice model, in a worker thread
 // loads at page open (main.js), from the browser's own copy after the first visit
@@ -97,9 +97,9 @@ export class RadioChatter {
   }
   start() {
     if (this.started) return; this.started = true;
-    for (const pos of ['ground', 'tower']) {
+    for (const pos of ['ground', 'tower', 'approach']) {
       const out = this.ctx.createGain(); out.gain.value = 0; out.connect(this.bus);
-      const st = this.stations[pos] = { pos, out, g: 0, atc: SESSION_VOICES[pos], hold: 0, next: null };
+      const st = this.stations[pos] = { pos, out, g: 0, atc: SESSION_VOICES[pos], hold: 0, drop: false };
       this.run(st).catch((e) => console.warn('radio', e));
     }
   }
@@ -108,35 +108,30 @@ export class RadioChatter {
   holdFor(pos, ms) {
     this.start(); const st = this.stations[pos]; if (!st) return;
     st.hold = Date.now() + Math.min(ms, 30000);
-    if (ms > 2000) { if (st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; } st.next = null; cancelBackground(); }
+    if (ms > 2000) { if (st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; } st.drop = true; cancelBackground(); }
   }
   radioFor() { return { atc: { strength: rnd(0.8, 1), rate: rnd(0.985, 1.015) }, plt: { strength: Math.random() < 0.3 ? rnd(0.3, 0.65) : rnd(0.68, 1), rate: rnd(0.97, 1.035) } }; }
   toBuf(c) { const b = this.ctx.createBuffer(1, Math.max(1, c.pcm.length), c.rate); b.copyToChannel(c.pcm, 0); return b; }
 
   // ------------------------------------------------------------------ background traffic
-  // one exchange, every line voiced in full before it plays (so there are no gaps inside it); a new voice per crew
-  prepareExchange(st) {
-    const ex = st.pos === 'ground' ? this.gen.ground() : this.gen.tower(), crew = crewVoice(ex.cs.grp);
-    const lines = ex.lines.map(([who, text]) => ({ who, text, p: utter(text, who === 'atc' ? st.atc : crew, 0) }));
-    return { lines, ready: Promise.all(lines.map((l) => l.p)) };
-  }
+  // ctl (control.js): what is being said to the aircraft around you, as it happens. Each line is voiced while the one
+  // before it plays; in a quiet minute somebody at a gate picks up a clearance, or the frequency is simply silent.
   async run(st) {
+    let quiet = Date.now();
     for (;;) {
       try {
-        if (st.g <= 0 || V.state !== 'ready') { st.next = null; await wait(500); continue; }   // nobody listening, or no voice yet
+        if (st.g <= 0 || V.state !== 'ready' || !this.ctl) { this.ctl?.next(st.pos); await wait(700); quiet = Date.now(); continue; }   // nobody listening, or no voice yet
         await this.clear(st);
-        const ex = st.next || this.prepareExchange(st); st.next = null;
-        const got = await within(ex.ready, 45000) || [];
-        if (Date.now() < st.hold || !got[0]) { await wait(400); continue; }   // you keyed the mic meanwhile, or it was dropped
-        st.next = this.prepareExchange(st);   // the next one is voiced while this one plays
-        const radio = this.radioFor();
-        for (let i = 0; i < ex.lines.length; i++) {
-          await this.clear(st); if (st.next === null || !got[i]) break;   // you keyed the mic: the rest of this exchange is dropped
-          const dur = this.speakBufs(st, got[i], radio[ex.lines[i].who], true);
-          await wait(dur * 1000 + (i < ex.lines.length - 1 ? rnd(250, 900) : 0));
+        let ex = this.ctl.next(st.pos); if (!ex && Date.now() - quiet > 35000) ex = this.ctl.idle(st.pos);
+        if (!ex) { await wait(400); continue; }
+        const radio = this.radioFor(), jobs = ex.lines.map(([who, text]) => utter(text, who === 'atc' ? st.atc : ex.crew, 0)); st.drop = false;
+        for (let i = 0; i < jobs.length; i++) {
+          const got = await within(jobs[i], 20000); await this.clear(st); if (st.drop || !got) break;   // you keyed the mic: the rest of this exchange is dropped
+          const dur = this.speakBufs(st, got, radio[ex.lines[i][0]], true); await wait(dur * 1000 + (i < jobs.length - 1 ? rnd(250, 800) : 0));
         }
+        quiet = Date.now();
       } catch (e) { console.warn('radio', e); await wait(1000); }
-      await wait(Math.random() < 0.5 ? rnd(600, 2200) : rnd(2200, 8000));   // a busy frequency, now and then a lull
+      await wait(rnd(500, 1600));
     }
   }
   speakBufs(st, chunks, who, background = false) {
