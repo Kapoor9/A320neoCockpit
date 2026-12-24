@@ -166,7 +166,7 @@ function photoMaterial(src) {
   if (!MASK.value) MASK.value = airfieldMask();
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time, sunDir: U.sunDir, cMap: U.cMap, cParams: U.cParams, cOn: U.cOn });
+    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: U.fogE, fogH: U.fogH, fogDen: U.fogDen, night: U.night, photoGain: GAIN, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time, sunDir: U.sunDir, cMap: U.cMap, cParams: U.cParams, cOn: U.cOn });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
   };

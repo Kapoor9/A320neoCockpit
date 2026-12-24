@@ -17,13 +17,13 @@ const canPro = () => !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) && !
 const QUIET_AFTER = 1500;   // ms of quiet on the frequency after the controller's answer before other traffic resumes
 
 const CSS = `
-#atc-hud{position:fixed;left:12px;bottom:70px;z-index:5;max-width:min(520px,calc(100vw - 24px));font:12px/1.4 "B612",Arial,sans-serif;color:#e4e6e1;pointer-events:none}
+#atc-hud{position:fixed;left:12px;bottom:calc(70px + var(--bh,0px));z-index:5;max-width:min(520px,calc(100vw - 24px));font:12px/1.4 "B612",Arial,sans-serif;color:#e4e6e1;pointer-events:none}
 #atc-hud .bar{display:inline-flex;gap:8px;align-items:center;background:rgba(18,21,24,.82);border:1px solid #3a4248;border-radius:4px;padding:4px 8px}
 #atc-hud .tx{display:none;color:#ff5a4f;font-weight:700}#atc-hud.on .tx{display:inline}
 #atc-hud .cs{color:#7fd3ff}#atc-hud .lines{margin-top:4px}
 #atc-hud .lines div{background:rgba(18,21,24,.75);border-radius:3px;padding:3px 8px;margin-top:3px;transition:opacity .6s}
 #atc-hud .you b{color:#ffd76a}#atc-hud .atc b{color:#8be28b}
-#atc-type{position:fixed;left:12px;bottom:110px;z-index:7;display:none;width:min(460px,calc(100vw - 24px));font:13px "B612",Arial;padding:8px;border-radius:4px;border:1px solid #3a4248;background:#121518;color:#e4e6e1}
+#atc-type{position:fixed;left:12px;bottom:calc(110px + var(--bh,0px));z-index:7;display:none;width:min(460px,calc(100vw - 24px));font:13px "B612",Arial;padding:8px;border-radius:4px;border:1px solid #3a4248;background:#121518;color:#e4e6e1}
 `;
 
 export class AtcPilot {

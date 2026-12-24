@@ -140,7 +140,7 @@ const CALLS = [
 ];
 
 const CSS = `
-#cl-card{position:fixed;right:12px;top:52px;bottom:70px;width:min(400px,calc(100vw - 24px));z-index:6;display:none;flex-direction:column;
+#cl-card{position:fixed;right:12px;top:52px;bottom:calc(70px + var(--bh,0px));width:min(400px,calc(100vw - 24px));z-index:6;display:none;flex-direction:column;
   background:#f4efe0;background-image:linear-gradient(90deg,rgba(0,0,0,.025) 1px,transparent 1px);background-size:3px 3px;color:#14171a;
   border-radius:3px;box-shadow:0 10px 30px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.25);font:12px/1.35 "B612",Arial,sans-serif}
 #cl-card.open{display:flex}

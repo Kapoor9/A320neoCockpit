@@ -24,7 +24,7 @@ const SUN_RADIUS = 0.00465;   // radians
 
 export const ATMO = {   // uniforms for the sky dome and the aerial perspective
   skyTex: { value: null }, trTex: { value: null }, sunAz: { value: 0 }, camH: { value: 0 }, exposureSky: { value: 1 },
-  mieK: { value: 14 }, fogE: { value: 0 }, sunDisc: { value: new THREE.Vector3(1, 1, 1) },
+  mieK: { value: 14 }, fogE: { value: 0 }, fogH: { value: 0.12 }, sunDisc: { value: new THREE.Vector3(1, 1, 1) },
   ovc: { value: 0 }, ovcCol: { value: new THREE.Color(0.4, 0.42, 0.45) },   // under a solid cloud deck: how grey, and which grey (weather.js)
   cloudSun: { value: new THREE.Color(1.6, 1.4, 1.1) },   // sunlight at cloud height (above most of the haze): brighter and later at sunset
 };
@@ -35,8 +35,11 @@ export function setVisibility(km) {   // Koschmieder: extinction 3.912 / visibil
   const ext = 3.912 / Math.max(0.3, km) - 0.0115; mieK = Math.max(1, ext / (MIE_S0 + MIE_A0)); ATMO.mieK.value = mieK; dirty = true;
 }
 // fog: a shallow layer of droplets (scale height 120 m) - white, it scatters and hardly absorbs; above it the sun
-let fogE = 0; const FOG_H = 0.12;
-export function setFog(visKm) { fogE = visKm > 0 ? Math.max(0, 3.912 / visKm - 0.05) : 0; ATMO.fogE.value = fogE; dirty = true; }
+let fogE = 0, FOG_H = 0.12;
+export function setFog(visKm) { FOG_H = ATMO.fogH.value = 0.12; fogE = visKm > 0 ? Math.max(0, 3.912 / visKm - 0.05) : 0; ATMO.fogE.value = fogE; dirty = true; }
+// heavy rain: drops scatter light and hardly swallow any, so a downpour is pale grey, not dark. What it takes from the view
+// beyond a wet haze (4 km) goes into the same white layer, as deep as the rain below the cloud
+export function setRainVis(km) { FOG_H = ATMO.fogH.value = 0.55; fogE = km < 4 ? 3.912 / Math.max(0.3, km) - 3.912 / 4 : 0; ATMO.fogE.value = fogE; setVisibility(Math.max(4, km)); }
 const fogAt = (h) => (fogE ? fogE * Math.exp(-Math.max(0, h) / FOG_H) : 0);
 function ext(h, out) {   // extinction per km at height h (km), per colour
   const r = Math.exp(-h / RAY_H), m = Math.exp(-h / MIE_H) * mieK, o = Math.max(0, 1 - Math.abs(h - 25) / 15), f = fogAt(h);
@@ -245,7 +248,7 @@ export const TZ = tzOf;
 
 // GLSL shared by the sky dome and the aerial perspective
 export const ATMO_GLSL = /* glsl */`
-uniform sampler2D skyTex, trTex; uniform float sunAz, camH, mieK, fogE;
+uniform sampler2D skyTex, trTex; uniform float sunAz, camH, mieK, fogE, fogH;
 vec2 skyUV(vec3 d){
   float el = asin(clamp(d.y, -1.0, 1.0)), az = abs(atan(d.z, d.x) - sunAz); az = az > 3.14159265 ? 6.2831853 - az : az;
   float v = 0.5 + sign(el) * sqrt(abs(el) / 1.5707963) * 0.5;
@@ -262,8 +265,8 @@ vec3 odSlant(float h0, float dy, float d){   // optical depth (per colour) over 
   float ma = ${(MIE_S0 + MIE_A0).toFixed(6)} * mieK;
   float kr = abs(dy) > 1e-4 ? ${RAY_H.toFixed(1)} * (1.0 - exp(-dy * d / ${RAY_H.toFixed(1)})) / dy : d;
   float km = abs(dy) > 1e-4 ? ${MIE_H.toFixed(1)} * (1.0 - exp(-dy * d / ${MIE_H.toFixed(1)})) / dy : d;
-  float kf = abs(dy) > 1e-4 ? ${FOG_H} * (1.0 - exp(-dy * d / ${FOG_H})) / dy : d;
-  return R * exp(-h0 / ${RAY_H.toFixed(1)}) * kr + vec3(ma) * exp(-h0 / ${MIE_H.toFixed(1)}) * km + vec3(fogE * exp(-h0 / ${FOG_H}) * kf);
+  float kf = abs(dy) > 1e-4 ? fogH * (1.0 - exp(-dy * d / fogH)) / dy : d;
+  return R * exp(-h0 / ${RAY_H.toFixed(1)}) * kr + vec3(ma) * exp(-h0 / ${MIE_H.toFixed(1)}) * km + vec3(fogE * exp(-h0 / fogH) * kf);
 }
 vec3 aerial(vec3 c, vec3 wp, vec3 cam){
   vec3 v = wp - cam; float dm = length(v); vec3 d = v / max(dm, 1e-3); float dk = dm * 0.001;

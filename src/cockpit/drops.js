@@ -46,8 +46,9 @@ export class Drops {
     while (this.gone.length) this.free.push(this.gone.pop());
     this.head.fill(-1); for (let i = 0; i < this.n; i++) if (this.on[i] && !this.move[i]) { const c = this.cell(this.x[i], this.y[i]); if (c >= 0) { this.next[i] = this.head[c]; this.head[c] = i; } }
     // rain: you fly into it, so a raked pane meets more drops a second
-    this.acc += dt * rain * 130 * (this.area / 0.5) * (1 + 0.6 * this.rake * Math.min(1.5, V / 35)); let k = Math.min(60, Math.floor(this.acc)); this.acc -= Math.floor(this.acc);
-    while (k-- > 0) { const u = R(); this.add(b[0] + R() * (b[2] - b[0]), b[1] + R() * (b[3] - b[1]), 0.0007 + 0.0016 * u * u * u + 0.0003 * R(), 5 + 9 * R()); }
+    const pour = Math.min(1, Math.max(0, (rain - 1) / 1.6)), big = 0.72 + 0.28 * Math.min(rain, 1) + 0.45 * pour;   // harder rain: more drops, and bigger
+    this.acc += dt * Math.min(3.2, rain * rain) * 130 * (this.area / 0.5) * (1 + 0.6 * this.rake * Math.min(1.5, V / 35)); let k = Math.min(90, Math.floor(this.acc)); this.acc -= Math.floor(this.acc);
+    while (k-- > 0) { const u = R(); this.add(b[0] + R() * (b[2] - b[0]), b[1] + R() * (b[3] - b[1]), (0.0007 + 0.0016 * u * u * u + 0.0003 * R()) * big, (5 + 9 * R()) * (1 - 0.45 * pour)); }
     const wide = Math.max(0.00030, 5.5 * SIG / (RHO * Math.max(S * S, 1)));   // the widest half-width the air leaves standing
     for (let i = 0; i < this.n; i++) {
       if (!this.on[i]) continue; let r = this.r[i]; this.age[i] += dt;

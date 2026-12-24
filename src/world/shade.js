@@ -27,7 +27,7 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   shMat0: { value: new THREE.Matrix4() }, shMat1: { value: new THREE.Matrix4() }, shMat2: { value: new THREE.Matrix4() },
   shOn: { value: 0 }, shTex0: { value: 1 / 2048 }, shTex1: { value: 1 / 2048 }, shTex2: { value: 1 / 2048 },
   photoLight: { value: new THREE.Vector3(1, 1, 1) },
-  wet: { value: 0 }, rain: { value: 0 },
+  wet: { value: 0 }, pool: { value: 0 }, rain: { value: 0 },   // the ground: how soaked, how much water stands on it; the rain's strength (1: moderate)
   fMap: { value: null },   // apron floodlight masts (floods.js)
   reflTex: { value: null }, reflMat: { value: new THREE.Matrix4() }, reflOn: { value: 0 }, reflPass: { value: 0 },   // wet-ground mirror (reflect.js)
   cMap: { value: null }, cParams: { value: new THREE.Vector4(1300, 32768, 0, 0) }, camMed: { value: null }, inMed: { value: 0 }, cOn: { value: 0 },   // cloud cover map (clouds.js) for their shadows   // weather: how wet the ground is (dries slowly), how hard it is raining   // the light now vs the light the photo scenery was taken in
@@ -45,7 +45,7 @@ float cloudShadowAt(vec3 wp, vec3 sd, float tm, float fallback){
 }
 `;
 export const COMMON = /* glsl */`
-uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time, wet, rain;
+uniform vec3 sunDir, sunCol, skyCol, gndCol, fogCol, camPos; uniform float fogDen, night, time, wet, pool, rain;
 uniform float olOn, cloudSh, dusk; uniform vec3 olPos[10]; uniform vec3 olCol[10]; uniform vec3 spPos[6]; uniform vec3 spDir[6]; uniform vec3 spCol[6]; uniform vec2 spCone[6];
 uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
 ${ATMO_GLSL}
@@ -127,7 +127,7 @@ float gPud = 0.0, gWet = 0.0;
 float wetMask(vec3 wp, vec3 n){ return wet * smoothstep(0.55, 0.85, n.y) * step(wp.y, 30.0); }
 // rings: in every cell a drop lands now and then, its ring spreads and fades; the slope of the water (xz)
 vec2 rings(vec2 p, float s, float rate, float sd){
-  vec2 c = floor(p / s), f = p / s - c; float h = h21(c + sd), t = time * rate * (0.7 + 0.6 * h) + h * 13.0, k = floor(t), a = t - k; vec2 o = 0.5 + (vec2(h21(c + k * 1.7 + sd + 3.1), h21(c + k * 2.3 + sd + 7.7)) - 0.5) * 0.36;
+  vec2 c = floor(p / s), f = p / s - c; float h = h21(c + sd), t = time * rate * (0.7 + 0.6 * h) + h * 13.0, k = floor(t), a = t - k; if (h21(c * 1.31 + k * 0.37 + sd) > 0.10 + 0.75 * rain) return vec2(0.0); /* in a drizzle only here and there */ vec2 o = 0.5 + (vec2(h21(c + k * 1.7 + sd + 3.1), h21(c + k * 2.3 + sd + 7.7)) - 0.5) * 0.36;
   vec2 d = f - o; float r = length(d), x = (r - a * 0.31) * 46.0; return d / max(r, 1e-3) * sin(x) * exp(-x * x * 0.10) * (1.0 - a) * (1.0 - a) * smoothstep(0.0, 0.05, a);
 }
 vec3 wetten(inout vec3 alb, inout vec3 n, inout float rough, vec3 wp){
@@ -135,13 +135,14 @@ vec3 wetten(inout vec3 alb, inout vec3 n, inout float rough, vec3 wp){
   float porous = smoothstep(0.45, 0.8, rough), soil = smoothstep(1.04, 1.16, alb.g / max(alb.r, 1e-3)), ground = (1.0 - soil) * smoothstep(0.6, 0.2, abs(wp.y)) * smoothstep(0.93, 0.98, n.y);   // grass drinks it up; a wing sheds it
   // the pavement is never quite level: shallow dishes fill first. Water level against a height map of the ground
   float hgt = fbm(wp.xz * 0.085 + 3.0) * 0.60 + fbm(wp.xz * 0.40 + 11.0) * 0.28 + n21(wp.xz * 1.9) * 0.07 + n21(wp.xz * 7.0) * 0.025 * detailFade(wp.xz, 0.15);
-  float level = 0.445 - 0.10 * (1.0 - wet), dep = (level - hgt) * ground, px = max(fwidth(hgt), 0.0008);
-  float pm = smoothstep(-px, 0.007 + px, dep) * step(0.25, wet), damp = smoothstep(-0.10, 0.0, dep);   // the water's edge is sharp; round it a soaked margin
+  w *= mix(1.0, smoothstep(0.0, 0.35, wet * 1.40 - (hgt - 0.28) * 1.6), ground);   // it darkens in patches, and dries in patches: the low spots stay wet longest
+  float level = 0.300 + 0.42 * pool, dep = (level - hgt) * ground, px = max(fwidth(hgt), 0.0008);
+  float pm = smoothstep(-px, 0.007 + px, dep) * smoothstep(0.0, 0.03, pool), damp = smoothstep(-0.10, 0.0, dep) * smoothstep(0.0, 0.10, pool);   // the water's edge is sharp; round it a soaked margin
   alb *= mix(1.0, mix(0.46, 0.30, damp * ground), w * porous); rough = mix(rough, mix(0.40, 0.26, damp), w * (1.0 - 0.75 * soil)); n = normalize(mix(n, vec3(0.0, 1.0, 0.0), w * 0.35 * ground));
   alb *= mix(vec3(1.0), vec3(0.62, 0.64, 0.62) * mix(1.0, 0.75, smoothstep(0.0, 0.08, dep)), pm); rough = mix(rough, 0.03, pm); n = normalize(mix(n, vec3(0.0, 1.0, 0.0), pm));   // standing water is flat: a clean mirror
   if (pm > 0.0) { float f = detailFade(wp.xz, 0.035), dst = distance(wp, camPos); vec2 r = vec2(0.0);
-    if (rain > 0.0 && f > 0.0) r = (rings(wp.xz, 0.23, 1.5, 0.0) + rings(wp.xz + 0.11, 0.37, 1.1, 5.0) * 0.9 + rings(wp.xz + 0.29, 0.16, 1.9, 9.0) * 0.6) * 0.16 * f;
-    vec2 q = wp.xz * 1.3 + time * vec2(0.35, 0.2); r += (vec2(n21(q), n21(q + 5.3)) - 0.5) * 0.010 + (vec2(n21(wp.xz * 9.0 + time * 3.0), n21(wp.xz * 9.0 + 7.0 - time * 3.0)) - 0.5) * 0.05 * rain * (1.0 - f) / (1.0 + dst * 0.02);   // the wind's ruffle; far off the rings blend into a shimmer
+    if (rain > 0.0 && f > 0.0) r = (rings(wp.xz, 0.23, 1.5, 0.0) + rings(wp.xz + 0.11, 0.37, 1.1, 5.0) * 0.9 + rings(wp.xz + 0.29, 0.16, 1.9, 9.0) * 0.6) * 0.16 * f * (0.75 + 0.30 * min(rain, 2.6));
+    vec2 q = wp.xz * 1.3 + time * vec2(0.35, 0.2); r += (vec2(n21(q), n21(q + 5.3)) - 0.5) * 0.010 + (vec2(n21(wp.xz * 9.0 + time * 3.0), n21(wp.xz * 9.0 + 7.0 - time * 3.0)) - 0.5) * 0.05 * min(rain, 2.2) * (1.0 - f) / (1.0 + dst * 0.02);   // the wind's ruffle; far off the rings blend into a shimmer
     n = normalize(n + vec3(r.x, 0.0, r.y) * pm); }
   gPud = pm; gWet = w * (1.0 - 0.8 * soil); return n;
 }
@@ -189,7 +190,7 @@ vec3 haze(vec3 c, vec3 wp){
     vec3 v = wp - camPos; float d = length(v);
     float hf = exp(-max(0.0, min(wp.y, camPos.y)) / 1800.0);
     float f = 1.0 - exp(-pow(d * fogDen, 1.45) * (0.45 + 0.55 * hf));
-    c = mix(c, fogCol * (1.0 - 0.72 * rain), clamp(f, 0.0, 1.0) * night);   // (heavy rain swallows most of the city's glow)
+    c = mix(c, fogCol * (1.0 - 0.72 * min(rain, 1.0)), clamp(f, 0.0, 1.0) * night);   // (heavy rain swallows most of the city's glow)
   }
   return c;
 }

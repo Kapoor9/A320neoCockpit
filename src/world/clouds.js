@@ -194,7 +194,7 @@ export class Clouds {
     this.hereRT = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }); U.camMed.value = this.hereRT.texture;
     const field = { nTex: { value: this.nRT.texture }, vTex: { value: this.map.tex3 }, wTex: { value: this.map.tex }, cl: { value: this.cl } };
     const light = { lTex: { value: this.lRT.texture }, sunDir: U.sunDir, sunCol: ATMO.cloudSun, skyCol: U.skyCol, gndCol: U.gndCol, fogCol: U.fogCol, night: U.night, cityMap: CITY_MAP, cityOn: CITY_LIT, toWorld: { value: this.wind }, ovc: U.ovc, ovcCol: U.ovcCol };
-    const air = { skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: ATMO.fogE };
+    const air = { skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: ATMO.fogE, fogH: ATMO.fogH };
     this.ro = new THREE.Vector3(); this.rays = new THREE.Matrix4(); this.was = new THREE.Matrix4(); this.vp = new THREE.Matrix4(); this.full = new THREE.Vector2(1, 1); this.sub = new THREE.Vector2(); this.moved = new THREE.Vector3(); this.lastCam = new THREE.Vector3(1e9, 0, 0); this.fr = { value: 0 };
     const ray = { ro: { value: this.ro }, rays: { value: this.rays }, frame: this.fr };
     const quad = (fs, uniforms, g3) => new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending, ...(g3 ? { glslVersion: THREE.GLSL3 } : {}) }));

@@ -169,7 +169,10 @@ export class FlightModel {
     // tyre: rolling direction (nose wheel steered), side grip, rolling friction and brakes
     const E = toEuler(this.q), psi = E.psi + (L.nose ? inp.steer * D2R : 0), fw = [Math.cos(psi), Math.sin(psi)], lt = [-Math.sin(psi), Math.cos(psi)];
     const vl = vc[0] * fw[0] + vc[1] * fw[1], vs = vc[0] * lt[0] + vc[1] * lt[1];
-    const mu = L.belly ? 0.5 : 0.85 - 0.33 * (this.wet || 0), roll = L.belly ? 0.5 : Math.abs(vl) < 0.3 ? 0.022 : 0.012;
+    // water on the runway: wet costs grip; once it stands more than ~3 mm deep braking is poor, the tyres ride up on it above
+    // about 125 kt (9 x the root of the tyre pressure in psi), and ploughing through it drags
+    const deep = clamp(((this.pool || 0) - 0.55) / 0.35, 0, 1), aqua = deep * clamp((Math.abs(vl) - 52) / 13, 0, 1);
+    const mu = L.belly ? 0.5 : (0.85 - 0.33 * (this.wet || 0) - 0.17 * deep) * (1 - 0.72 * aqua), roll = L.belly ? 0.5 : (Math.abs(vl) < 0.3 ? 0.022 : 0.012) + 0.022 * deep * Math.min(1, (vl / 60) ** 2);
     const brake = L.belly ? 0 : L.nose ? 0 : (L.r[1] < 0 ? inp.brakeL : inp.brakeR);
     const fLat = -clamp(vs * (N / 0.08), -mu * N, mu * N);
     const bk = roll + Math.min(0.55, mu * 0.7) * brake;   // braking limited by the grip (a wet runway stops you later)

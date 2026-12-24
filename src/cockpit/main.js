@@ -35,7 +35,7 @@ import { makeFlyPanel } from './flyPanel.js';
 import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
 import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
 import { GLASS_U } from './glass.js';
-import { RAIN_U, WX } from '../world/weather.js';
+import { RAIN_U, WX, rainName, groundName } from '../world/weather.js';
 import { WW, WH, rainFace, SEATS } from '../world/cabin.js';
 import { U as WU } from '../world/shade.js';
 const flexState = { x: 0, v: 0, g: 0 };
@@ -366,7 +366,7 @@ function lightCockpit(dt) {
   }
   if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
-  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.viewH = renderer.domElement.height; { const I = own?.fm.info(); world.weather.update(dt, ias, I ? { spd: I.u, onGround: I.onGround } : null); } if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000;
+  { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.viewH = renderer.domElement.height; { const I = own?.fm.info(); world.weather.update(dt, ias, I ? { spd: I.u, onGround: I.onGround } : null); } if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; own.fm.pool = WU.pool.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000;
     if (wipers) wipers.cabOn = !!world.cabinView; if (wipers && world.cabinView) wipers.cabSide = Math.sign(SEATS[world.cabinView.seat]?.pos[0] || 1);
     if (wipers && sim) { const sel = [sim.val('callsWiper.wiperL') || 0, sim.val('wiperR.wiperR') || 0]; wipers.sel = sel; wipers.step(dt, GLASS_U.gTime.value, sel, systems?.s?.elec?.dcEss !== false && !!systems?.s?.elec?.ac, RAIN_U.rainAmt.value, ias); if (!wipers.outside && world.ownModel) wipers.addOutside(world); } }
 }
@@ -406,11 +406,25 @@ var updTod = () => {};
   const box = document.createElement('label'), tx = document.createElement('span'), sl = document.createElement('input'); box.id = 'cloud-box'; box.title = 'How much cloud: none, few, scattered, broken, overcast'; box.style.cssText = 'display:inline-flex;align-items:center;gap:6px;font:12px system-ui;color:#dfe6ee;margin:0 6px';
   sl.type = 'range'; sl.id = 'cloud-amt'; sl.min = '0'; sl.max = '100'; sl.step = '1'; sl.style.width = '110px'; box.append(tx, sl); bar.appendChild(box);
   const show = () => { const v = Math.round(world.weather.coverNow * 100); sl.value = String(v); tx.textContent = 'Clouds: ' + (v < 4 ? 'none' : v < 22 ? 'few' : v < 50 ? 'scattered' : v < 84 ? 'broken' : 'overcast'); };
-  sl.oninput = () => { world.weather.setCover(sl.value / 100); show(); dirty = 3; }; sel.onchange = () => { world.weather.set(sel.value); show(); dirty = 3; }; show(); }
+  sl.oninput = () => { world.weather.setCover(sl.value / 100); show(); dirty = 3; }; sel.onchange = () => { world.weather.set(sel.value); show(); dirty = 3; }; show();
+  // how hard it rains (drizzle .. downpour), and how wet the ground is. The ground follows the rain by itself; move its slider
+  // and it stays where you put it, 'auto' hands it back
+  const mk = (id, title, w) => { const b = document.createElement('label'), t = document.createElement('span'), i = document.createElement('input'); b.id = id + '-box'; b.title = title; b.style.cssText = box.style.cssText; i.type = 'range'; i.id = id; i.min = '0'; i.max = '100'; i.step = '1'; i.style.width = '110px'; t.style.cssText = `display:inline-block;min-width:${w}px`; b.append(t, i); bar.appendChild(b); return [b, t, i]; };
+  const W = world.weather, [, rt, rs] = mk('rain-amt', 'How hard it rains: none, drizzle, light, moderate, heavy, downpour (millimetres an hour)', 146), [gb, gt, gs] = mk('ground-wet', 'How wet the ground is: dry, damp, wet, puddles, standing water. It follows the rain by itself; move it to hold it yourself', 128);
+  const au = document.createElement('button'); au.id = 'ground-auto'; au.textContent = 'auto'; au.title = 'Let the ground get wet and dry by itself, as the rain has it'; au.style.cssText = 'padding:3px 8px;font-size:11px'; gb.appendChild(au);
+  let held = false;
+  const wx = () => { const R = W.rateNow; if (document.activeElement !== rs || !held) rs.value = String(Math.round(W.rainNow * 100)); rt.textContent = 'Rain: ' + rainName(R) + (R ? ` · ${R < 10 ? R.toFixed(1) : Math.round(R)} mm/h` : '');
+    const g = W.groundSet ?? W.groundNow; if (W.groundSet === null) gs.value = String(Math.round(g * 100)); gt.textContent = 'Ground: ' + groundName(g); au.classList.toggle('sel', W.groundSet === null); if (sel.value !== W.mode) { sel.value = W.mode; show(); } };
+  rs.onpointerdown = () => (held = true); addEventListener('pointerup', () => (held = false));
+  rs.oninput = () => { W.setRain(rs.value / 100); wx(); show(); dirty = 3; }; gs.oninput = () => { W.setGround(gs.value / 100); wx(); dirty = 3; };
+  au.onclick = (e) => { e.preventDefault(); W.setGround(W.groundSet === null ? W.groundNow : null); wx(); dirty = 3; };
+  wx(); setInterval(wx, 500); }
 // both wipers at once (the real selectors are on the overhead: WIPER, one for each pilot)
 { const b = document.createElement('button'); b.id = 'wiper-btn'; b.title = 'Windshield wipers: off, slow, fast (the same as the two WIPER selectors on the overhead panel)';
   const show = () => { const w = wipers?.sel?.[0] || 0; b.textContent = 'Wipers: ' + ['off', 'slow', 'fast'][w]; b.classList.toggle('sel', w > 0); }; show(); setInterval(show, 300);
   b.onclick = () => { if (!sim) return; const v = ((wipers?.sel?.[0] || 0) + 1) % 3; sim.set('callsWiper.wiperL', v); sim.set('wiperR.wiperR', v); if (wipers) wipers.sel = [v, v]; show(); dirty = 3; }; bar.appendChild(b); }
+// the bar wraps onto more rows on a narrow window: whatever sits above it moves up by as much
+new ResizeObserver(() => document.documentElement.style.setProperty('--bh', Math.max(0, bar.offsetHeight - 54) + 'px')).observe(bar);
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
@@ -557,7 +571,7 @@ try { makeFlyPanel({ sim, systems, own, stick, drone }); } catch (e) { console.e
 // the live map / flight planner, and a small flight-mode strip at the bottom of the screen (FMA: LOC / G/S go green)
 const fmap = new FlightMap(own);
 { const b = document.createElement('button'); b.textContent = 'Map (M)'; b.title = 'Live map and flight plan: type a destination, Fly to'; b.onclick = () => fmap.toggle(); bar.appendChild(b); }
-{ const d = document.createElement('div'); d.id = 'fma-strip'; d.style.cssText = 'position:fixed;left:50%;bottom:86px;transform:translateX(-50%);z-index:5;font:600 11px system-ui;letter-spacing:.5px;color:#cfd8e2;background:rgba(8,12,16,.6);padding:3px 10px;border-radius:6px;pointer-events:none;white-space:nowrap';
+{ const d = document.createElement('div'); d.id = 'fma-strip'; d.style.cssText = 'position:fixed;left:50%;bottom:calc(86px + var(--bh,0px));transform:translateX(-50%);z-index:5;font:600 11px system-ui;letter-spacing:.5px;color:#cfd8e2;background:rgba(8,12,16,.6);padding:3px 10px;border-radius:6px;pointer-events:none;white-space:nowrap';
   document.body.appendChild(d);
   const span = (t, col) => `<span style="color:${col};margin:0 6px">${t}</span>`;
   setInterval(() => { const F = own.ap.fma || {}, D = F.ils;
@@ -580,9 +594,9 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-h';
+{ const BUILD = '24-Dec-i';
   const box = document.createElement('div'); box.id = 'scn-info';
-  box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
+  box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
   let on = false;
   addEventListener('keydown', (e) => { if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) on = !on; });

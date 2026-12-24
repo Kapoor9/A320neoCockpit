@@ -26,7 +26,7 @@ export class WetReflections {
     W.cabin?.traverse((o) => o.layers.disable(1)); W.winFrame?.traverse((o) => o.layers.disable(1));
   }
   render(renderer, camera, quality) {
-    const want = U.wet.value > 0.04 && quality !== 'low';
+    const want = (U.pool.value > 0.01 || U.wet.value > 0.45) && quality !== 'low';
     U.reflOn.value = want ? 1 : 0; if (!want) return;
     this.tag();
     const W = renderer.domElement.width, H = renderer.domElement.height, s = quality === 'high' ? 0.5 : 0.35;

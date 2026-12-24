@@ -5,7 +5,7 @@
 const CSS = `
 #fp-tab{position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:7;background:rgba(14,18,24,.86);color:#dfe6ee;border:1px solid #2c3644;border-left:none;
   border-radius:0 8px 8px 0;padding:10px 6px;font:600 12px system-ui;writing-mode:vertical-rl;cursor:pointer;letter-spacing:.06em}
-#fp{position:fixed;left:0;top:64px;bottom:64px;width:262px;z-index:8;background:rgba(12,16,22,.92);color:#dfe6ee;font:12px/1.35 system-ui,sans-serif;
+#fp{position:fixed;left:0;top:64px;bottom:calc(64px + var(--bh,0px));width:262px;z-index:8;background:rgba(12,16,22,.92);color:#dfe6ee;font:12px/1.35 system-ui,sans-serif;
   border-right:1px solid #2c3644;border-radius:0 10px 10px 0;padding:10px 12px;overflow-y:auto;transform:translateX(-100%);transition:transform .22s ease;backdrop-filter:blur(6px)}
 #fp.open{transform:none}
 #fp h4{margin:10px 0 5px;font:600 11px system-ui;letter-spacing:.08em;color:#8fa3b8;text-transform:uppercase}

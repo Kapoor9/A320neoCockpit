@@ -60,9 +60,9 @@ function wiperGeometry() {
 }
 
 // ------------------------------------------------------------------ the rain on the glass
-export const RAIN_GLASS = { gScene: { value: null }, gSceneOn: { value: 0 }, gRes: { value: new THREE.Vector2(1, 1) }, gWetG: { value: 0 } };
+export const RAIN_GLASS = { gScene: { value: null }, gSceneOn: { value: 0 }, gRes: { value: new THREE.Vector2(1, 1) }, gWetG: { value: 0 }, gPour: { value: 0 } };
 const WATER = /* glsl */`
-uniform float gRain, gTime, gFast, gHit, gClock, gRun, gWetG, gSceneOn, gNight; uniform vec2 gRes, flow; uniform sampler2D gScene, wiped; uniform vec3 gSky, gHz; uniform vec4 pivot; uniform vec2 sweep; uniform float seed;
+uniform float gRain, gTime, gFast, gHit, gClock, gRun, gWetG, gPour, gSceneOn, gNight; uniform vec2 gRes, flow; uniform sampler2D gScene, wiped; uniform vec3 gSky, gHz; uniform vec4 pivot; uniform vec2 sweep; uniform float seed;
 varying vec2 vQ;
 float h1(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 h3(vec2 p){ vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
@@ -94,13 +94,14 @@ void main(){
   W = vec3(0.0);
   sitting(p, 0.0085, 0.0004, 0.0011, 0.80, 4.5, tw, seed + 1.0, 1.0 - 1.15 * gFast);   // the finest drops; every bigger one is a body of its own (drops.js)
   // the thin sheet of water over everything, streaked by the rubber just after the blade has passed
-  float smear = exp(-tw / 0.22) * gWetG, film = smoothstep(0.15, 2.5, tw) * gWetG;
+  float smear = exp(-tw / 0.22) * gWetG, film = smoothstep(0.15 - 0.10 * gPour, 2.5 - 1.7 * gPour, tw) * gWetG * (1.0 + 0.55 * gPour);   // in a downpour the sheet is thicker, and back almost as soon as the blade has gone by
   vec2 sl = vec2(0.0);
   if (smear > 0.01) { vec2 rd = normalize(vQ - pivot.xy); sl += rd * (vn(vec2(rr * 900.0, 3.0)) - 0.5) * 1.1 * smear; }
   { float n0 = vn(p * 34.0), nx = vn(p * 34.0 + vec2(0.35, 0.0)), ny = vn(p * 34.0 + vec2(0.0, 0.35)); vec2 a = vec2(nx - n0, ny - n0);
     if (gFast > 0.01) { vec2 T = vec2(flow.y, -flow.x), f = vec2(dot(p, T) * 110.0, (dot(p, flow) - gRun) * 7.0); float m0 = vn(f); a = mix(a, T * (vn(f + vec2(0.35, 0.0)) - m0) * 0.8, gFast); }   // at speed the sheet is combed into fine ripples along the wind
+    if (gPour > 0.01 && gFast < 0.99) { vec2 f = vec2(p.x * 95.0, (p.y + gTime * 0.42) * 9.0); f.x += (vn(vec2(p.x * 20.0, (p.y + gTime * 0.3) * 6.0)) - 0.5) * 3.0; float m0 = vn(f); a += vec2(vn(f + vec2(0.35, 0.0)) - m0, (vn(f + vec2(0.0, 0.35)) - m0) * 0.4) * 1.7 * gPour * (1.0 - gFast); }   // and it runs down the glass in ropes
     sl += a * (0.9 * film + 1.6 * blade * gWetG); }
-  film *= 1.0 - 0.80 * gFast;   // the wind keeps the sheet thin: at speed you look through nearly clear glass
+  film *= 1.0 - (0.80 - 0.22 * gPour) * gFast;   // the wind keeps the sheet thin: at speed you look through nearly clear glass
   float sheet = clamp(0.36 * film + 0.75 * smear + 0.6 * blade * gWetG, 0.0, 0.85);
   // a direction on the glass -> a direction on the screen
   vec2 s = W.xy; float S = 1.0 / px; mat2 inv = mat2(gy.y, -gx.y, -gy.x, gx.x) / (abs(det) < 1e-12 ? 1e-12 : det) * px;
@@ -170,7 +171,7 @@ export class Wipers {
   }
   // sel: [captain, first officer] 0 off / 1 slow / 2 fast; pwr: electrical power; t: seconds, the glass's clock
   step(dt, t, sel, pwr, rain, ias) {
-    let moved = false; const wetK = Math.max(rain, GLASS_WET.v - dt / 25); GLASS_WET.v = wetK; RAIN_GLASS.gWetG.value = wetK;
+    let moved = false; const wetK = Math.min(1, Math.max(rain, GLASS_WET.v - dt / 25)); RAIN_GLASS.gPour.value = Math.min(1, Math.max(0, (rain - 1) / 1.6)); GLASS_WET.v = wetK; RAIN_GLASS.gWetG.value = wetK;
     this.sides.forEach((S, i) => {
       const want = pwr ? sel[i] || 0 : 0, two = Math.PI * 2, prev = S.th;
       // OFF: it finishes the stroke and lies down at the bottom; without power it stops where it is

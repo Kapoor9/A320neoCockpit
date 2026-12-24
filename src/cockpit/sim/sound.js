@@ -14,9 +14,9 @@ import { RadioChatter, STATIONS } from '../../audio/radio.js';
 import { RAIN_U } from '../../world/weather.js';
 
 // rain on the metal and glass over your head: single drops, each a short dull tick (a few big ones, many small), not a hiss
-function patterBuffer(c, sec = 5) {
+function patterBuffer(c, sec = 5, rate = 210) {
   const sr = c.sampleRate, n = Math.floor(sr * sec), b = c.createBuffer(2, n, sr);
-  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch), drops = Math.floor(sec * 210);
+  for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch), drops = Math.floor(sec * rate);
     for (let i = 0; i < drops; i++) { const big = Math.random() < 0.12, t0 = Math.floor(Math.random() * n), f = big ? 260 + Math.random() * 420 : 900 + Math.pow(Math.random(), 1.6) * 2600, tau = (big ? 0.011 : 0.0028) * (0.6 + 0.9 * Math.random()), a = (big ? 0.34 : 0.13) * Math.pow(Math.random(), 1.5), L = Math.floor(tau * 7 * sr), w = 2 * Math.PI * f / sr;
       for (let k = 0; k < L; k++) { const e = Math.exp(-k / (tau * sr)) * Math.min(1, k / 12); d[(t0 + k) % n] += a * e * (Math.sin(w * k * (1 - 0.12 * k / L)) * 0.75 + (Math.random() - 0.5) * 0.5); } } }
   return b;
@@ -143,8 +143,11 @@ export class CockpitSound {
   // the rain on the shell and the wipers: the motor's low whirr, the rubber on the glass, a soft thump where it turns round
   rainUpdate(t) {
     const a = this.audio, c = a.ctx, W = window.cockpit?.wipers, inside = window.cockpit?.scene?.visible !== false, r = RAIN_U.rainAmt.value; if (!a.bus) return;
-    if (r > 0.02 && !this.patter) { const s = c.createBufferSource(); s.buffer = patterBuffer(c); s.loop = true; const g = c.createGain(), lp = c.createBiquadFilter(); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 3200; s.connect(lp).connect(g).connect(a.bus.ambience); s.start(); this.patter = { g }; }
-    if (this.patter) this.patter.g.gain.setTargetAtTime(r * (inside ? 0.8 : 0.45), t, 0.5);
+    if (r > 0.02 && !this.patter) { const s = c.createBufferSource(); s.buffer = patterBuffer(c); s.loop = true; const g = c.createGain(), lp = c.createBiquadFilter(); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 3200; s.connect(lp).connect(g).connect(a.bus.ambience); s.start(); this.patter = { g, lp }; }
+    // harder rain is not louder drops but many more of them: a second, much denser patter comes in over the first
+    if (r > 1.05 && !this.patter2) { const s = c.createBufferSource(); s.buffer = patterBuffer(c, 4, 1300); s.loop = true; const g = c.createGain(), lp = c.createBiquadFilter(); g.gain.value = 0; lp.type = 'lowpass'; lp.frequency.value = 2600; s.connect(lp).connect(g).connect(a.bus.ambience); s.start(); this.patter2 = { g }; }
+    if (this.patter2) this.patter2.g.gain.setTargetAtTime(Math.min(1, Math.max(0, (r - 1) / 1.6)) * (inside ? 0.62 : 0.4), t, 0.6);
+    if (this.patter) { this.patter.g.gain.setTargetAtTime(Math.min(1.15, r) * (inside ? 0.8 : 0.45), t, 0.5); this.patter.lp.frequency.setTargetAtTime(2100 + 1100 * Math.min(1.4, r), t, 0.5); }
     if (!W) return; const run = W.sides.some((S) => Math.abs(S.rate) > 0.05) && inside;
     if (run && !this.wipe) { const g = c.createGain(); g.gain.value = 0; g.connect(a.bus.ambience); const mk = (f, v, type) => { const o = c.createOscillator(), k = c.createGain(), l = c.createBiquadFilter(); l.type = 'lowpass'; l.frequency.value = 420; o.type = type; o.frequency.value = f; k.gain.value = v; o.connect(l).connect(k).connect(g); o.start(); return o; };
       const oA = mk(74, 0.05, 'sawtooth'), oB = mk(149, 0.02, 'triangle'); this.wipe = { g, oA, oB, n: W.sides.map((S) => S.strokes) }; }

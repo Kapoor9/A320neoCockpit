@@ -8,7 +8,7 @@
 import { dist, bearing } from '../world/nav.js';
 
 const CSS = `
-#map-p{position:fixed;left:12px;top:52px;bottom:78px;width:min(720px,calc(100vw - 24px));z-index:7;display:none;flex-direction:column;background:rgba(10,14,20,.94);border:1px solid #2a3442;border-radius:10px;color:#dfe6ee;font:12px system-ui,sans-serif;overflow:hidden}
+#map-p{position:fixed;left:12px;top:52px;bottom:calc(78px + var(--bh,0px));width:min(720px,calc(100vw - 24px));z-index:7;display:none;flex-direction:column;background:rgba(10,14,20,.94);border:1px solid #2a3442;border-radius:10px;color:#dfe6ee;font:12px system-ui,sans-serif;overflow:hidden}
 #map-p .bar{display:flex;gap:6px;align-items:center;padding:8px;border-bottom:1px solid #222c38;flex-wrap:wrap}
 #map-p input{flex:1;min-width:160px;background:#0b1118;color:#e8eef4;border:1px solid #334152;border-radius:6px;padding:6px 8px;font:13px system-ui}
 #map-p button{background:#1c2633;color:#dfe6ee;border:1px solid #344456;border-radius:6px;padding:5px 9px;font:12px system-ui;cursor:pointer}
