@@ -30,19 +30,18 @@ export const U = {   // shared uniforms (one object: every material sees the sam
   wet: { value: 0 }, rain: { value: 0 },
   fMap: { value: null },   // apron floodlight masts (floods.js)
   reflTex: { value: null }, reflMat: { value: new THREE.Matrix4() }, reflOn: { value: 0 }, reflPass: { value: 0 },   // wet-ground mirror (reflect.js)
-  cMap: { value: null }, cParams: { value: new THREE.Vector4(1600, 3300, 0.42, 26000) }, cOn: { value: 0 },   // cloud cover map (clouds.js) for their shadows   // weather: how wet the ground is (dries slowly), how hard it is raining   // the light now vs the light the photo scenery was taken in
+  cMap: { value: null }, cParams: { value: new THREE.Vector4(1300, 32768, 0, 0) }, camMed: { value: null }, inMed: { value: 0 }, cOn: { value: 0 },   // cloud cover map (clouds.js) for their shadows   // weather: how wet the ground is (dries slowly), how hard it is raining   // the light now vs the light the photo scenery was taken in
   ...ATMO,
 };
 
-// cloud shadows on everything below: the cloud cover straight up the sun's line from this point (soft, ~100 m)
+// cloud shadows on everything below: the sunlight left where the sun's line to this point leaves the clouds' base (clouds.js)
 export const CLOUD_SH_GLSL = /* glsl */`
 uniform sampler2D cMap; uniform vec4 cParams; uniform float cOn;
 float cloudShadowAt(vec3 wp, vec3 sd, float tm, float fallback){
   if (cOn < 0.5 || sd.y < 0.04) return fallback;
-  float hm = mix(cParams.x, cParams.y, 0.3); if (wp.y > hm) return 1.0;
-  vec2 p = wp.xz + sd.xz * (hm - wp.y) / sd.y + vec2(tm * 6.0, tm * 2.0);
-  float c = smoothstep(1.0 - cParams.z - 0.08, 1.0 - cParams.z + 0.22, texture2D(cMap, p / cParams.w).r);
-  return 1.0 - 0.78 * c;
+  if (wp.y > cParams.x) return wp.y > cParams.x + 200.0 ? fallback : 1.0;
+  vec2 p = wp.xz + sd.xz * (cParams.x - wp.y) / sd.y + cParams.zw;
+  return texture2D(cMap, p / cParams.y).r;
 }
 `;
 export const COMMON = /* glsl */`
@@ -51,6 +50,7 @@ uniform float olOn, cloudSh, dusk; uniform vec3 olPos[10]; uniform vec3 olCol[10
 uniform sampler2D shMap0, shMap1, shMap2; uniform mat4 shMat0, shMat1, shMat2; uniform float shOn, shTex0, shTex1, shTex2;
 ${ATMO_GLSL}
 ${CLOUD_SH_GLSL}
+uniform sampler2D camMed; uniform float inMed;
 float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -228,7 +228,9 @@ export function worldMaterial({ name, uniforms = {}, vert = '', varyings = '', a
         if (!gl_FrontFacing) nrm = -nrm;
         ${frag}
         vec3 c = lit(alb, nrm, ao, rough, vW) + emis;
-        gl_FragColor = vec4(haze(c, vW), alpha);
+        c = haze(c, vW);
+        if (inMed > 0.5) { float dm = distance(vW, camPos); if (dm < 160.0) { vec4 md = texture2D(camMed, vec2(0.5)); c = mix(c, md.rgb, (1.0 - exp(-md.a * dm)) * (1.0 - smoothstep(60.0, 160.0, dm))); } }   // in a cloud: your own wing fades into it
+        gl_FragColor = vec4(c, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

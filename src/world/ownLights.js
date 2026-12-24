@@ -103,7 +103,8 @@ export class OwnLights {
     g.setAttribute('aStar', new THREE.Float32BufferAttribute(this.names.map((k) => (/^nav/.test(k) ? -2 : /^(strobe[LR]|beacon|land|taxi|to|turn)/.test(k) ? -1 : 0)), 1));   // no star flare: a real lamp is a bright core with a soft round glow
     this.on = new THREE.Float32BufferAttribute(new Float32Array(n), 1); g.setAttribute('aOn', this.on);
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: { pxScale: { value: 900 }, night: U.dusk, flexTip: FLEX.tip, cab: CABIN_CUT.on }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.points.frustumCulled = false; this.points.renderOrder = 6;
+    this.points.frustumCulled = false; this.points.renderOrder = 21;   // after the clouds (20): your own lamps are always in front of them
+   
     world.own.add(this.points);
     // pools of light on the ground (world space)
     const tex = poolTexture();
