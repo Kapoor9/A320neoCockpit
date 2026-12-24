@@ -122,7 +122,8 @@ void main(){
     float mist = e; e = fine(p, e, t);
     // just crossed the skin on a long stride: home in on it (no slices, no speckle)
     if (e > 0.0) { if (!in9 && t - t9 > 14.0) { float a = t9, b = t; for (int k = 0; k < 3; k++) { float c = 0.5 * (a + b); vec3 pc = ro + rd * c; if (fine(pc, body(pc, outline(pc + sh), lod), c) > 0.0) b = c; else a = c; } t = b; p = ro + rd * t; e = 4.0; } in9 = true; } else { in9 = false; t9 = t; }
-    float soft = 26.0 + min(t * 0.005, 60.0), x = extinction(e, p.y, soft) * mix(1.0, 1.7, smoothstep(1500.0, 7000.0, t));
+    // far off, a cloud is thinner than a step: its edge is spread as wide as the step, or one ray would hit it and the next miss (speckle)
+    float soft = 26.0 + min(t * 0.005, 60.0), wd = clamp(t * 0.0026 - 8.0, 0.0, 60.0), x = extinction(e + wd, p.y, soft + 2.0 * wd) * mix(1.0, 1.7, smoothstep(1500.0, 7000.0, t));
     // the veil: thin torn mist hanging round the firm cloud
     if (e < 40.0 && T > 0.15) { float k = smoothstep(-130.0, 10.0, mist); k *= k; if (k > 0.02) { vec4 n = textureLod(nTex, p.yzx / ${f1(SPAN / 31)}, lod); x += k * smoothstep(0.50, 0.74, n.b * 0.6 + n.a * 0.4) * 0.010; } }
     if (x < 0.0002) { t += max(least, 16.0 + t * 0.005 + max(-e * 0.4, 0.0)) * (0.7 + 0.6 * jj); continue; }
@@ -147,13 +148,18 @@ void main(){
 const ACC_FS = /* glsl */`precision highp float; varying vec2 vUv; layout(location = 0) out vec4 oC; layout(location = 1) out vec4 oD; uniform sampler2D mC, mD, hC, hD; uniform vec2 full, sub; uniform mat4 was; uniform vec3 moved; uniform float keep; ${RAY}
 void main(){
   ivec2 hp = ivec2(gl_FragCoord.xy), q = hp / 3, sz = textureSize(mC, 0); bool fresh = all(equal(hp - q * 3, ivec2(sub + 0.5)));
-  vec4 a = vec4(1e9), b = vec4(-1e9), c = texelFetch(mC, min(q, sz - 1), 0), sm = vec4(0.0); float dd = 0.0, da = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 i = clamp(q + ivec2(x, y), ivec2(0), sz - 1); vec4 s = texelFetch(mC, i, 0); a = min(a, s); b = max(b, s); dd += texelFetch(mD, i, 0).r; da += s.a; }
+  vec4 a, b, c = texelFetch(mC, min(q, sz - 1), 0); float dd = 0.0, da = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 i = clamp(q + ivec2(x, y), ivec2(0), sz - 1); dd += texelFetch(mD, i, 0).r; da += texelFetch(mC, i, 0).a; }
   vec2 mu = (gl_FragCoord.xy - sub - 0.5) / 3.0 / vec2(sz) + 0.5 / vec2(sz); vec4 soft = texture(mC, mu); float softD = texture(mD, mu).r;
   float d = da > 0.01 ? dd / da : 20000.0; vec3 rel = rayAt(gl_FragCoord.xy / full) * d + moved; vec4 k = was * vec4(rel, 1.0); vec2 uv = k.xy / k.w * 0.5 + 0.5;
   if (keep < 0.5 || k.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { oC = fresh ? c : soft; oD = vec4(fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD); return; }
-  vec4 h = texture(hC, uv); float hd = texture(hD, uv).r; vec4 g = (b - a) * 0.12 + 0.006; vec4 hh = clamp(h, a - g, b + g); if (h.a > 0.01) hd *= hh.a / h.a;
-  float n = fresh ? 0.42 : mix(0.24, 0.025, smoothstep(120.0, 1100.0, d)); oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
+  vec4 h = texture(hC, uv); float hd = texture(hD, uv).r; 
+  // what the past may look like here: within the spread of this frame's rays round this very pixel (smoothly from pixel to pixel, no 3 x 3 blocks)
+  { vec4 m0 = vec4(0.0), m1 = vec4(0.0); vec2 z = 1.0 / vec2(sz); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec4 s = texture(mC, mu + vec2(float(x), float(y)) * z); m0 += s; m1 += s * s; } m0 /= 9.0; vec4 sd = sqrt(max(m1 / 9.0 - m0 * m0, 0.0)); a = min(m0 - 1.5 * sd, soft); b = max(m0 + 1.5 * sd, soft); }
+  vec4 g = (b - a) * 0.10 + 0.006; vec4 hh = clamp(h, a - g, b + g); if (h.a > 0.01) hd *= hh.a / h.a;
+  float n = fresh ? mix(0.42, 0.13, smoothstep(2500.0, 9000.0, d)) : mix(0.24, 0.025, smoothstep(120.0, 1100.0, d)); 
+  { vec4 z = abs(h - hh); float rj = smoothstep(0.03, 0.22, max(z.a, max(z.r, max(z.g, z.b)) * 0.7)); n = max(n, rj * 0.75); if (rj > 0.3) fresh = false; }   // just uncovered: the past knows nothing about it
+  oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
 // the air right at your eye: what the cloud you are in looks like close by, and how thick it is. One pixel; the aircraft's
 // own shading (shade.js) reads it, so the wing fades into the cloud and comes out again
 const HERE_FS = /* glsl */`precision highp float; varying vec2 vUv; ${FIELD} ${LIGHTTAB} ${SHADE} uniform vec3 ro; uniform float ovc; uniform vec3 ovcCol;
