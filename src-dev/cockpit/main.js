@@ -28,6 +28,7 @@ import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
+import { makeOccluder } from './occlude.js';
 import { Drops, flatPane, curvedPane } from './drops.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
@@ -129,6 +130,7 @@ const controls = new CockpitCamera(camera, canvas, scene);
 if (window.__world) window.__cam = controls;   // test hook
 
 // Post-processing: multisampled render + ambient occlusion + tone mapping
+let occluder = null; const NO_OCC = /[?&]noocc\b/.test(location.search);   // occlude.js
 let wipers = null;   // windshield wipers and the water on the glass (wipers.js)
 let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, slowGpu = false;
 if (!LITE) {
@@ -495,7 +497,8 @@ renderer.setAnimationLoop(() => {
   world.frame(camera, now / 1000, renderer.domElement.height); lightCockpit(dt);
   if (!diag?.done) diagFrame(now);   // staged start (see the end of this file)
   world.reflections?.render(renderer, world.camera, qName);
-  world.clouds?.render(renderer, world.camera);
+  occluder ??= makeOccluder(scene, camera, world); const hide = diag?.done && scene.visible && !world.cabinView && !world.debugView && !NO_OCC ? occluder.update(renderer, true) : occluder.update(renderer, false);
+  world.clouds?.render(renderer, world.camera, hide);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
   if (diag?.shadows && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);   // shadows join the staged start as one of its steps
   seeThrough(renderer, composer ? composer.renderTarget1 : null);

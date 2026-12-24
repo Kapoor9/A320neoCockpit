@@ -7,7 +7,7 @@
 // Their light: how much cloud lies towards the sun and overhead is kept in a 3D table for the whole tile (rebuilt a few
 // layers a frame when the sun or the weather changes), refined with two short steps at the sample. So towers shade each
 // other, bases are grey, edges against the sun shine, and the same table shades the ground.
-// How they stay cheap: one pixel in sixteen is marched each frame; the others come from the frames before, moved to
+// How they stay cheap: about one pixel in twenty-five is marched each frame; the others come from the frames before, moved to
 // where that cloud is now (temporal reprojection). Empty air is crossed in long strides that can't step over a cloud
 // (the map knows how far the nearest one is), and the march always reaches its end: nothing is cut off with distance.
 //   Low quality: off (the sky's flat clouds stay). Medium: fewer steps and pixels. High: full.
@@ -40,12 +40,13 @@ void main(){ vec3 u = vec3(vUv, z);
 // ------------------------------------------------------------------ the clouds as a density: shared by every pass. Positions are in "cloud space": metres, drifting with the wind
 const FIELD = /* glsl */`
 uniform highp sampler3D nTex, vTex; uniform sampler2D wTex; uniform vec4 cl;   // base height, thickness, how much cumulus, how much deck
+float gDeck = 1e9;   // metres above the closed deck
 const float SPAN = ${f1(SPAN)};
 const float A1 = 100.0, OUT = ${f1(RNG)};
 // metres to the grown shape's surface (positive inside; -OUT: further than the table knows)
 float outline(vec3 p){
   float h = (p.y - cl.x) / cl.y, e = -OUT; if (cl.z > 0.01) e = (textureLod(vTex, vec3(p.x / SPAN, p.z / SPAN, h), 0.0).r * 2.0 - 1.0) * OUT - (1.0 - cl.z) * 330.0;
-  if (cl.w > 0.001) { float s = textureLod(wTex, p.xz / SPAN, 0.0).b; e = max(e, ((0.26 + 0.40 * s) * smoothstep(0.0, 0.3, cl.w * 1.45 - 0.18 - (1.0 - s) * 0.75) - h) * cl.y); }
+  gDeck = 1e9; if (cl.w > 0.001) { float s = textureLod(wTex, p.xz / SPAN, 0.0).b, d = ((0.26 + 0.40 * s) * smoothstep(0.0, 0.3, cl.w * 1.45 - 0.18 - (1.0 - s) * 0.75) - h) * cl.y; gDeck = -d; e = max(e, d); }
   return e;
 }
 // bent and torn on the scale of hundreds of metres: no round balls, no two sides alike
@@ -56,8 +57,8 @@ float body(vec3 p, float v, float lod){   // with the billows
   return min(v + w * 2.0 * A1, b * 1.3 + (n.a - 0.5) * 110.0);   // the base is nearly flat: that is where the rising air reaches its dew point
 }
 float fine(vec3 p, float e, float t){   // and the small ones, down to wisps next to you
-  float h = clamp((p.y - cl.x) / 600.0, 0.0, 1.0), lod = clamp(log2(t * 0.0018 / 3.9), 0.0, 5.0); vec4 n = textureLod(nTex, p / ${f1(SPAN / 66)}, lod);
-  e += (mix(n.b, n.g, 0.35 + 0.65 * h) - 0.5) * 110.0 * (1.0 - 0.7 * smoothstep(14000.0, 34000.0, t));   // torn wisps low down, firm cauliflower above
+  float h = clamp((p.y - cl.x) / 600.0, 0.0, 1.0), lod = clamp(log2(t * 0.0030 / 3.9), 0.0, 5.0); vec4 n = textureLod(nTex, p / ${f1(SPAN / 66)}, lod);
+  e += (mix(n.b, n.g, 0.35 + 0.65 * h) - 0.5) * mix(100.0, 34.0, smoothstep(2500.0, 16000.0, t));   // torn wisps low down, firm cauliflower above
   if (t < 1600.0) { vec4 k = textureLod(nTex, p.zxy / ${f1(SPAN / 220)}, clamp(log2(t * 0.0018 / 1.16), 0.0, 6.0)); e += (mix(k.b, k.g, 0.5) - 0.5) * 52.0 * (1.0 - smoothstep(500.0, 1600.0, t)); }
   return e;
 }
@@ -81,10 +82,10 @@ float hg(float c, float g){ float g2 = g * g; return (1.0 - g2) / (12.566 * pow(
 // Water drops hardly absorb: the light bounces on and on, each time weaker, spread wider and reaching deeper - summed here
 // in four steps, so a cloud glows from inside and its shaded side is soft grey-blue, never black
 vec3 glow(vec3 p, float mu, float od, float up, float edge){
-  vec3 sun = mix(sunCol, vec3(dot(sunCol, vec3(0.25, 0.60, 0.15))), 0.45 * smoothstep(0.10, 0.32, sunDir.y)) * (1.0 - night) + vec3(0.06, 0.07, 0.10) * night; float s = 0.0, a = 1.0, b = 1.0, g = 1.0;
+  vec3 sun = mix(sunCol, vec3(dot(sunCol, vec3(0.25, 0.60, 0.15))), 0.85 * smoothstep(0.06, 0.30, sunDir.y)) * (1.0 - night) + vec3(0.06, 0.07, 0.10) * night; float s = 0.0, a = 1.0, b = 1.0, g = 1.0;
   for (int o = 0; o < 4; o++) { s += b * exp(-od * a) * mix(hg(mu, -0.20 * g), hg(mu, 0.80 * g), 0.62); a *= 0.30; b *= 0.60; g *= 0.55; }
   float h = clamp((p.y - cl.x) / cl.y, 0.0, 1.0), low = clamp(1.0 - (p.y - cl.x) / 700.0, 0.0, 1.0);
-  vec3 L = sun * s * 6.6 * mix(0.62, 1.0, edge);
+  vec3 L = sun * s * 3.1 * mix(0.55, 1.0, edge);
   L += (skyCol * (0.13 + 0.42 * exp(-up * 0.13)) + fogCol * 0.05 + gndCol * 0.26 * exp(-(p.y - cl.x) * 0.0022)) * (1.0 - 0.85 * night);
   L += (vec3(0.030, 0.034, 0.045) * (0.35 + 0.65 * exp(-up * 0.10)) + vec3(0.085, 0.05, 0.028) * low * low) * night;   // moonlight on the tops; a city's glow on the bases
   if (night > 0.5 && cityOn > 0.5) { vec2 uv = (p.xz - toWorld) / ${CITY_SPAN}.0 + 0.5; float c = (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) ? textureLod(cityMap, uv, 3.0).g : 0.0; L += vec3(1.0, 0.55, 0.25) * c * 0.16 * low; }
@@ -94,41 +95,43 @@ const RAY = /* glsl */`uniform vec3 ro; uniform mat4 rays; uniform float frame; 
 float ign(vec2 p){ return fract(52.9829189 * fract(dot(p + 5.588238 * mod(frame, 64.0), vec2(0.06711056, 0.00583715)))); }`;
 const MARCH_FS = /* glsl */`precision highp float; varying vec2 vUv; layout(location = 0) out vec4 oC; layout(location = 1) out vec4 oD;
 ${FIELD} ${LIGHTTAB} ${SHADE} ${ATMO_GLSL} ${RAY}
-uniform vec2 full, sub; uniform float steps, reach; uniform vec3 camPos;
+uniform vec2 full, sub; uniform float steps, reach, maskOn; uniform vec3 camPos; uniform sampler2D mask;
 void main(){
   oC = vec4(0.0); oD = vec4(0.0);
-  vec2 px = floor(gl_FragCoord.xy) * 2.0 + sub + 0.5; vec3 rd = rayAt(px / full);
+  vec2 px = floor(gl_FragCoord.xy) * 3.0 + sub + 0.5; vec3 rd = rayAt(px / full);
   float lo = cl.x - 40.0, hi = cl.x + cl.y, t0 = 0.0, t1 = reach;
   if (abs(rd.y) < 1e-5) { if (ro.y < lo || ro.y > hi) return; }
   else { float a = (lo - ro.y) / rd.y, b = (hi - ro.y) / rd.y; t0 = max(min(a, b), 0.0); t1 = min(max(a, b), reach); }
   if (t1 <= t0) return;
-  float j = ign(gl_FragCoord.xy), T = 1.0, D = 0.0, mu = dot(rd, sunDir), t = t0 + j * (4.0 + t0 * 0.004); vec3 L = vec3(0.0);
+  if (maskOn > 0.5 && texture2D(mask, px / full).r > 0.996) return;   // behind the instrument panel: nobody sees it
+  float j = ign(gl_FragCoord.xy), T = 1.0, D = 0.0, mu = dot(rd, sunDir), t = t0 + j * (4.0 + t0 * 0.004), t9 = t; vec3 L = vec3(0.0); bool in9 = false; vec2 q = vec2(0.0); float crisp = 0.0;
   for (int i = 0; i < 160; i++) {
-    float left = steps - float(i); if (left < 1.0 || t > t1 || T < 0.012) break;
+    float left = steps - float(i), jj = fract(j + float(i) * 0.61803); if (left < 1.0 || t > t1 || T < 0.015) break;
     // the shortest step worth taking at this distance; should the steps run low, they stretch, so the far end is always reached
-    float least = max(5.0 + t * 0.0035, (t1 - t) / left * smoothstep(0.45, 0.05, left / steps)); vec3 p = ro + rd * t; float v = outline(p);
+    float least = max(6.0 + t * 0.0045, (t1 - t) / left * smoothstep(0.40, 0.05, left / steps)), loose = A1 * 1.6 + 130.0; vec3 p = ro + rd * t; float v = outline(p);
     // clear air: stride on, as far as the nearest cloud allows
-    float loose = A1 * 1.6 + 150.0; if (v < -loose) { float s = (-v - loose + 15.0) * 0.9; if (cl.w < 0.001 && v < -OUT + 3.0) { vec4 m = textureLod(wTex, p.xz / SPAN, 0.0); s = max(s, max(m.r * ${f1(FAR_M)} - 60.0, min(420.0, ((p.y - cl.x) / cl.y - m.g) * cl.y))); } t += max(least, s); continue; }
-    float lod = clamp(log2(t * 0.0018 / 12.0), 0.0, 5.0), e = body(p, outline(torn(p, lod)), lod);
-    if (e < -170.0) { t += max(least, (-e - 150.0) * 0.6); continue; }
-    float mist = e;
-    e = fine(p, e, t); float soft = 26.0 + min(t * 0.005, 60.0), x = extinction(e, p.y, soft) * mix(1.0, 1.7, smoothstep(1500.0, 7000.0, t));
+    if (v < -loose) { in9 = false; t9 = t; float s = (-v - loose + 15.0) * 0.9;
+      if (v < -OUT + 3.0) { vec4 m = textureLod(wTex, p.xz / SPAN, 0.0); s = max(s, min(gDeck * 0.6 - 150.0, max(m.r * ${f1(FAR_M)} - 60.0, min(420.0, ((p.y - cl.x) / cl.y - m.g) * cl.y)))); }
+      t += max(least, s * (0.82 + 0.18 * jj)); continue; }
+    float lod = clamp(log2(t * 0.0026 / 12.0), 0.0, 5.0); vec3 sh = torn(p, lod) - p; float e = body(p, outline(p + sh), lod);
+    if (e < -130.0) { in9 = false; t9 = t; t += max(least * (0.7 + 0.6 * jj), (-e - 110.0) * 0.7); continue; }
+    float mist = e; e = fine(p, e, t);
+    // just crossed the skin on a long stride: home in on it (no slices, no speckle)
+    if (e > 0.0) { if (!in9 && t - t9 > 14.0) { float a = t9, b = t; for (int k = 0; k < 3; k++) { float c = 0.5 * (a + b); vec3 pc = ro + rd * c; if (fine(pc, body(pc, outline(pc + sh), lod), c) > 0.0) b = c; else a = c; } t = b; p = ro + rd * t; e = 4.0; } in9 = true; } else { in9 = false; t9 = t; }
+    float soft = 26.0 + min(t * 0.005, 60.0), x = extinction(e, p.y, soft) * mix(1.0, 1.7, smoothstep(1500.0, 7000.0, t));
     // the veil: thin torn mist hanging round the firm cloud
-    { float k = smoothstep(-170.0, 10.0, mist); k *= k; if (k > 0.01) { vec4 q = textureLod(nTex, p.yzx / ${f1(SPAN / 31)}, lod); k *= smoothstep(0.50, 0.74, q.b * 0.6 + q.a * 0.4); x += k * 0.010; } }
-    if (x < 0.0002) { t += max(least, max(-e * 0.45, 10.0)); continue; }
-    float dt = max(least, min(0.42 / x, e < 0.0 ? 34.0 : 6.0 + e * 0.42));   // in cloud: short steps through its skin, then about 0.4 of an optical depth each
-    {
-      vec2 q = depthTo(p + sunDir * 130.0); float od = q.x;
-      // the last metres towards the sun, with the real surface: crisp little shadows in every fold
-      if (t < 22000.0) { vec3 s1 = p + sunDir * 32.0, s2 = p + sunDir * 95.0; od += extinction(fine(s1, body(s1, outline(torn(s1, lod)), lod), max(t, 400.0)), s1.y, soft) * 55.0 + extinction(body(s2, outline(torn(s2, lod)), lod), s2.y, soft) * 75.0; }
-      else od += x * 90.0;
-      vec3 S = glow(p, mu, od, q.y, 1.0 - exp(-x * 90.0)); float tr = exp(-x * dt), w = T * (1.0 - tr); L += S * w; D += w * t; T *= tr;
-    }
+    if (e < 40.0 && T > 0.15) { float k = smoothstep(-130.0, 10.0, mist); k *= k; if (k > 0.02) { vec4 n = textureLod(nTex, p.yzx / ${f1(SPAN / 31)}, lod); x += k * smoothstep(0.50, 0.74, n.b * 0.6 + n.a * 0.4) * 0.010; } }
+    if (x < 0.0002) { t += max(least, 16.0 + t * 0.005 + max(-e * 0.4, 0.0)) * (0.7 + 0.6 * jj); continue; }
+    float dt = max(least, min(0.45 / x, e < 0.0 ? 40.0 : 7.0 + e * 0.5)) * (0.7 + 0.6 * jj);   // in cloud: short steps through its skin, then about 0.45 of an optical depth each
+    q = depthTo(p + sunDir * 130.0);
+    // the last metres towards the sun, with the real surface: crisp little shadows in every fold (only on what the eye really sees)
+    if (T > 0.35 && q.x < 9.0) { if (t < 20000.0) { vec3 s1 = p + sunDir * 36.0; crisp = extinction(fine(s1, body(s1, outline(s1 + sh), lod), max(t * 1.8, 1700.0)), s1.y, soft) * 60.0; if (t < 7000.0 && T > 0.6) { s1 = p + sunDir * 98.0; crisp += extinction(body(s1, outline(s1 + sh), lod + 1.0), s1.y, soft) * 70.0; } else crisp *= 2.0; } else crisp = x * 90.0; }
+    vec3 S = glow(p, mu, q.x + crisp, q.y, 1.0 - exp(-x * 90.0)); float tr = exp(-x * dt), w = T * (1.0 - tr); L += S * w; D += w * t; T *= tr;
     t += dt;
   }
   float A = 1.0 - T; if (A < 0.003) return; D /= A;
   // the glory: coloured rings on the cloud tops round the point straight away from the sun, where your shadow falls
-  { float ga = acos(clamp(-mu, -1.0, 1.0)); if (ga < 0.09 && sunDir.y > 0.0 && rd.y < 0.0) L += sunCol * (0.5 + 0.5 * cos(ga * vec3(140.0, 165.0, 195.0) + vec3(0.0, 0.6, 1.2))) * (1.0 - smoothstep(0.02, 0.09, ga)) * 0.14 * A * (1.0 - night); }
+  { float ga = acos(clamp(-mu, -1.0, 1.0)); if (ga < 0.09 && sunDir.y > 0.0 && rd.y < 0.0) L += sunCol * (0.5 + 0.5 * cos(ga * vec3(140.0, 165.0, 195.0) + vec3(0.0, 0.6, 1.2))) * (1.0 - smoothstep(0.02, 0.09, ga)) * 0.05 * A * (1.0 - night); }
   // a solid deck from below: the sun is spread evenly through it
   L = mix(L, ovcCol * (0.72 + 0.36 * clamp(rd.y * 1.6, 0.0, 1.0) + 0.20 * clamp(dot(L, vec3(0.333)) / A / max(ovcCol.g, 1e-3) - 0.9, -0.6, 0.8)) * A, min(ovc, 0.95) * (1.0 - night));
   L = aerial(L / A, camPos + rd * D, camPos) * A;   // the haze between you and it
@@ -139,14 +142,14 @@ void main(){
 }`;
 const ACC_FS = /* glsl */`precision highp float; varying vec2 vUv; layout(location = 0) out vec4 oC; layout(location = 1) out vec4 oD; uniform sampler2D mC, mD, hC, hD; uniform vec2 full, sub; uniform mat4 was; uniform vec3 moved; uniform float keep; ${RAY}
 void main(){
-  ivec2 hp = ivec2(gl_FragCoord.xy), q = hp / 2, sz = textureSize(mC, 0); bool fresh = all(equal(hp - q * 2, ivec2(sub + 0.5)));
+  ivec2 hp = ivec2(gl_FragCoord.xy), q = hp / 3, sz = textureSize(mC, 0); bool fresh = all(equal(hp - q * 3, ivec2(sub + 0.5)));
   vec4 a = vec4(1e9), b = vec4(-1e9), c = texelFetch(mC, min(q, sz - 1), 0), sm = vec4(0.0); float dd = 0.0, da = 0.0;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { ivec2 i = clamp(q + ivec2(x, y), ivec2(0), sz - 1); vec4 s = texelFetch(mC, i, 0); a = min(a, s); b = max(b, s); dd += texelFetch(mD, i, 0).r; da += s.a; }
-  vec2 mu = (gl_FragCoord.xy - sub - 0.5) * 0.5 / vec2(sz) + 0.5 / vec2(sz); vec4 soft = texture(mC, mu); float softD = texture(mD, mu).r;
+  vec2 mu = (gl_FragCoord.xy - sub - 0.5) / 3.0 / vec2(sz) + 0.5 / vec2(sz); vec4 soft = texture(mC, mu); float softD = texture(mD, mu).r;
   float d = da > 0.01 ? dd / da : 20000.0; vec3 rel = rayAt(gl_FragCoord.xy / full) * d + moved; vec4 k = was * vec4(rel, 1.0); vec2 uv = k.xy / k.w * 0.5 + 0.5;
   if (keep < 0.5 || k.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { oC = fresh ? c : soft; oD = vec4(fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD); return; }
   vec4 h = texture(hC, uv); float hd = texture(hD, uv).r; vec4 g = (b - a) * 0.12 + 0.006; vec4 hh = clamp(h, a - g, b + g); if (h.a > 0.01) hd *= hh.a / h.a;
-  float n = fresh ? 0.30 : 0.03; oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
+  float n = fresh ? 0.42 : 0.025; oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
 // the air right at your eye: what the cloud you are in looks like close by, and how thick it is. One pixel; the aircraft's
 // own shading (shade.js) reads it, so the wing fades into the cloud and comes out again
 const HERE_FS = /* glsl */`precision highp float; varying vec2 vUv; ${FIELD} ${LIGHTTAB} ${SHADE} uniform vec3 ro; uniform float ovc; uniform vec3 ovcCol;
@@ -186,7 +189,7 @@ export class Clouds {
     const ray = { ro: { value: this.ro }, rays: { value: this.rays }, frame: this.fr };
     const quad = (fs, uniforms, g3) => new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending, ...(g3 ? { glslVersion: THREE.GLSL3 } : {}) }));
     this.qNoise = quad(NOISE_FS, { z: { value: 0 } }); this.qBake = quad(BAKE_FS, { ...field, sunDir: { value: new THREE.Vector3(0, 1, 0) }, lay: { value: 0 } });
-    this.qMarch = quad(MARCH_FS, { ...field, ...light, ...air, ...ray, full: { value: this.full }, sub: { value: this.sub }, steps: { value: 96 }, reach: { value: 60000 }, camPos: U.camPos }, true);
+    this.qMarch = quad(MARCH_FS, { ...field, ...light, ...air, ...ray, full: { value: this.full }, sub: { value: this.sub }, steps: { value: 96 }, reach: { value: 60000 }, camPos: U.camPos, mask: { value: null }, maskOn: { value: 0 } }, true);
     this.qAcc = quad(ACC_FS, { ...ray, mC: { value: null }, mD: { value: null }, hC: { value: null }, hD: { value: null }, full: { value: this.full }, sub: { value: this.sub }, was: { value: this.was }, moved: { value: this.moved }, keep: { value: 0 } }, true);
     this.qHere = quad(HERE_FS, { ...field, ...light, ro: ray.ro });
     this.qLamp = quad(LAMP_FS, { ...field, ...ray, camPos: U.camPos, far: { value: 260 }, dusk: U.dusk, olPos: U.olPos, olCol: U.olCol, spPos: U.spPos, spDir: U.spDir, spCol: U.spCol, spCone: U.spCone });
@@ -195,7 +198,7 @@ export class Clouds {
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'clouds', vertexShader: OUT_VS, fragmentShader: OUT_FS, uniforms: this.uOut, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'clouds'; scene.add(this.mesh);
   }
-  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.6 : 0.42; this.qMarch.material.uniforms.steps.value = hi ? 120 : 72; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
+  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.6 : 0.42; this.qMarch.material.uniforms.steps.value = hi ? 128 : 84; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
 
   // ---- the same outline on the CPU: for the aircraft (rough air, shade), the rain and to know whether a cloud is near
   at(x, y, z) {   // metres inside (negative: outside), and how far the nearest one is
@@ -214,7 +217,8 @@ export class Clouds {
     this.shade += (s - this.shade) * Math.min(1, dt * 1.5); U.cloudSh.value = this.shade; this.inCloud += (inside - this.inCloud) * Math.min(1, dt * 2.5);
   }
   // before the world is drawn: this frame's share of the marching, and the tables that need it
-  render(r, cam) {
+  render(r, cam, mask = null) {   // mask: where something close (the cockpit) hides the view
+    { const m = this.qMarch.material.uniforms; m.mask.value = mask; m.maskOn.value = mask ? 1 : 0; }
     if (!this.mesh.visible || !this.on || CLOUD.coverage <= 0.01) { U.cOn.value = 0; U.inMed.value = 0; this.uOut.cC.value = this.uOut.cC.value || this.blank(); return; }
     const old = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false; const done = () => { r.setRenderTarget(old); r.autoClear = ac; };
     this.frame++; this.fr.value = this.frame;
@@ -228,13 +232,13 @@ export class Clouds {
       if (!this.baked) { this.uOut.cC.value = this.uOut.cC.value || this.blank(); return done(); } U.cMap.value = this.sRT.texture; U.cOn.value = 1; }
     // sizes: kept through small changes of the screen's own resolution (nothing here needs them to match)
     { const W = r.domElement.width * this.scale, H = r.domElement.height * this.scale; if (!this.A || Math.abs(W / this.full.x - 1) > 0.12 || Math.abs(H / this.full.y - 1) > 0.12 || Math.abs(W / H - this.full.x / this.full.y) > 0.02) {
-      const w = Math.max(16, Math.round(W / 2)), h = Math.max(16, Math.round(H / 2)), O = { type: THREE.HalfFloatType, depthBuffer: false, count: 2 }; for (const t of [this.M, this.A, this.B, this.lRT2]) t?.dispose();
-      this.full.set(w * 2, h * 2); this.M = new THREE.WebGLRenderTarget(w, h, O); this.A = new THREE.WebGLRenderTarget(w * 2, h * 2, O); this.B = new THREE.WebGLRenderTarget(w * 2, h * 2, O); this.lRT2 = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false }); this.keep = 0; } }
+      const w = Math.max(16, Math.round(W / 3)), h = Math.max(16, Math.round(H / 3)), O = { type: THREE.HalfFloatType, depthBuffer: false, count: 2 }; for (const t of [this.M, this.A, this.B, this.lRT2]) t?.dispose();
+      this.full.set(w * 3, h * 3); this.M = new THREE.WebGLRenderTarget(w, h, O); this.A = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.B = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.lRT2 = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false }); this.keep = 0; } }
     // the camera, always as if it stood at the origin: kilometres out, nothing jitters
     const c = U.camPos.value, R = this._r ??= new THREE.Matrix4(); this.ro.set(c.x + this.wind.x, c.y, c.z + this.wind.y); R.extractRotation(cam.matrixWorld); this.rays.copy(R).multiply(cam.projectionMatrixInverse);
     this.was.copy(this.vp); this.vp.copy(R).transpose().premultiply(cam.projectionMatrix);
     const w = this._w ??= new THREE.Vector2(); this.moved.copy(c).sub(this.lastCam); this.moved.x += this.wind.x - w.x; this.moved.z += this.wind.y - w.y; w.copy(this.wind); this.lastCam.copy(c); if (this.moved.length() > 400) this.keep = 0;
-    const k = this.frame & 3; this.sub.set(k === 1 || k === 2 ? 1 : 0, k === 1 || k === 3 ? 1 : 0);
+    const k = [4, 0, 8, 2, 6, 1, 7, 3, 5][this.frame % 9]; this.sub.set(k % 3, Math.floor(k / 3));
     r.setRenderTarget(this.M); this.qMarch.render(r);
     const a = this.qAcc.material.uniforms; a.mC.value = this.M.textures[0]; a.mD.value = this.M.textures[1]; a.hC.value = this.A.textures[0]; a.hD.value = this.A.textures[1]; a.keep.value = this.keep; this.keep = 1;
     r.setRenderTarget(this.B); this.qAcc.render(r); { const t = this.A; this.A = this.B; this.B = t; }
