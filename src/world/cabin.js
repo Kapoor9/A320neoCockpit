@@ -69,7 +69,7 @@ export function buildCabin() {
 export const WW = 0.245, WH = 0.355, WR = 0.11;   // the clear opening (m) and its corner radius: an A320 window is nearly oval at the corners
 export const WIN_C = { value: new THREE.Vector3() };   // the window's centre in the world (set each frame)
 function rr(ctx, w, h, r) { ctx.moveTo(-w / 2 + r, -h / 2); ctx.lineTo(w / 2 - r, -h / 2); ctx.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r); ctx.lineTo(w / 2, h / 2 - r); ctx.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2); ctx.lineTo(-w / 2 + r, h / 2); ctx.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r); ctx.lineTo(-w / 2, -h / 2 + r); ctx.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2); }
-function shapeRR(w, h, r) { const sh = new THREE.Shape(); rr(sh, w, h, r); return sh; }
+export function shapeRR(w, h, r) { const sh = new THREE.Shape(); rr(sh, w, h, r); return sh; }
 function paneTexture() {
   const S = 512, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d'), R = (a, b) => a + Math.random() * (b - a);
   c.fillStyle = 'rgba(210,222,230,0.025)'; c.fillRect(0, 0, S, S);
@@ -142,6 +142,8 @@ function paneMaterials(kind, thick, w, h, r) {
     fragmentShader: 'uniform vec3 skyCol, fogCol; uniform float night; void main(){ gl_FragColor = vec4(vec3(0.004, 0.005, 0.005), 0.1); }' });
   return [face, side];
 }
+// the outer face of the outer pane: where the rain lands (cockpit/wipers.js draws it)
+export const rainFace = () => { const g = new THREE.ShapeGeometry(shapeRR(WW * 1.08, WH * 1.08, WR * 1.08), 24), P = g.attributes.position, q = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) q.set([P.getX(i), P.getY(i)], i * 2); g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); g.translate(0, 0, -0.1672); return g; };
 export function buildWindowFrame() {
   const g = new THREE.Group(); g.name = 'cabin window';
   // cabin plastics: lit softly by the daylight through this window (bright close to the glass, fading out over

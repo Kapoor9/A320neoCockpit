@@ -5,6 +5,7 @@
 // its lamp type), so the shader finds the few masts near any point with a handful of texture reads.
 import * as THREE from 'three';
 import { STANDS } from './airport.js';
+import { inTerminal } from './terminals.js';
 import { U, worldMaterial } from './shade.js';
 
 export const FL_CELL = 110, FL_N = 110, FL_ORG = -(FL_CELL * FL_N) / 2;
@@ -16,6 +17,7 @@ export function buildFloods() {
     // a mast behind the stand (towards the terminal side), offset to one side, roughly every second stand
     const h = ((st.hdg || 0) * Math.PI) / 180, fx = Math.sin(h), fy = Math.cos(h);
     const e = st.stop[0] - fx * 8 + fy * 28, n = st.stop[1] - fy * 8 - fx * 28;
+    if (inTerminal(e, n)) continue;
     const ci = Math.floor((e - FL_ORG) / FL_CELL), cj = Math.floor((-n - FL_ORG) / FL_CELL);   // cells in (x, z)
     if (ci < 0 || cj < 0 || ci >= FL_N || cj >= FL_N || used.has(ci + ',' + cj)) continue;
     used.add(ci + ',' + cj);

@@ -200,6 +200,7 @@ export class Wipers {
     const k = Math.min(1, Math.max(0, (ias - 14) / 26)), e = k * k * (3 - 2 * k), v = 0.035 + 0.035 * e + 1.5 * e * Math.min(1.6, ias / 60);
     RAIN_GLASS.gFast.value = e; RUN_V.value = v; RAIN_GLASS.gRun.value = (RAIN_GLASS.gRun.value + v * dt) % 900;
     for (const S of this.sides) S.flow.copy(S.still).lerp(S.wind, e).normalize(); this.sideFlow?.set(e * 1.0, -(1 - e) + 0.12 * e).normalize();
+    if (this.cabFlow) this.cabFlow.set(e * (this.cabSide || 1), -(1 - e) - 0.10 * e).normalize();   // cabin windows: down, then aft in level streaks
     const vis = wetK > 0.01; for (const p of PANES) p.visible = vis; this.wet = vis; return moved || vis;
   }
 }

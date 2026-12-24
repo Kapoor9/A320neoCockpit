@@ -18,6 +18,7 @@ import { BUILDINGS, STANDS, OWN_STAND, ORIGIN, APT } from './airport.js';
 import { AF } from './airfieldMask.js';
 import { buildGse } from './gse.js';
 import { loadGse, placeGse, placeBridge, trafficMesh, GSE_U } from './gseModels.js';
+import { GateBridges } from './terminals.js';
 import { buildJetBridge } from './jetbridge.js';
 import { Weather } from './weather.js';
 import { buildFloods } from './floods.js';
@@ -99,7 +100,7 @@ export class World {
     this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
     const bld = buildBuildings(); this.buildings = bld; this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
-    this.parked = buildParked(this); this.scene.add(this.parked);
+    this.parked = buildParked(this); this.scene.add(this.parked); if (!BUILDINGS) { this.gateBridges = new GateBridges(this.parked.userData.types); bld.add(this.gateBridges.group); }
     this.lights = buildAirfieldLights(); this.scene.add(this.lights);
     this.traffic = new Traffic(this, this.parked);
     // your own aircraft, seen from outside (drone view); it always casts its shadow
@@ -118,6 +119,7 @@ export class World {
     if (BUILDINGS) { const L = new LightSet(); const [te, tn] = BUILDINGS.tower.c; L.add(te, tn, BUILDINGS.tower.h + 11, 'red', 1.2, null, 0, 0, 0, 0, 2);
       for (const [e, n] of [[-1190, 30], [-690, 30], [1940, -10], [2340, -10]]) L.add(e, n, 30, 'red', 0.8, null, 0, 0, 0, 0, 1);
       this.scene.add(L.build()); }
+    else if (this.buildings.userData.tower) { const L = new LightSet(), [e, n, h] = this.buildings.userData.tower; L.add(e, n, h, 'red', 1.2, null, 0, 0, 0, 0, 2); this.scene.add(L.build()); }
     this.photo = new PhotoScenery(this); this.photoOn = false;
     this.hemiDirty = true;
     this.M = new THREE.Matrix4(); this._e = new THREE.Euler(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._Y = new THREE.Vector3(0, 1, 0);
@@ -137,7 +139,7 @@ export class World {
     return out.copy(U.sunDir.value).applyQuaternion(this._qs);
   }
   // moving things: other aircraft and cars (`own`: your aircraft, so traffic keeps clear of you and off the runway you are using)
-  step(dt, own) { this.parked.userData.fleet?.refresh(); this.traffic.step(dt, own || { p: [this.pose.e, this.pose.n], hdg: this.pose.hdg || 0, alt: 0, onGround: true }); this.placeOwn(); }
+  step(dt, own) { this.parked.userData.fleet?.refresh(); this.traffic.step(dt, own || { p: [this.pose.e, this.pose.n], hdg: this.pose.hdg || 0, alt: 0, onGround: true }); this.gateBridges?.update(dt, this.traffic.sim); this.placeOwn(); }
   showOwn(on) {
     this.ownShown = on; this.own.traverse((o) => { if (o.isMesh) on ? o.layers.enable(0) : o.layers.disable(0); });
     if (on) this.loadOwn();

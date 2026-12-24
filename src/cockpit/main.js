@@ -34,7 +34,7 @@ import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
 import { LIGHT, checkFloatLinear } from '../world/atmosphere.js';
 import { GLASS_U } from './glass.js';
 import { RAIN_U, WX } from '../world/weather.js';
-import { WW, WH } from '../world/cabin.js';
+import { WW, WH, rainFace, SEATS } from '../world/cabin.js';
 import { U as WU } from '../world/shade.js';
 const flexState = { x: 0, v: 0, g: 0 };
 import { FlightMap } from './map.js';
@@ -140,17 +140,17 @@ if (!LITE) {
   if (CHROME_MAC) console.info('Chrome on a Mac: no MSAA buffers, FXAA instead');
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(world.scene, world.camera));
+  // the view outside, at half size, for the drops on the windshield to bend (only while the glass is wet)
+  { const vp = new Pass(); vp.needsSwap = false; let rt2 = null; const q = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(min(max(texture2D(t, vUv).rgb, 0.0), 40.0), 1.0); }' }));
+    vp.render = (r, w, read) => { const on = (scene.visible || world.cabinView) && wipers?.wet; RAIN_GLASS.gSceneOn.value = on ? 1 : 0; if (!on) return; const W2 = read.width >> 1, H2 = read.height >> 1;
+      if (!rt2) { rt2 = new THREE.WebGLRenderTarget(W2, H2, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); RAIN_GLASS.gScene.value = rt2.texture; } else if (rt2.width !== W2 || rt2.height !== H2) rt2.setSize(W2, H2);
+      RAIN_GLASS.gRes.value.set(read.width, read.height); q.material.uniforms.t.value = read.texture; r.setRenderTarget(rt2); q.render(r); r.setRenderTarget(read); };   // (the cockpit pass clears the depth of whatever is bound: hand it back the picture)
+    composer.addPass(vp); }
   // the cabin window frame, in its own depth range (world.nearCam): drawn over the view out, never fighting it
   { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView) return; r.setRenderTarget(np.renderToScreen ? null : read);
       const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(world.scene, world.nearCam); r.autoClear = ac; world.scene.background = bg; };
     composer.addPass(np); }
-  // the view outside, at half size, for the drops on the windshield to bend (only while the glass is wet)
-  { const vp = new Pass(); vp.needsSwap = false; let rt2 = null; const q = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-      fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = vec4(min(max(texture2D(t, vUv).rgb, 0.0), 40.0), 1.0); }' }));
-    vp.render = (r, w, read) => { const on = scene.visible && wipers?.wet; RAIN_GLASS.gSceneOn.value = on ? 1 : 0; if (!on) return; const W2 = read.width >> 1, H2 = read.height >> 1;
-      if (!rt2) { rt2 = new THREE.WebGLRenderTarget(W2, H2, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }); RAIN_GLASS.gScene.value = rt2.texture; } else if (rt2.width !== W2 || rt2.height !== H2) rt2.setSize(W2, H2);
-      RAIN_GLASS.gRes.value.set(read.width, read.height); q.material.uniforms.t.value = read.texture; r.setRenderTarget(rt2); q.render(r); r.setRenderTarget(read); };   // (the cockpit pass clears the depth of whatever is bound: hand it back the picture)
-    composer.addPass(vp); }
   { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; composer.addPass(cp); }
   // a bad pixel (not a number, or infinite) would be smeared into a black square by the bloom and AO passes: zero it
   composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -347,6 +347,7 @@ function lightCockpit(dt) {
   if (gradePass) { const e = LIGHT.elev * 57.3, sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     gradePass.uniforms.warmG.value = sm(-2, 2, e) * (1 - sm(6, 14, e)) * WU.cloudSh.value; gradePass.uniforms.blueG.value = sm(1, -3, e) * (1 - sm(-8, -12, e)); gradePass.uniforms.seed.value = Math.random() * 100; gradePass.uniforms.nightG.value = LIGHT.night; }
   { const ias = own ? (own.fm.info().ias || 0) * 0.5144 : 0; world.viewH = renderer.domElement.height; { const I = own?.fm.info(); world.weather.update(dt, ias, I ? { spd: I.u, onGround: I.onGround } : null); } if (own) { own.fm.wind = world.weather.windNED; own.fm.wet = WU.wet.value; BRAKE_T.value = own.brakeT || 0; } GLASS_U.gRain.value = RAIN_U.rainAmt.value; GLASS_U.gSpeed.value = ias; GLASS_U.gTime.value = performance.now() / 1000;
+    if (wipers && world.cabinView) wipers.cabSide = Math.sign(SEATS[world.cabinView.seat]?.pos[0] || 1);
     if (wipers && sim) { const sel = [sim.val('callsWiper.wiperL') || 0, sim.val('wiperR.wiperR') || 0]; wipers.sel = sel; wipers.step(dt, GLASS_U.gTime.value, sel, systems?.s?.elec?.dcEss !== false && !!systems?.s?.elec?.ac, RAIN_U.rainAmt.value, ias); if (!wipers.outside && world.ownModel) wipers.addOutside(world); } }
 }
 const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('stick-btn')?.classList.toggle('sel', on) }); stick.blocked = () => drone.active && !drone.cab;
@@ -508,7 +509,10 @@ sim = new Sim(); sim.attachPanels(); registerPhysical(sim, refs);
 wipers = new Wipers(scene);
 // the side windows get the rain too (no wipers there)
 if (refs.sideGlass) { const g = refs.sideGlass.geometry.clone(), P = g.attributes.position, q = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) q.set([P.getZ(i), P.getY(i)], i * 2);
-  g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); wipers.sideFlow = new THREE.Vector2(0, -1); scene.add(rainPane(g, { flow: wipers.sideFlow, seed: 21, clip: refs.sideGlass.userData.clip })); } window.cockpit.wipers = wipers;
+  g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); wipers.sideFlow = new THREE.Vector2(0, -1); scene.add(rainPane(g, { flow: wipers.sideFlow, seed: 21, clip: refs.sideGlass.userData.clip })); }
+// and so does the cabin window you look out of
+{ wipers.cabFlow = new THREE.Vector2(0, -1); const m = rainPane(rainFace(), { flow: wipers.cabFlow, seed: 33 }); m.renderOrder = 19; m.layers.set(2); world.winFrame.add(m); }
+window.cockpit.wipers = wipers;
 lighting = makeLighting(scene, { dome, flood, invalidate: () => (dirty = Math.max(dirty, 2)) });
 if (screens) screens.onChange = contentChanged;
 systems = new Systems(sim, { ...lighting, screens }); sim.systems = systems;
@@ -543,7 +547,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '23-Dec-n';
+{ const BUILD = '24-Dec-a';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

@@ -3,6 +3,7 @@
 // the city (thousands of buildings with windows lit at night), Aerocity's towers, trees, roads with lane markings,
 // the perimeter fence, airfield signs and parked aircraft. Instanced and merged so the whole lot is a few dozen draws.
 import * as THREE from 'three';
+import { buildTerminals } from './terminals.js';
 import { BOUNDARY, ROADS, BUILDINGS, STANDS, T3, NET, RUNWAYS, OWN_STAND } from './airport.js';
 import { worldMaterial, U } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
@@ -237,7 +238,7 @@ function boxes(list, glazing = 1) {   // list of [e, n, w, d, h, rot, color]
 
 export function buildBuildings() {
   const grp = new THREE.Group(); grp.name = 'buildings';
-  if (!BUILDINGS) return grp;   // JFK: the buildings come from the photo scenery
+  if (!BUILDINGS) { grp.userData.tower = buildTerminals(grp); return grp; }   // JFK, Changi: terminals.js (with the photo scenery on: Google's own)
   const L = [];
   const B = BUILDINGS;
   // Terminal 3: processor, connector, pier (glazed), and the multi-storey car park in front
@@ -449,7 +450,7 @@ export function buildParked(world) {
   STANDS.forEach((s) => { if (s === own || closed.has(s.id) || rnd() >= 0.62) return; put.push({ s, type: rnd() < 0.5 ? 'a320' : 'b737' }); });
   const list = put.map(({ s, type }) => ({ type, m4: m4.compose(new THREE.Vector3(s.stop[0], 0, -s.stop[1]), q.setFromAxisAngle(Y, (-s.hdg * Math.PI) / 180), one).clone(), col: new THREE.Color(...LIVERIES[(rnd() * LIVERIES.length) | 0]) }));
   const counts = {}; for (const l of list) counts[l.type] = (counts[l.type] || 0) + 1;
-  const fleet = new Fleet(world, counts); fleet.setList(list); fleet.group.userData.stands = [...new Set([...put.map((p) => p.s.id), ...closed])]; fleet.group.userData.fleet = fleet;
+  const fleet = new Fleet(world, counts); fleet.setList(list); fleet.group.userData.stands = [...new Set([...put.map((p) => p.s.id), ...closed])]; fleet.group.userData.fleet = fleet; fleet.group.userData.types = Object.fromEntries(put.map((p) => [p.s.id, p.type]));
   console.info('parked', JSON.stringify(counts)); return fleet.group;
 }
 export { inPoly, rr, rnd };
