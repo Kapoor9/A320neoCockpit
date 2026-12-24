@@ -183,7 +183,7 @@ function twilight(az, el, deg, hKm, out) {
   const PINK = [206, 150, 170];
   for (let c = 0; c < 3; c++) { const z = mx(lin(A[1][c]), lin(B[1][c])), h = mx(lin(A[2][c]), lin(B[2][c])), w = mx(lin(A[3][c]), lin(B[3][c])); let v = z + (h - z) * hw; v *= 1 - 0.45 * sh; v += (lin(PINK[c]) * 0.6 - v) * pk * 0.6; _tc[c] = v + (w - v) * g; }
   // undo the picture's own processing (three.js' neutral tone mapping darkens the shadows), and the exposure
-  const m = Math.min(_tc[0], _tc[1], _tc[2]), m1 = m < 0.04 ? Math.sqrt(m / 6.25) : m + 0.04, q = (el < 0 ? 0.6 : 1) / (duskExposure(k) * SUN_E * Math.PI); for (let c = 0; c < 3; c++) out[c] = (_tc[c] - m + m1) * q; return out;
+  const m = Math.min(_tc[0], _tc[1], _tc[2]), m1 = m < 0.04 ? Math.sqrt(m / 6.25) : m + 0.04, q = (1 - 0.4 * Math.min(1, Math.max(0, -el * 57.2958 / 9))) / (duskExposure(k) * SUN_E * Math.PI); for (let c = 0; c < 3; c++) out[c] = (_tc[c] - m + m1) * q; return out;
 }
 // read the sky table on the CPU (for the lighting numbers)
 function skyAt(az, el, out) {
@@ -258,7 +258,8 @@ export function updateAtmosphere(U, sunDir, hKm) {
     for (let i = 0; i < 16; i++) { skyAt(((i + 0.5) / 16) * Math.PI, el, s); for (let c = 0; c < 3; c++) E[c] += s[c] * w; }
     wsum += w * 16;
   }
-  for (let i = 0; i < 16; i++) { skyAt(((i + 0.5) / 16) * Math.PI, 0.02, s); for (let c = 0; c < 3; c++) H[c] += s[c] / 16; }
+  { const i0 = Math.round(7 * Math.max(0, Math.min(1, (2 - elev * 57.2958) / 4)));   // (in the evening the haze has the colour of the sky away from the sunset: blue all round, not pink)
+    for (let i = i0; i < 16; i++) { skyAt(((i + 0.5) / 16) * Math.PI, 0.02, s); for (let c = 0; c < 3; c++) H[c] += s[c] / (16 - i0); } }
   const night = nightOf(elev * 180 / Math.PI);   // the lamps' world: from 1 deg below the horizon to 10
   for (let c = 0; c < 3; c++) {
     const sun = SUN_E * tS[c] * soft, skyE = SUN_E * Math.PI * (E[c] / wsum);
