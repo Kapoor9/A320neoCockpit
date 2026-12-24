@@ -144,6 +144,9 @@ if (!LITE) {
   const CHROME_MAC = /[?&]fxaa\b/.test(location.search) || /Mac/.test(navigator.platform || navigator.userAgent) && /Chrome\//.test(navigator.userAgent) && !/[?&]msaa\b/.test(location.search);
   const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: OFF('msaa') || CHROME_MAC ? 0 : 4 });
   if (CHROME_MAC) console.info('Chrome on a Mac: no MSAA buffers, FXAA instead');
+  // the cockpit's depth, kept: the contact shadows are worked out from it (drawing the whole cockpit a second time for them
+  // was the heaviest thing in the frame whenever the aircraft shook)
+  const DEPTH = rt.samples === 0; if (DEPTH) { rt.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType); rt.depthTexture.format = THREE.DepthFormat; }
   composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(world.scene, world.camera));
   // the view outside, at half size, for the drops on the windshield to bend (only while the glass is wet)
@@ -157,7 +160,7 @@ if (!LITE) {
   { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView) return; r.setRenderTarget(np.renderToScreen ? null : read);
       const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(world.scene, world.nearCam); r.autoClear = ac; world.scene.background = bg; };
     composer.addPass(np); }
-  { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; composer.addPass(cp); }
+  { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; if (DEPTH) { const d = cp.render.bind(cp); cp.render = (r, w, read, ...a) => { AO.depth = read.depthTexture; d(r, w, read, ...a); }; } composer.addPass(cp); }
   // a bad pixel (not a number, or infinite) would be smeared into a black square by the bloom and AO passes: zero it
   composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), c.a); }' }));
@@ -165,13 +168,16 @@ if (!LITE) {
   gtao.updateGtaoMaterial({ radius: 0.13, distanceExponent: 1.4, thickness: 0.8, scale: 1.15, samples: 12 });   // contact shadows in every panel gap and around every control
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
   gtao.blendIntensity = 1.0;
+  if (DEPTH) { gtao.setGBuffer(rt.depthTexture); const z = gtao.setSize.bind(gtao); gtao.setSize = (w, h) => z(Math.round(w * 0.8), Math.round(h * 0.8)); }   // (soft by nature: four fifths of the resolution is plenty)
   // the water on the glass is not a surface for shadows to lie on (counted as one, it turned the first officer's window black)
   // ... and they only change when something in the cockpit moves or you look elsewhere: until then the finished ones are
   // laid over the new picture (drawing the whole cockpit again for them, every frame, was a fifth of all the work)
   { const draw = gtao.render.bind(gtao), was = [], key = new Float64Array(24); gtao.render = (r, w, read, ...a) => {
-      const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements; let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(key[i] - e[i])); let same = AO.age++ < 240 && AO.w === read.width && AO.h === read.height && (d < 0.0005 || d < 0.003 && AO.age < 3);   // (the head's slight sway: under half a pixel nothing is redone; a small shake every third frame) for (let i = 0; i < 2; i++) if (key[16 + i] !== p[i * 5]) same = false;
+      const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements; let d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(key[i] - e[i])); let same = AO.age++ < 240 && AO.w === read.width && AO.h === read.height && (d < 0.0005 || d < 0.003 && AO.age < 3);   // (the head's slight sway: under half a pixel nothing is redone; a small shake every third frame)
+      for (let i = 0; i < 2; i++) if (key[16 + i] !== p[i * 5]) same = false;
       if (same && !AO.moved) { const c = gtao.copyMaterial, b = gtao.blendMaterial; c.uniforms.tDiffuse.value = read.texture; c.blending = THREE.NoBlending; gtao.renderPass(r, c, w); b.uniforms.intensity.value = gtao.blendIntensity; b.uniforms.tDiffuse.value = gtao.pdRenderTarget.texture; gtao.renderPass(r, b, w); return; }
       for (let i = 0; i < 16; i++) key[i] = e[i]; key[16] = p[0]; key[17] = p[5]; AO.moved = false; AO.age = 0; AO.w = read.width; AO.h = read.height;
+      if (AO.depth) { gtao.depthTexture = AO.depth; gtao.gtaoMaterial.uniforms.tDepth.value = gtao.pdMaterial.uniforms.tDepth.value = AO.depth; }
       PANES.forEach((q, i) => { was[i] = q.visible; q.visible = false; }); draw(r, w, read, ...a); PANES.forEach((q, i) => { q.visible = was[i]; }); }; }
   composer.addPass(gtao);
   // glow around lit lights and displays only (threshold above anything the daylight scene reaches, the sun disc aside)

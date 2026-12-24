@@ -110,7 +110,7 @@ void main(){
   if (maskOn > 0.5 && texture2D(mask, px / full).r > 0.996) return;   // behind the instrument panel: nobody sees it
   float j = ign(gl_FragCoord.xy), T = 1.0, D = 0.0, mu = dot(rd, sunDir), t = t0 + j * (4.0 + t0 * 0.004), t9 = t; vec3 L = vec3(0.0); bool in9 = false; vec2 q = vec2(0.0); float crisp = 0.0;
   for (int i = 0; i < 160; i++) {
-    float left = steps - float(i), jj = fract(j + float(i) * 0.61803); if (left < 1.0 || t > t1 || T < 0.015) break;
+    float left = steps - float(i), jj = fract(j + float(i) * 0.61803); if (left < 1.0 || t > t1 || T < 0.03) break;
     // the shortest step worth taking at this distance; should the steps run low, they stretch, so the far end is always reached
     float least = max(6.0 + t * 0.0045, (t1 - t) / left * smoothstep(0.40, 0.05, left / steps)), loose = A1 * 1.6 + 130.0; vec3 p = ro + rd * t; float v = outline(p);
     // clear air: stride on, as far as the nearest cloud allows
@@ -208,7 +208,7 @@ export class Clouds {
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'clouds', vertexShader: OUT_VS, fragmentShader: OUT_FS, uniforms: this.uOut, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'clouds'; scene.add(this.mesh);
   }
-  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.6 : 0.42; this.qMarch.material.uniforms.steps.value = hi ? 128 : 84; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
+  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.52 : 0.40; this.qMarch.material.uniforms.steps.value = hi ? 104 : 80; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
 
   // ---- the same outline on the CPU: for the aircraft (rough air, shade), the rain and to know whether a cloud is near
   at(x, y, z) {   // metres inside (negative: outside), and how far the nearest one is
