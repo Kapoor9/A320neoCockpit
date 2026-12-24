@@ -82,7 +82,8 @@ export class Stick {
     else {
       const ap = !!this.apOn?.(), air = this.airTime?.() ?? 0;
       if (ap && !this._ap) { R.x = this.mx; R.y = this.my; }
-      else if (air > 0.8 && air < 25 && R.still > 0.7) { const k = 1 - Math.exp(-dt / 0.8); R.x += (this.mx - R.x) * k; R.y += (this.my - R.y) * k; }
+      else if (air > 0.8 && air < 25 && R.still > 0.7 && ((this.pitchNow?.() ?? 99) > 12.5 || air > 6))   // (once the rotation is done: about 13 degrees up, or after 6 s)
+        { const k = 1 - Math.exp(-dt / 0.8); R.x += (this.mx - R.x) * k; R.y += (this.my - R.y) * k; }
       this._ap = ap;
       if (!ap) for (const [a, m] of [['x', this.mx], ['y', this.my]]) if (R[a] * m <= 0) R[a] = 0; else if (Math.abs(R[a]) > Math.abs(m)) R[a] = m;
     }

@@ -579,7 +579,7 @@ const fmap = new FlightMap(own);
   setInterval(() => { const F = own.ap.fma || {}, D = F.ils;
     d.innerHTML = span(F.athr || 'A/THR off', F.athr && !F.athrArmed ? '#4be36a' : '#7d8a97') + '|' + span(F.vert || '—', '#4be36a') + '|' + span(F.lat || '—', '#4be36a') + (F.armed ? span(F.armed, '#46c8ff') : '') + '|'
       + span('LOC', F.loc ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + span('G/S', F.gs ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + (D ? span(`ILS ${D.id} ${D.locDots.toFixed(1)}/${D.gsDots.toFixed(1)}`, '#e48cff') : '') + '|' + span(F.ap || 'AP off', F.ap ? '#4be36a' : '#7d8a97'); }, 250); }   // your aircraft rolling on the ground
-stick.airTime = () => own.fm.airT; stick.apOn = () => own.ap.apOn();
+stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; stick.apOn = () => own.ap.apOn();
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
@@ -597,7 +597,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-l';
+{ const BUILD = '24-Dec-m';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

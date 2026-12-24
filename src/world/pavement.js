@@ -43,8 +43,8 @@ vec3 asphalt(vec2 p){
     float edge = r * (1.0 - band(q.x, lo.x + 0.006, hi.x - 0.006) * band(q.y, lo.y + 0.012, min(hi.y, 0.95) - 0.012)); c = mix(c, vec3(0.07), edge * 0.8 * f2); }
   float cr = abs(fbm(p * 0.05 + 3.0) - 0.5) + (1.0 - f2); c *= 1.0 - 0.4 * (1.0 - smoothstep(0.003, 0.01, cr));
   // sealed cracks ("tar snakes"): wavy black bands of crack sealant, a few cm wide, glossier than the asphalt
-  float sn = abs(fbm(p * 0.021 + 17.0) - 0.5), snw = 0.006 + 0.004 * n21(p * 0.3);
-  float tar = (1.0 - smoothstep(snw, snw + max(fwidth(sn), 0.002), sn)) * step(0.55, fbm(p * 0.008 + 3.3));
+  float sn = abs(fbm(p * 0.021 + 17.0) - 0.5), snd = sn * length(fwidth(p)) / max(fwidth(sn), 1e-6), snw = 0.045 + 0.04 * n21(p * 0.3);   // snd: metres from the crack
+  float tar = (1.0 - smoothstep(snw, snw + max(length(fwidth(p)) * 0.7, 0.012), snd)) * smoothstep(0.55, 0.6, fbm(p * 0.008 + 3.3)) * f2;
   c = mix(c, vec3(0.03, 0.03, 0.032), tar * 0.9); asTar = tar;
   return c;
 }

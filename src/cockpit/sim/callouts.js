@@ -1,11 +1,12 @@
 // The aircraft's voice, from the owner's recordings (public/sounds/co_*.mp3), with the logic of the real computers:
 //   FWC (flight warning computer): V1, radio height callouts, HUNDRED ABOVE / MINIMUM, RETARD, STALL + cricket,
-//     DUAL INPUT, PRIORITY LEFT / RIGHT, the triple click for a mode the autopilot changed by itself, the buzzer
+//     DUAL INPUT, PRIORITY LEFT / RIGHT
 //   FAC: SPEED SPEED SPEED (low energy)     GPWS: WHOOP WHOOP PULL UP (mode 1, sinking too fast near the ground)
+// Voices only: the alarm tones (cavalry charge, chimes) are the aircraft's existing ones (audioEngine.js).
 // One voice speaks at a time. Warnings cut the height callouts off; a callout that comes too late is dropped, not queued.
 import { SPD } from '../../world/autopilot.js';
 const HEIGHTS = [2500, 2000, 1000, 500, 400, 300, 200, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5];
-const NAMES = ['v1', 'stall', 'cricket', 'speed', 'whoop', 'pull_up', 'priority_right', 'priority_left', 'dual_input', 'triple_click', 'buzzer', 'hundred_above', 'minimum', 'retard', ...HEIGHTS.map((h) => 'n' + h)];
+const NAMES = ['v1', 'stall', 'cricket', 'speed', 'whoop', 'pull_up', 'priority_right', 'priority_left', 'dual_input', 'hundred_above', 'minimum', 'retard', ...HEIGHTS.map((h) => 'n' + h)];
 export const DH = 220;   // decision height (ft, radio) used for HUNDRED ABOVE and MINIMUM: a CAT I approach
 
 export class Callouts {

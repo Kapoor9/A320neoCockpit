@@ -174,8 +174,6 @@ export class CockpitSound {
     this.radio.set(gains);
   }
   callout(n, prio = 2) { this.co?.say(n, prio); }        // PRIORITY LEFT / RIGHT
-  tripleClick() { this.co?.effect('triple_click', 0.9); }   // the autopilot changed a mode by itself
-  buzzer() { this.co?.effect('buzzer', 0.6); }             // cabin crew or ground calling
   apOnce() { const a = this.audio; if (a.ready) a.apDisconnect(); }
   apWarning(on) { const a = this.audio; if (a.ready) a.apDisconnectContinuous(on); }
   airSample(name) { const a = this.audio, c = a.ctx; if (!a.buffers.has(name)) return null; const s = c.createBufferSource(); s.buffer = a.buffers.get(name); s.connect(this.rampIn); s.start(); return s; }   // through the air's tone

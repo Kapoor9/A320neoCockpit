@@ -83,7 +83,7 @@ export class Autopilot {
     // sidestick moved hard while the AP flies: instinctive disconnect
     const st = own.stick; if (apNow && (Math.abs(st.x) > 0.3 || Math.abs(st.y) > 0.3)) { this.stickT += dt; if (this.stickT > 0.15) this.disconnect('Autopilot disconnected by the sidestick.'); } else this.stickT = 0;
     // ---- FCU knobs and buttons
-    const air = !onGround; let rev = false; const revert = (m) => { this.vert = m; rev = true; };
+    const air = !onGround; const revert = (m) => { this.vert = m; };
     if (edge('hdgSel', F.hdgSel) && (air || !F.hdgSel)) {
       if (F.hdgSel) { this.lat = 'HDG'; if (this.latArm === 'NAV') this.latArm = null; if (['CLB', 'DES'].includes(this.vert)) revert(this.vert === 'CLB' ? 'OP CLB' : 'V/S'), F.vs = this.vert === 'V/S' ? Math.round(I.vs / 100) * 100 : F.vs; }   // managed climb / descent need NAV
       else if (nav.plan) { if (air) this.lat = 'NAV'; else if (this.phase === 'to') this.latArm = 'NAV'; } else { if (air) own.say('NAV needs a flight plan: open the Map (M) and choose a destination.'); if (air && this.lat) { F.hdgSel = this.prev.hdgSel = true; F.hdg = Math.round(trueHdg) % 360; this.lat = 'HDG'; } } }
@@ -111,7 +111,6 @@ export class Autopilot {
       if ((this.lat === 'RWY TRK' && ra > 30) || (this.lat === 'GA TRK' && ra > 400)) if (this.latArm === 'NAV' && lnav) { this.lat = 'NAV'; this.latArm = null; }
       if (agl > 1500 && ra > 400) { this.vert = F.alt > alt + 30 ? (this.lat === 'NAV' ? 'CLB' : 'OP CLB') : 'V/S'; if (this.vert === 'V/S') F.vs = clamp(Math.round(I.vs / 100) * 100, 0, 1500); this.clbArm = false; this.phase = 'clb'; }
     }
-    if (rev) own.sys.sound?.tripleClick?.();
     const lvrClb = air && agl > 1500 && flx && this.vert !== null;
     // ---- lateral
     let bank = null, pedal = null;
