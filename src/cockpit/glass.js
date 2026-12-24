@@ -8,7 +8,7 @@
 //  - Fresnel: reflections grow strongly towards grazing angles (Schlick, F0 0.04)
 //  - the A320's windshield heating film (indium tin oxide, deliberately uneven in thickness) adds faint
 //    thin-film interference fringes - colour bands in the reflections at some angles, seen on the real aircraft
-//  - dirt, smudges, wiper arcs and scratches scatter light: almost invisible until the sun is ahead, then they
+//  - a little haze and a few soft smudges scatter light: almost invisible until the sun is ahead, then they
 //    glow (forward scattering), the glare that washes a real windshield when you fly into the sun
 import * as THREE from 'three';
 
@@ -26,14 +26,11 @@ function dirtTexture() {
   if (_tex.dirt) return _tex.dirt;
   const S = 1024, cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d'), R = (a, b) => a + Math.random() * (b - a);
   c.fillStyle = '#000'; c.fillRect(0, 0, S, S);
-  // R: haze and smudges (soft), G: scratches and wiper arcs (fine), B: dust specks
+  // R: haze and smudges (soft); G, B: unused
   c.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 40; i++) { const x = R(0, S), y = R(0, S), r = R(20, 160), g = c.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${R(30, 80) | 0},0,0,1)`); g.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r); }
   { const ge = c.createLinearGradient(0, S, 0, S * 0.78); ge.addColorStop(0, 'rgba(90,0,0,1)'); ge.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = ge; c.fillRect(0, S * 0.78, S, S * 0.22); }   // grime along the bottom
-  c.lineCap = 'round';
-  for (let i = 0; i < 34; i++) { c.strokeStyle = `rgba(0,${R(25, 70) | 0},0,1)`; c.lineWidth = R(1, 2.5); c.beginPath(); const r = R(380, 1000); c.arc(S * 0.5, S * 1.15, r, Math.PI * 1.2, Math.PI * 1.8); c.stroke(); }   // wiper arcs
-  for (let i = 0; i < 90; i++) { c.strokeStyle = `rgba(0,${R(60, 160) | 0},0,1)`; c.lineWidth = R(0.4, 1.0); c.beginPath(); const x = R(0, S), y = R(0, S), a = R(0, 6.28), l = R(6, 70); c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a + 0.3) * l * 0.5, y + Math.sin(a + 0.3) * l * 0.5, x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke(); }
-  for (let i = 0; i < 900; i++) { c.fillStyle = `rgba(0,0,${R(80, 255) | 0},1)`; const r = R(0.6, 2.0); c.fillRect(R(0, S), R(0, S), r, r); }
+  // (no scratches, wiper arcs or dust specks: the glass is clean and polished, as on a line aircraft)
   const t = new THREE.CanvasTexture(cv); t.anisotropy = 8; _tex.dirt = t; return t;
 }
 
