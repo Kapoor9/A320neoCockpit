@@ -241,7 +241,7 @@ export class Clouds {
       const all = !this.baked, u = this.qBake.material.uniforms; for (let k = 0; k < (all ? 6 : 2) && this.lay < LH; k++) { u.lay.value = (this.lay + 0.5) / LH; r.setRenderTarget(this.lRT, this.lay); this.qBake.render(r); this.lay++; if (this.lay === LH) { u.lay.value = -1; r.setRenderTarget(this.sRT); this.qBake.render(r); this.baked = true; } }
       if (!this.baked) { this.uOut.cC.value = this.uOut.cC.value || this.blank(); return done(); } U.cMap.value = this.sRT.texture; U.cOn.value = 1; }
     // sizes: kept through small changes of the screen's own resolution (nothing here needs them to match)
-    { const W = r.domElement.width * this.scale, H = r.domElement.height * this.scale; if (!this.A || Math.abs(W / this.full.x - 1) > 0.12 || Math.abs(H / this.full.y - 1) > 0.12 || Math.abs(W / H - this.full.x / this.full.y) > 0.02) {
+    { const W = r.domElement.width * this.scale, H = r.domElement.height * this.scale; if (!this.A || Math.abs(W / this.full.x - 1) > 0.18 || Math.abs(H / this.full.y - 1) > 0.18 || Math.abs(W / H - this.full.x / this.full.y) > 0.02) {
       const w = Math.max(16, Math.round(W / 3)), h = Math.max(16, Math.round(H / 3)), O = { type: THREE.HalfFloatType, depthBuffer: false, count: 2 }; for (const t of [this.M, this.A, this.B, this.lRT2]) t?.dispose();
       this.full.set(w * 3, h * 3); this.M = new THREE.WebGLRenderTarget(w, h, O); this.A = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.B = new THREE.WebGLRenderTarget(w * 3, h * 3, O); this.lRT2 = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false }); this.keep = 0; } }
     // the camera, always as if it stood at the origin: kilometres out, nothing jitters

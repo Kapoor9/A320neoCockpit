@@ -428,7 +428,7 @@ let lastKey = '';
 // Quality never drops: the chosen resolution, ambient occlusion and bloom are used for every frame, moving or not.
 // Smoothness comes from drawing less (static parts merged into batches, see batch.js) and only when something changes.
 const contentChanged = () => { dirty = Math.max(dirty, 1); };
-let dynScale = 1, dynT = 0;   // dynamic resolution (see the render loop)
+let dynScale = 1, dynT = 0, dynUp = 0, dynCap = 1, dynCapT = 0;   // dynamic resolution (see the render loop)
 const setQuality = (full) => {
   const pr = Math.round((full ? DPR_FULL : DPR_MOVE) * dynScale * 100) / 100; if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); }
   const fx = full && QUALITY[qName].fx; if (gtao) gtao.enabled = fx && !slowGpu; if (bloom) bloom.enabled = fx; if (airPass) airPass.enabled = fx;
@@ -473,7 +473,10 @@ renderer.setAnimationLoop(() => {
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   // dynamic resolution, as console games do: when frames get slow (heavy clouds, a big window, a weak laptop) the
   // picture is drawn at fewer pixels until it is smooth again (~45+ fps), and sharpened back up when there is room
-  if (diag?.done && now - dynT > 700) { dynT = now; const want = frameMs > 34 ? Math.max(0.85, dynScale - 0.05) : frameMs < 24 ? Math.min(1, dynScale + 0.05) : dynScale;
+  if (diag?.done && now - dynT > 700) { dynT = now; // aim for smooth: under about 47 frames a second, straight to the size that brings it back (never below 85 %). It grows
+    // again only while there is time to spare, and not straight back to a size that has just proved too much
+    let want = dynScale; if (frameMs > 21.5 && dynScale > 0.85) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(0.85, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
+    else if (frameMs < 17.6 && dynScale < 1 && now - dynUp > 6000) { if (now > dynCapT) dynCap = 1; want = Math.min(dynCap, dynScale + 0.05); if (want < dynScale + 0.03) want = dynScale; dynUp = now; }
     if (want !== dynScale) { dynScale = want; setQuality(true); } }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   if (sim && sim.update(dt)) { contentChanged(); AO.moved = true; } if (stick.on || stick.x || stick.y) AO.moved = true;
