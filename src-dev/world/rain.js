@@ -65,7 +65,7 @@ export class Rain {
       }`), 29);
     // tyre spray: every drop belongs to one tyre and one moment; it exists only if that tyre was running through standing
     // water just then - the same water the ground shader draws (shade.js wetten: level against the pavement's height)
-    this.spray = mesh(seeds(quad(), 900), mat(`attribute vec4 seed; uniform float time, spd, wetS, pool; uniform mat4 own; varying vec2 vQ; varying float vA; varying float vS; varying float vH; varying vec3 vL; uniform vec3 camPos; ${LAMPS}
+    this.spray = mesh(seeds(quad(), 1900), mat(`attribute vec4 seed; uniform float time, spd, wetS, pool; uniform mat4 own; varying vec2 vQ; varying float vA; varying float vS; varying float vH; varying vec3 vL; uniform vec3 camPos; ${LAMPS}
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -76,9 +76,10 @@ export class Rain {
         vec2 at = (own * vec4(w, 1.0)).xz - fw.xz * spd * age;   // where the tyre was when it threw this drop up
         float k = smoothstep(5.0, 50.0, spd) * smoothstep(0.0, 0.05, deep(at)) * smoothstep(0.0, 0.04, pool), out_ = ty * (0.6 + 2.4 * fract(seed.w * 5.1)), up = (1.0 + 3.6 * fract(seed.w * 7.3)) * (0.35 + 0.65 * k);
         vec3 q = vec3(w.x + out_ * age * (0.5 + 0.5 * k) + (seed.z - 0.5) * 0.4, max(0.04, 0.08 + up * age - 3.2 * age * age), w.z + 0.45 + spd * age * 0.72);
-        float s = 0.10 + 1.5 * a; vec4 mv = viewMatrix * (own * vec4(q, 1.0)); mv.xy += vec2(position.x, position.y * 2.0 - 1.0) * s; vQ = vec2(position.x, position.y * 2.0 - 1.0); vH = (q.y + vQ.y * s) / (0.15 + 0.25 * s); vS = seed.w; vL = k > 0.0 ? lamps((own * vec4(q, 1.0)).xyz, camPos) : vec3(0.0);
-        vA = k * 0.42 * smoothstep(0.0, 0.05, a) * (1.0 - a) * (1.0 - a); gl_Position = vA > 0.002 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
-      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying float vH; varying vec3 vL; void main(){ float r = dot(vQ, vQ); if (r > 1.0) discard; float g = fract(sin(dot(floor(vQ * 9.0) + vS * 31.0, vec2(12.99, 78.23))) * 43758.5); float a = vA * (1.0 - r) * (1.0 - r) * (0.55 + 0.9 * g) * smoothstep(0.0, 1.0, vH); gl_FragColor = vec4(mist() * a + vL * a * 0.8, a * mix(1.0, 0.25, night)); }`), 28);
+        float s = 0.05 + 0.62 * a * (0.5 + seed.w); vec4 mv = viewMatrix * (own * vec4(q, 1.0)); vQ = vec2(position.x, position.y * 2.0 - 1.0);
+        vec3 al = (viewMatrix * vec4(-fw + vec3(0.0, 0.25 - 0.35 * a, 0.0), 0.0)).xyz; float sl = length(al.xy); vec2 ad = al.xy / max(sl, 1e-3); mv.xy += ad * vQ.x * s * (1.0 + 2.6 * sl) + vec2(-ad.y, ad.x) * vQ.y * s;   // drawn out along the way it flies vH = q.y / (0.05 + 0.3 * s); vS = seed.w; vL = k > 0.0 ? lamps((own * vec4(q, 1.0)).xyz, camPos) : vec3(0.0);
+        vA = k * 0.34 * smoothstep(0.0, 0.05, a) * (1.0 - a) * (1.0 - a); gl_Position = vA > 0.002 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
+      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying float vH; varying vec3 vL; void main(){ float r = dot(vQ, vQ); if (r > 1.0) discard; float g = 0.5 + 0.5 * sin(vQ.y * (9.0 + 14.0 * vS) + vS * 40.0) * sin(vQ.x * 5.0 + vS * 71.0); float a = vA * (1.0 - r) * (1.0 - r) * (0.55 + 0.9 * g) * smoothstep(0.0, 1.0, vH); gl_FragColor = vec4(mist() * 1.2 * a + vL * a * 0.8, a * mix(1.0, 0.25, night)); }`), 28);
     // touchdown smoke: a tyre meets the ground standing still and scuffs up to speed in a few tenths of a second, burning
     // rubber. The puffs are left where they were made, swell, roll and thin out in the wind
     const g = quad(); this.pf = { n: NP, i: 0, p: new THREE.InstancedBufferAttribute(new Float32Array(NP * 4).fill(-99), 4), v: new THREE.InstancedBufferAttribute(new Float32Array(NP * 4), 4), burn: [] }; g.setAttribute('aP', this.pf.p); g.setAttribute('aV', this.pf.v); g.instanceCount = NP;
