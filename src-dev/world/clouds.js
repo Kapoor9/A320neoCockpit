@@ -48,6 +48,8 @@ float outline(vec3 p){
   if (cl.w > 0.001) { float s = textureLod(wTex, p.xz / SPAN, 0.0).b; e = max(e, ((0.34 + 0.40 * s) * smoothstep(0.0, 0.3, cl.w * 1.45 - 0.18 - (1.0 - s) * 0.75) - h) * cl.y); }
   return e;
 }
+// bent and torn on the scale of hundreds of metres: no round balls, no two sides alike
+vec3 torn(vec3 p, float lod){ vec4 n = textureLod(nTex, p / ${f1(SPAN / 11)} + 0.37, lod); return p + (n.abr - 0.5) * vec3(330.0, 190.0, 330.0) * smoothstep(-40.0, 420.0, p.y - cl.x); }
 float body(vec3 p, float v, float lod){   // with the billows
   float b = p.y - cl.x; vec4 n = textureLod(nTex, p / ${f1(SPAN / 14)}, lod); float w = n.r - 0.5 + (n.a - 0.5) * 0.7;
   return min(v + w * 2.0 * A1, b * 1.3 + (n.a - 0.5) * 110.0);   // the base is nearly flat: that is where the rising air reaches its dew point
@@ -63,7 +65,7 @@ float extinction(float e, float y, float soft){ return smoothstep(0.0, soft, e) 
 const LIGHTTAB = /* glsl */`uniform highp sampler3D lTex; uniform vec3 sunDir;
 vec2 depthTo(vec3 p){ vec3 u = vec3(p.xz / SPAN, (p.y - cl.x) / cl.y); vec2 a = textureLod(lTex, vec3(u.xy, clamp(u.z, 0.0, 1.0)), 0.0).rg; return -log(max(a, vec2(0.004))) / ${f1(TAU)}; }`;   // cloud towards the sun, cloud overhead (optical depth)
 const BAKE_FS = /* glsl */`precision highp float; varying vec2 vUv; uniform float lay; uniform vec3 sunDir; ${FIELD}
-float thick(vec3 p){ if (p.y <= cl.x || p.y >= cl.x + cl.y) return 0.0; float v = outline(p); if (v < -A1 * 1.6) return 0.0; return extinction(body(p, v, 1.5), p.y, 90.0); }
+float thick(vec3 p){ if (p.y <= cl.x || p.y >= cl.x + cl.y) return 0.0; float v = outline(p); if (v < -A1 * 1.6 - 150.0) return 0.0; v = outline(torn(p, 1.0)); if (v < -A1 * 1.6) return 0.0; return extinction(body(p, v, 1.5), p.y, 90.0); }
 void main(){
   vec3 p = vec3(vUv.x * SPAN, cl.x + max(lay, 0.0) * cl.y, vUv.y * SPAN), s = normalize(vec3(sunDir.x, max(sunDir.y, 0.02), sunDir.z)); float a = 0.0, b = 0.0, d = 36.0, t = 0.0;
   for (int i = 0; i < 15; i++) { a += thick(p + s * (t + d * 0.5)) * d; t += d; d *= 1.36; }
@@ -105,16 +107,16 @@ void main(){
     // the shortest step worth taking at this distance; should the steps run low, they stretch, so the far end is always reached
     float least = max(5.0 + t * 0.0035, (t1 - t) / left * smoothstep(0.45, 0.05, left / steps)); vec3 p = ro + rd * t; float v = outline(p);
     // clear air: stride on, as far as the nearest cloud allows
-    if (v < -A1 * 1.6 - 60.0) { float s = (-v - A1 * 1.6 - 45.0) * 0.9; if (cl.w < 0.001 && v < -OUT + 3.0) { vec4 m = textureLod(wTex, p.xz / SPAN, 0.0); s = max(s, max(m.r * ${f1(FAR_M)} - 60.0, min(420.0, ((p.y - cl.x) / cl.y - m.g) * cl.y))); } t += max(least, s); continue; }
-    float lod = clamp(log2(t * 0.0032 / 21.0), 0.0, 5.0), e = body(p, v, lod);
+    float loose = A1 * 1.6 + 150.0; if (v < -loose) { float s = (-v - loose + 15.0) * 0.9; if (cl.w < 0.001 && v < -OUT + 3.0) { vec4 m = textureLod(wTex, p.xz / SPAN, 0.0); s = max(s, max(m.r * ${f1(FAR_M)} - 60.0, min(420.0, ((p.y - cl.x) / cl.y - m.g) * cl.y))); } t += max(least, s); continue; }
+    float lod = clamp(log2(t * 0.0032 / 21.0), 0.0, 5.0), e = body(p, outline(torn(p, lod)), lod);
     if (e < -95.0) { t += max(least, (-e - 75.0) * 0.6); continue; }
     e = fine(p, e, t); float soft = 26.0 + min(t * 0.005, 60.0), x = extinction(e, p.y, soft);
     if (x < 0.0002) { t += max(least, -e * 0.5); continue; }
-    float dt = max(least, 0.42 / max(x, 0.008) * (0.75 + 0.5 * j));   // in cloud: about 0.4 of an optical depth a step
+    float dt = max(least, min(0.42 / x, 6.0 + max(e, 0.0) * 0.42));   // in cloud: short steps through its skin, then about 0.4 of an optical depth each
     {
       vec2 q = depthTo(p + sunDir * 130.0); float od = q.x;
       // the last metres towards the sun, with the real surface: crisp little shadows in every fold
-      if (t < 22000.0) { vec3 s1 = p + sunDir * 32.0, s2 = p + sunDir * 95.0; od += extinction(fine(s1, body(s1, outline(s1), lod), max(t, 400.0)), s1.y, soft) * 55.0 + extinction(body(s2, outline(s2), lod), s2.y, soft) * 75.0; }
+      if (t < 22000.0) { vec3 s1 = p + sunDir * 32.0, s2 = p + sunDir * 95.0; od += extinction(fine(s1, body(s1, outline(torn(s1, lod)), lod), max(t, 400.0)), s1.y, soft) * 55.0 + extinction(body(s2, outline(torn(s2, lod)), lod), s2.y, soft) * 75.0; }
       else od += x * 90.0;
       vec3 S = glow(p, mu, od, q.y, 1.0 - exp(-x * 90.0)); float tr = exp(-x * dt), w = T * (1.0 - tr); L += S * w; D += w * t; T *= tr;
     }
@@ -140,18 +142,18 @@ void main(){
   float d = da > 0.01 ? dd / da : 20000.0; vec3 rel = rayAt(gl_FragCoord.xy / full) * d + moved; vec4 k = was * vec4(rel, 1.0); vec2 uv = k.xy / k.w * 0.5 + 0.5;
   if (keep < 0.5 || k.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { oC = fresh ? c : soft; oD = vec4(fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD); return; }
   vec4 h = texture(hC, uv); float hd = texture(hD, uv).r; vec4 g = (b - a) * 0.12 + 0.006; vec4 hh = clamp(h, a - g, b + g); if (h.a > 0.01) hd *= hh.a / h.a;
-  float n = fresh ? 0.36 : 0.05; oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
+  float n = fresh ? 0.30 : 0.03; oC = mix(hh, fresh ? c : soft, n); oD = vec4(mix(hd, fresh ? texelFetch(mD, min(q, sz - 1), 0).r : softD, n)); }`;
 // the air right at your eye: what the cloud you are in looks like close by, and how thick it is. One pixel; the aircraft's
 // own shading (shade.js) reads it, so the wing fades into the cloud and comes out again
 const HERE_FS = /* glsl */`precision highp float; varying vec2 vUv; ${FIELD} ${LIGHTTAB} ${SHADE} uniform vec3 ro; uniform float ovc; uniform vec3 ovcCol;
-void main(){ float x = 0.0; for (int i = 0; i < 6; i++) { float a = float(i) * 1.047; vec3 p = ro + vec3(cos(a) * 9.0, (mod(float(i), 2.0) - 0.5) * 5.0, sin(a) * 9.0); x += extinction(fine(p, body(p, outline(p), 0.0), 1.0), p.y, 26.0) / 6.0; }
+void main(){ float x = 0.0; for (int i = 0; i < 6; i++) { float a = float(i) * 1.047; vec3 p = ro + vec3(cos(a) * 9.0, (mod(float(i), 2.0) - 0.5) * 5.0, sin(a) * 9.0); x += extinction(fine(p, body(p, outline(torn(p, 0.0)), 0.0), 1.0), p.y, 26.0) / 6.0; }
   vec2 q = depthTo(ro); vec3 L = glow(ro, 0.1, q.x + x * 60.0, q.y, 1.0); L = mix(L, ovcCol * 0.9, min(ovc, 0.95) * (1.0 - night)); gl_FragColor = vec4(L, x); }`;
 // your lamps in the cloud: the landing-light beams standing in it, the red and white flashes filling it. Drawn afresh every
 // frame (a flash lasts a few), at a quarter of the size: light in cloud has no sharp edges
 const LAMP_FS = /* glsl */`precision highp float; varying vec2 vUv; ${FIELD} ${RAY} uniform vec3 camPos; uniform float far, dusk; uniform vec3 olPos[10], olCol[10], spPos[6], spDir[6], spCol[6]; uniform vec2 spCone[6];
 void main(){
   vec3 rd = rayAt(vUv), L = vec3(0.0); float j = ign(gl_FragCoord.xy), T = 1.0, t = 0.0;
-  for (int i = 0; i < 18; i++) { float a = (float(i) + j) / 18.0, t1 = far * a * a + 2.0, dt = max(t1 - t, 0.5); t = t1; vec3 p = ro + rd * t; float v = outline(p); if (v < -A1 * 1.6 - 75.0) continue; float x = extinction(fine(p, body(p, v, 0.0), t), p.y, 26.0); if (x < 0.0003) continue;
+  for (int i = 0; i < 18; i++) { float a = (float(i) + j) / 18.0, t1 = far * a * a + 2.0, dt = max(t1 - t, 0.5); t = t1; vec3 p = ro + rd * t; float v = outline(p); if (v < -A1 * 1.6 - 150.0) continue; float x = extinction(fine(p, body(p, outline(torn(p, 0.0)), 0.0), t), p.y, 26.0); if (x < 0.0003) continue;
     vec3 w = camPos + rd * t, e = vec3(0.0);
     for (int k = 0; k < 6; k++) { vec3 l = w - spPos[k]; float d2 = dot(l, l) + 9.0, d = sqrt(d2); l /= d; float f = smoothstep(spCone[k].y, spCone[k].x, dot(l, spDir[k])); if (f > 0.0) { float c = dot(l, -rd); e += spCol[k] * f * f / d2 * exp(-x * d * 0.55) * (0.35 + 1.1 * pow(max(c, 0.0), 4.0) + 0.25 * max(-c, 0.0)); } }
     for (int k = 0; k < 10; k++) { vec3 l = w - olPos[k]; float d2 = dot(l, l) + 6.0; e += olCol[k] / d2 * exp(-x * sqrt(d2) * 0.55) * 0.45; }
@@ -159,8 +161,8 @@ void main(){
   gl_FragColor = vec4(min(L * mix(0.10, 1.0, dusk), vec3(20.0)), 1.0); }`;
 const OUT_VS = 'varying vec2 vUv; void main(){ vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const OUT_FS = /* glsl */`precision highp float; varying vec2 vUv; uniform sampler2D cC, cD, lamp; uniform float lampOn; uniform mat4 rays; uniform vec3 fwd; uniform vec2 pz;
-vec4 cub(sampler2D s, vec2 uv){ vec2 z = vec2(textureSize(s, 0)), p = uv * z - 0.5, f = fract(p), i = p - f + 0.5; vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3; vec2 a = w0 + w1, b = w2 + w3, x = i + w1 / a - 1.0, y = i + w3 / b + 1.0;
-  return (texture2D(s, vec2(x.x, x.y) / z) * a.x + texture2D(s, vec2(y.x, x.y) / z) * b.x) * a.y + (texture2D(s, vec2(x.x, y.y) / z) * a.x + texture2D(s, vec2(y.x, y.y) / z) * b.x) * b.y; }
+vec4 cub(sampler2D s, vec2 uv){ vec2 z = vec2(textureSize(s, 0)), p = uv * z, c = floor(p - 0.5) + 0.5, f = p - c, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2, a = (c - 1.0) / z, b = (c + w2 / w) / z, d = (c + 2.0) / z;   // Catmull-Rom: keeps edges crisp
+  vec4 r = texture2D(s, vec2(b.x, a.y)) * w.x * w0.y + texture2D(s, vec2(a.x, b.y)) * w0.x * w.y + texture2D(s, b) * w.x * w.y + texture2D(s, vec2(d.x, b.y)) * w3.x * w.y + texture2D(s, vec2(b.x, d.y)) * w.x * w3.y; return max(r / (w.x * w0.y + w0.x * w.y + w.x * w.y + w3.x * w.y + w.x * w3.y), 0.0); }
 void main(){ vec4 c = cub(cC, vUv); vec3 g = lampOn > 0.5 ? cub(lamp, vUv).rgb : vec3(0.0); if (c.a < 0.003 && dot(g, vec3(1.0)) < 0.0005) discard;
   // drawn at the cloud's own distance: whatever is nearer (your wing, a tower, another aircraft) stands in front of it
   float d = max(texture2D(cD, vUv).r / max(c.a, 0.003), 70.0); if (c.a < 0.02) d = max(d, 200.0); vec4 q = rays * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); float zv = d * dot(normalize(q.xyz / q.w), fwd);
@@ -189,7 +191,7 @@ export class Clouds {
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ name: 'clouds', vertexShader: OUT_VS, fragmentShader: OUT_FS, uniforms: this.uOut, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 20; this.mesh.name = 'clouds'; scene.add(this.mesh);
   }
-  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.5 : 0.36; this.qMarch.material.uniforms.steps.value = hi ? 120 : 72; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
+  setQuality(q) { const on = CLOUD.on && q !== 'low', hi = q === 'high'; this.mesh.visible = on; this.on = on; this.scale = hi ? 0.6 : 0.42; this.qMarch.material.uniforms.steps.value = hi ? 120 : 72; U.volClouds.value = on ? 1 : 0; if (!on) { U.cOn.value = 0; U.inMed.value = 0; this.near = false; } }
 
   // ---- the same outline on the CPU: for the aircraft (rough air, shade), the rain and to know whether a cloud is near
   at(x, y, z) {   // metres inside (negative: outside), and how far the nearest one is

@@ -25,13 +25,13 @@ export class CloudMap {
     const R = this.R, rr = (a, b) => a + (b - a) * R(), nn = () => (R() + R() + R() - 1.5) * 0.9, P = this.puffs, placed = [];
     const puff = (x, y, z, r, q = 1) => { if (r > 38 && y - r * q < LAYER - 60) P.push([x, y, z, r, q]); };   // q: squashed (< 1) or not
     const bud = (x, y, z, r, q, n, lev) => { puff(x, y, z, r, q); if (lev <= 0 || r < 70) return; for (let k = 0; k < n; k++) { const a = R() * 6.283, u = rr(-0.25, 1), c = Math.sqrt(1 - u * u), d = r * rr(0.72, 1.02), r2 = r * rr(0.30, 0.62); bud(x + Math.cos(a) * c * d, y + u * d * q, z + Math.sin(a) * c * d, r2, Math.min(1, q * 1.2), n - 1, lev - 1); } };
-    const thermal = (x, z, r, H, lx, lz, q, lev) => { let y = r * rr(0.10, 0.35) * q, i = 0, wx = 0, wz = 0; do { const u = y / Math.max(H, 1), rad = r * (1 - 0.50 * Math.pow(Math.min(1, u), 1.4)) * rr(0.72, 1.18); wx += nn() * r * 0.30; wz += nn() * r * 0.30; bud(x + lx * y + wx, y, z + lz * y + wz, rad, q, y > r * 0.4 || H < r ? 3 : 2, lev); y += rad * q * rr(0.55, 0.95); } while (y < H && ++i < 14); };
+    const thermal = (x, z, r, H, lx, lz, q, lev) => { let y = r * rr(0.10, 0.35) * q, i = 0, wx = 0, wz = 0; do { const u = y / Math.max(H, 1), rad = r * (1 - 0.40 * Math.pow(Math.min(1, u), 1.6)) * rr(0.78, 1.18); wx += nn() * r * 0.30; wz += nn() * r * 0.30; bud(x + lx * y + wx, y, z + lz * y + wz, rad, q, y > r * 0.4 || H < r ? 3 : 2, lev); y += rad * q * rr(0.55, 0.95); } while (y < H && ++i < 14); };
     const grow = (x, z, size) => {
       const t = R(), big = size > 1050; let kind = size < 470 ? (t < 0.6 ? 0 : 1) : big ? (t < 0.62 ? 3 : t < 0.86 ? 2 : 4) : t < 0.13 ? 0 : t < 0.38 ? 1 : t < 0.78 ? 2 : t < 0.90 ? 3 : 4;
       const lean = R() * 6.283, sh = rr(0, 0.55), lx = Math.cos(lean) * sh, lz = Math.sin(lean) * sh; let a = R() * 6.283, px = x, pz = z;
       const n = [rr(3, 8), rr(4, 10), rr(4, 9), rr(4, 9), rr(6, 11)][kind] | 0, curl = nn() * 0.9, vig = Array.from({ length: n }, () => Math.pow(R(), 1.7)), peak = (R() * n) | 0; vig[peak] = 1; if (kind === 3 && R() < 0.6) vig[(R() * n) | 0] = rr(0.6, 1);
       for (let k = 0; k < n; k++) {
-        const w = 1 - 0.45 * Math.abs(k - peak) / n, r = size * [rr(0.16, 0.34), rr(0.26, 0.50), rr(0.28, 0.56), rr(0.26, 0.50), rr(0.18, 0.40)][kind] * w, H = [size * 0.25, size * rr(0.18, 0.45), size * (0.35 + 1.05 * vig[k]), size * (0.5 + 1.9 * vig[k]) * rr(0.85, 1.2), size * (0.2 + 0.9 * vig[k])][kind], q = [0.50, 0.58, 0.88, 1, 0.8][kind];
+        const w = 1 - 0.45 * Math.abs(k - peak) / n, r = size * [rr(0.16, 0.34), rr(0.26, 0.50), rr(0.28, 0.56), rr(0.26, 0.50), rr(0.18, 0.40)][kind] * w, H0 = [size * 0.25, size * rr(0.18, 0.45), size * (0.35 + 1.05 * vig[k]), size * (0.5 + 1.9 * vig[k]) * rr(0.85, 1.2), size * (0.2 + 0.9 * vig[k])][kind], H = Math.min(H0, r * 5.0), q = [0.50, 0.58, 0.88, 1, 0.8][kind];
         if (kind === 0) puff(px, rr(40, 200), pz, r, q); else if (kind === 4) { const y = rr(60, Math.max(80, H)); bud(px + lx * y, y, pz + lz * y, r, q, 2, 2); } else thermal(px, pz, r, Math.min(H, 2650), lx, lz, q, 2);
         // the next thermal: beside this one, in a line that wanders, now and then starting a new arm
         a += curl + nn() * 1.3; const d = r * (kind === 0 || kind === 4 ? rr(1.0, 2.1) : rr(0.75, 1.35)); px += Math.cos(a) * d; pz += Math.sin(a) * d; if (R() < 0.22) { a += rr(1.2, 2.6) * (R() < 0.5 ? -1 : 1); px = x + (px - x) * 0.4; pz = z + (pz - z) * 0.4; }
@@ -39,7 +39,7 @@ export class CloudMap {
       // scraps torn off round it
       for (let k = (R() * 4) | 0; k > 0; k--) { const b = R() * 6.283, d = size * rr(1.0, 2.0); puff(x + Math.cos(b) * d, rr(30, 260), z + Math.sin(b) * d, rr(60, 150), rr(0.4, 0.8)); }
     };
-    for (let n = 0, tries = 0; n < 560 && tries < 60000; tries++) {
+    for (let n = 0, tries = 0; n < 460 && tries < 60000; tries++) {
       const x = R() * SPAN, z = R() * SPAN, g = this.fb(x / SPAN, z / SPAN, 3, 3); if (R() > Math.min(1, Math.max(0.03, (g - 0.35) * 4.8))) continue;
       const size = 400 * Math.pow(1 - R() * 0.985, -0.40);   // 400 m .. ~2.1 km
       if (placed.some(([a, b, c]) => { let dx = Math.abs(a - x), dz = Math.abs(b - z); dx = Math.min(dx, SPAN - dx); dz = Math.min(dz, SPAN - dz); return Math.hypot(dx, dz) < (c + size) * 0.92; })) continue;
