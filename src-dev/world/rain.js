@@ -65,7 +65,7 @@ export class Rain {
       }`), 29);
     // tyre spray: every drop belongs to one tyre and one moment; it exists only if that tyre was running through standing
     // water just then - the same water the ground shader draws (shade.js wetten: level against the pavement's height)
-    this.spray = mesh(seeds(quad(), 900), mat(`attribute vec4 seed; uniform float time, spd, wetS, pool; uniform mat4 own; varying vec2 vQ; varying float vA; varying float vS; varying vec3 vL; uniform vec3 camPos; ${LAMPS}
+    this.spray = mesh(seeds(quad(), 900), mat(`attribute vec4 seed; uniform float time, spd, wetS, pool; uniform mat4 own; varying vec2 vQ; varying float vA; varying float vS; varying float vH; varying vec3 vL; uniform vec3 camPos; ${LAMPS}
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
       float fbm(vec2 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 4; k++) { s += a * n21(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -76,21 +76,21 @@ export class Rain {
         vec2 at = (own * vec4(w, 1.0)).xz - fw.xz * spd * age;   // where the tyre was when it threw this drop up
         float k = smoothstep(5.0, 50.0, spd) * smoothstep(0.0, 0.05, deep(at)) * smoothstep(0.0, 0.04, pool), out_ = ty * (0.6 + 2.4 * fract(seed.w * 5.1)), up = (1.0 + 3.6 * fract(seed.w * 7.3)) * (0.35 + 0.65 * k);
         vec3 q = vec3(w.x + out_ * age * (0.5 + 0.5 * k) + (seed.z - 0.5) * 0.4, max(0.04, 0.08 + up * age - 3.2 * age * age), w.z + 0.45 + spd * age * 0.72);
-        float s = 0.10 + 1.5 * a; vec4 mv = viewMatrix * (own * vec4(q, 1.0)); mv.xy += vec2(position.x, position.y * 2.0 - 1.0) * s; vQ = vec2(position.x, position.y * 2.0 - 1.0); vS = seed.w; vL = k > 0.0 ? lamps((own * vec4(q, 1.0)).xyz, camPos) : vec3(0.0);
+        float s = 0.10 + 1.5 * a; vec4 mv = viewMatrix * (own * vec4(q, 1.0)); mv.xy += vec2(position.x, position.y * 2.0 - 1.0) * s; vQ = vec2(position.x, position.y * 2.0 - 1.0); vH = (q.y + vQ.y * s) / (0.15 + 0.25 * s); vS = seed.w; vL = k > 0.0 ? lamps((own * vec4(q, 1.0)).xyz, camPos) : vec3(0.0);
         vA = k * 0.42 * smoothstep(0.0, 0.05, a) * (1.0 - a) * (1.0 - a); gl_Position = vA > 0.002 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
-      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying vec3 vL; void main(){ float r = dot(vQ, vQ); if (r > 1.0) discard; float g = fract(sin(dot(floor(vQ * 9.0) + vS * 31.0, vec2(12.99, 78.23))) * 43758.5); float a = vA * (1.0 - r) * (1.0 - r) * (0.55 + 0.9 * g); gl_FragColor = vec4(mist() * a + vL * a * 0.8, a * mix(1.0, 0.25, night)); }`), 28);
+      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying float vH; varying vec3 vL; void main(){ float r = dot(vQ, vQ); if (r > 1.0) discard; float g = fract(sin(dot(floor(vQ * 9.0) + vS * 31.0, vec2(12.99, 78.23))) * 43758.5); float a = vA * (1.0 - r) * (1.0 - r) * (0.55 + 0.9 * g) * smoothstep(0.0, 1.0, vH); gl_FragColor = vec4(mist() * a + vL * a * 0.8, a * mix(1.0, 0.25, night)); }`), 28);
     // touchdown smoke: a tyre meets the ground standing still and scuffs up to speed in a few tenths of a second, burning
     // rubber. The puffs are left where they were made, swell, roll and thin out in the wind
     const g = quad(); this.pf = { n: NP, i: 0, p: new THREE.InstancedBufferAttribute(new Float32Array(NP * 4).fill(-99), 4), v: new THREE.InstancedBufferAttribute(new Float32Array(NP * 4), 4), burn: [] }; g.setAttribute('aP', this.pf.p); g.setAttribute('aV', this.pf.v); g.instanceCount = NP;
-    this.smoke = mesh(g, mat(`attribute vec4 aP, aV; uniform float time; uniform vec2 wnd; varying vec2 vQ; varying float vA; varying float vS; varying float vT; varying vec3 vL; uniform vec3 camPos; ${LAMPS}
+    this.smoke = mesh(g, mat(`attribute vec4 aP, aV; uniform float time; uniform vec2 wnd; varying vec2 vQ; varying float vA; varying float vS; varying float vT; varying float vH; varying vec3 vL; uniform vec3 camPos; ${LAMPS}
       void main(){
         float t = time - aP.w, L = 2.6 + 1.6 * aV.w, a = t / L; vec3 w = vec3(aP.x, aP.y, aP.z); float gl = 0.4 * (1.0 - exp(-t / 0.4));
         w.xz += aV.xy * gl + wnd * max(0.0, t - gl) * 0.8; w.y += 0.25 + 0.95 * (1.0 - exp(-t * 1.3)) * (0.5 + aV.w) + 0.10 * t; float s = 0.45 + 2.1 * sqrt(max(t, 0.0)) * (0.7 + 0.6 * aV.w);
-        vec4 mv = viewMatrix * vec4(w, 1.0); vQ = vec2(position.x, position.y * 2.0 - 1.0); float r = aV.w * 6.28 + t * (aV.w - 0.5) * 1.4; mv.xy += mat2(cos(r), sin(r), -sin(r), cos(r)) * vQ * s; vS = aV.w; vT = t; vL = lamps(w, camPos);
+        vec4 mv = viewMatrix * vec4(w, 1.0); vQ = vec2(position.x, position.y * 2.0 - 1.0); float r = aV.w * 6.28 + t * (aV.w - 0.5) * 1.4; mv.xy += mat2(cos(r), sin(r), -sin(r), cos(r)) * vQ * s; vH = (w.y - aP.y + (mat2(cos(r), sin(r), -sin(r), cos(r)) * vQ).y * s) / (0.35 + 0.35 * s); vS = aV.w; vT = t; vL = lamps(w, camPos);
         vA = (a > 0.0 && a < 1.0) ? aV.z * smoothstep(0.0, 0.03, t) * (1.0 - a) * (1.0 - a) / (1.0 + 0.45 * t) : 0.0; gl_Position = vA > 0.003 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
-      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying float vT; varying vec3 vL;
+      }`, `${DAY} varying vec2 vQ; varying float vA; varying float vS; varying float vT; varying float vH; varying vec3 vL;
       float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      void main(){ float r = length(vQ); if (r > 1.0) discard; vec2 q = vQ * 2.3 + vS * 40.0; float b = n(q + vT * 0.35) * 0.6 + n(q * 2.3 - vT * 0.3) * 0.4, a = vA * smoothstep(1.0, 0.15, r + (b - 0.5) * 0.9) * (0.45 + b); a = min(a, 0.9); if (a < 0.003) discard;
+      void main(){ float r = length(vQ); if (r > 1.0) discard; vec2 q = vQ * 2.3 + vS * 40.0; float b = n(q + vT * 0.35) * 0.6 + n(q * 2.3 - vT * 0.3) * 0.4, a = vA * smoothstep(1.0, 0.15, r + (b - 0.5) * 0.9) * (0.45 + b); a = min(a, 0.62) * smoothstep(0.0, 1.0, vH); if (a < 0.003) discard;
         vec3 c = mist() * vec3(0.96, 0.98, 1.02) * (0.78 + 0.34 * b + 0.18 * vQ.y); gl_FragColor = vec4(c * a + vL * a * 0.9, a * mix(1.0, 0.6, night)); }`), 27);
   }
   // burning rubber, frame by frame, while the wheels spin up
@@ -106,7 +106,7 @@ export class Rain {
       for (let i = 0; i < n; i++) {
         const ty = (i & 1 ? 1 : -1) * (L ? 0.46 : 0.25), back = Math.random() * dt; w.set(x0 + ty, 0, z0 + 0.35);
         if (b.src.a) { const a = b.src.a, h = (a.hdg * Math.PI) / 180, fx = Math.sin(h), fz = -Math.cos(h); vx = fx * a.v; vz = fz * a.v; w.set(a.m[0] + Math.cos(h) * (x0 + ty), 0, -a.m[1] + Math.sin(h) * (x0 + ty)); } else { if (!M) break; w.applyMatrix4(M); vx = F.vel[1]; vz = -F.vel[0]; w.y = own.groundY || 0; }
-        const k = P.i = (P.i + 1) % P.n; P.p.setXYZW(k, w.x - vx * back, w.y, w.z - vz * back, t - back); P.v.setXYZW(k, vx * (0.25 + 0.3 * Math.random()), vz * (0.25 + 0.3 * Math.random()), b.k * (0.95 + 0.6 * Math.random()) * (1 - 0.6 * b.t / b.dur), Math.random());
+        const k = P.i = (P.i + 1) % P.n; P.p.setXYZW(k, w.x - vx * back, w.y, w.z - vz * back, t - back); P.v.setXYZW(k, vx * (0.25 + 0.3 * Math.random()), vz * (0.25 + 0.3 * Math.random()), b.k * (0.6 + 0.45 * Math.random()) * (1 - 0.6 * b.t / b.dur), Math.random());
       }
       b.t += dt;
     }
