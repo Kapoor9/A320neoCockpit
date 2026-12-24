@@ -17,6 +17,11 @@ export const inTerminal = (e, n) => POLYS.some((P) => !P.lv && inside(P.p, e, n)
 // how far ahead (m) along direction d the terminal's wall is
 function wallAhead(o, d, max = 90) { let best = max; for (const P of POLYS) if (!P.lv) P.p.forEach((a, i) => { const b = P.p[(i + 1) % P.p.length], ex = b[0] - a[0], ey = b[1] - a[1], k = d[0] * ey - d[1] * ex; if (Math.abs(k) < 1e-6) return;
   const t = ((a[0] - o[0]) * ey - (a[1] - o[1]) * ex) / k, u = ((a[0] - o[0]) * d[1] - (a[1] - o[1]) * d[0]) / k; if (t > 0 && t < best && u >= 0 && u <= 1) best = t; }); return best; }
+// the land side (between the terminals), and the whole terminal area: there the photo scenery's half-melted buildings and
+// aircraft are cut away and these stand instead (photo.js, airfieldMask.js)
+const pairs = (f) => { const p = []; for (let i = 0; i < f.length; i += 2) p.push([f[i], f[i + 1]]); return p; };
+export const LAND = T ? pairs(T.land) : null;
+export const OURS = T ? { polys: [LAND, ...POLYS.filter((P) => !P.lv).map((P) => P.p)], stands: STANDS.filter((s) => s.bridge) } : null;
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 // ------------------------------------------------------------------ walls and roofs
@@ -151,6 +156,41 @@ export class GateBridges {
     if (ch) this.boxes.instanceMatrix.needsUpdate = this.cyl.instanceMatrix.needsUpdate = true;
   }
 }
+// the ground there: a pavement and a four-lane road along the terminals' fronts, a planted strip, then car parks in rows
+// with trees between them, and access roads. Distance from the edge comes from a small map (4 m a texel)
+function landside() {
+  const xs = LAND.map((q) => q[0]), ys = LAND.map((q) => q[1]), x0 = Math.min(...xs) - 8, y0 = Math.min(...ys) - 8, C = 4, W = Math.ceil((Math.max(...xs) + 8 - x0) / C), H = Math.ceil((Math.max(...ys) + 8 - y0) / C), d = new Uint8Array(W * H * 4);
+  const seg = LAND.map((a, i) => { const b = LAND[(i + 1) % LAND.length], ex = b[0] - a[0], ey = b[1] - a[1]; return [a[0], a[1], ex, ey, ex * ex + ey * ey || 1]; });
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = x0 + (i + 0.5) * C, y = y0 + (j + 0.5) * C; let m = 1e9; for (const [ax, ay, ex, ey, l] of seg) { const t = Math.min(1, Math.max(0, ((x - ax) * ex + (y - ay) * ey) / l)), u = x - ax - ex * t, v = y - ay - ey * t, q = u * u + v * v; if (q < m) m = q; } const k = (j * W + i) * 4; d[k] = Math.min(255, Math.sqrt(m) * 3); d[k + 3] = 255; }
+  const tx = new THREE.DataTexture(d, W, H, THREE.RGBAFormat); tx.minFilter = tx.magFilter = THREE.LinearFilter; tx.needsUpdate = true;
+  const tri = THREE.ShapeUtils.triangulateShape(LAND.map((q) => new THREE.Vector2(...q)), []), P = []; for (const t of tri) { const [a, b, c] = t.map((i) => LAND[i]), up = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0; for (const q of up ? [a, b, c] : [a, c, b]) P.push(q[0], 0.05, -q[1]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  const a = APT === 'KJFK' ? 0.52 : -1.16, m = new THREE.Mesh(g, worldMaterial({ name: 'land side', polygonOffset: 1, uniforms: { dm: { value: tx }, db: { value: new THREE.Vector4(x0, y0, W * C, H * C) }, rot: { value: new THREE.Vector2(Math.cos(a), Math.sin(a)) } }, decl: 'uniform sampler2D dm; uniform vec4 db; uniform vec2 rot; float dE(vec2 p){ return texture2D(dm, (p - db.xy) / db.zw).r * 85.0; }', frag: /* glsl */`
+    vec2 p = vec2(vW.x, -vW.z); float d = dE(p), fd = detailFade(p, 0.15), fm = detailFade(p, 0.5); vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x);
+    vec3 asph = vec3(0.115, 0.115, 0.118) * (0.82 + 0.3 * n21(p * 0.07)) * (0.92 + 0.08 * n21(p * 3.0)), conc = vec3(0.42, 0.41, 0.39) * (0.9 + 0.1 * n21(p * 0.6)), green = vec3(0.075, 0.115, 0.04) * (0.7 + 0.6 * n21(p * 0.5)); rough = 0.9;
+    // access roads on a 150 m grid between the car parks
+    vec2 rc = (fract(q / 150.0) - 0.5) * 150.0; float rd = min(abs(rc.x), abs(rc.y)), road = 1.0 - smoothstep(6.6, 6.9, rd), kerb = band(rd, 6.9, 9.4);
+    // parking: rows of bays 16 m apart, cars in most of them, tree islands
+    vec2 b = vec2(q.x / 2.6, q.y / 16.5), id = floor(b), bf = fract(b); float side = step(0.5, bf.y), by = (side > 0.5 ? 1.0 - bf.y : bf.y) * 16.5; vec2 cid = vec2(id.x, id.y * 2.0 + side);
+    vec3 lot = asph * 1.25; float inBay = step(by, 5.0); lot = mix(lot, vec3(0.62), inBay * (1.0 - smoothstep(0.05, 0.09, min(bf.x, 1.0 - bf.x) * 2.6)) * fd);
+    float isl = step(0.93, h21(floor(vec2(q.x / 26.0, q.y / 16.5 + 0.5)))) * step(by, 5.0) * step(fract(q.x / 26.0), 0.22); 
+    float car = step(length(max(abs(vec2((bf.x - 0.5) * 2.6, by - 2.6)) - vec2(0.55, 1.85), 0.0)), 0.35) * step(0.36, h21(cid)); float hc = h21(cid + 9.0); vec3 paint = hc < 0.28 ? vec3(0.72) : hc < 0.5 ? vec3(0.05) : hc < 0.68 ? vec3(0.30, 0.31, 0.33) : hc < 0.8 ? vec3(0.35, 0.04, 0.04) : hc < 0.92 ? vec3(0.05, 0.10, 0.26) : vec3(0.45, 0.42, 0.34);
+    float glassC = band(by, 1.5, 2.1) + band(by, 3.4, 3.9); lot = mix(lot, mix(paint, vec3(0.03), glassC), car * mix(0.55, 1.0, fm)); rough = mix(rough, 0.35, car); lot = mix(lot, green, isl);
+    alb = mix(mix(lot, conc, kerb), asph, road); alb = mix(alb, vec3(0.65, 0.55, 0.14), road * band(rd, 0.10, 0.26) * fd);
+    // along the terminals: pavement, four lanes, a planted strip
+    if (d < 34.0) { alb = d < 7.0 ? conc * (0.9 + 0.1 * step(0.03, fract(p.x / 1.5)) * step(0.03, fract(p.y / 1.5))) : d < 23.0 ? asph : d < 24.0 ? conc : d < 32.5 ? green : conc; rough = 0.88;
+      vec2 gr = vec2(dE(p + vec2(6.0, 0.0)) - dE(p - vec2(6.0, 0.0)), dE(p + vec2(0.0, 6.0)) - dE(p - vec2(0.0, 6.0))); vec2 tg = normalize(vec2(-gr.y, gr.x) + 1e-4); float along = dot(p, tg);
+      float ln = (abs(d - 11.0) < 0.09 || abs(d - 15.0) < 0.09 || abs(d - 19.0) < 0.09 ? step(fract(along / 9.0), 0.4) : 0.0) + (abs(d - 7.5) < 0.09 || abs(d - 22.5) < 0.09 ? 1.0 : 0.0); alb = mix(alb, vec3(0.62), ln * fd); }
+    vec2 lp = (fract(q / 37.5) - 0.5) * 37.5; emis = alb * vec3(1.0, 0.84, 0.60) * dusk * (0.20 + 1.1 * exp(-dot(lp, lp) * 0.012));` })); m.name = 'ground'; m.frustumCulled = false; return m;
+}
+// trees along the planted strip and on the islands
+function landTrees() {
+  const L = []; const N = LAND.length; let run = 0; for (let i = 0; i < N; i++) { const a = LAND[i], b = LAND[(i + 1) % N], ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey); for (; run < l; run += 13) { const t = run / l, k = LAND_CCW ? 1 : -1, x = a[0] + ex * t - (ey / l) * 28 * k, y = a[1] + ey * t + (ex / l) * 28 * k; if (inside(LAND, x, y) && !LAND.some((q) => Math.hypot(q[0] - x, q[1] - y) < 24) && !T.parks.some((c) => Math.hypot(c[0] - x, c[1] - y) < 70)) L.push([x, y, 0.8 + hash(x, y) * 0.6]); } run -= l; }
+  const crown = new THREE.IcosahedronGeometry(1, 2), P = crown.attributes.position; for (let i = 0; i < P.count; i++) { const k = 0.82 + 0.36 * hash(Math.round(P.getX(i) * 50), Math.round(P.getY(i) * 50 + P.getZ(i) * 90)); P.setXYZ(i, P.getX(i) * k * 2.7, P.getY(i) * k * 3.1 + 5.6, P.getZ(i) * k * 2.7); } crown.computeVertexNormals();
+  const trunk = new THREE.CylinderGeometry(0.16, 0.24, 4, 6); trunk.translate(0, 2, 0); const g = new THREE.BufferGeometry(), A = crown.index ? crown.toNonIndexed() : crown, B = trunk.toNonIndexed(); for (const n of ['position', 'normal']) { const u = A.attributes[n].array, v = B.attributes[n].array, w = new Float32Array(u.length + v.length); w.set(u); w.set(v, u.length); g.setAttribute(n, new THREE.BufferAttribute(w, 3)); }
+  const m = new THREE.InstancedMesh(g, worldMaterial({ name: 'street trees', frag: 'float lf = n21(vW.xz * 2.3 + vW.y * 1.7); alb = vW.y < 2.9 ? vec3(0.16, 0.12, 0.09) : vec3(0.055, 0.095, 0.03) * (0.55 + 0.9 * lf); rough = 0.95; ao = 0.6 + 0.4 * smoothstep(3.0, 8.0, vW.y);' }), L.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0); L.forEach(([x, y, k], i) => m.setMatrixAt(i, M.compose(new THREE.Vector3(x, 0, -y), Q.setFromAxisAngle(Y, k * 9), new THREE.Vector3(k, k, k)))); m.frustumCulled = false; return m;
+}
+const LAND_CCW = LAND && LAND.reduce((s, q, i) => { const r = LAND[(i + 1) % LAND.length]; return s + q[0] * r[1] - r[0] * q[1]; }, 0) > 0;
 export function buildTerminals(grp) {
-  if (!T) return null; const w = new THREE.Mesh(wallGeometry(), wallMaterial()); w.name = 'terminals'; w.frustumCulled = false; const tw = tower(); grp.add(w, roofPlant(), carParks(), tw); return tw.userData.top;
+  if (!T) return null; const w = new THREE.Mesh(wallGeometry(), wallMaterial()); w.name = 'terminals'; w.frustumCulled = false; const tw = tower(); grp.add(landside(), w, roofPlant(), carParks(), landTrees(), tw); return tw.userData.top;
 }

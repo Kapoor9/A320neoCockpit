@@ -131,6 +131,7 @@ const FRAG_BODY = /* glsl */`
 // (steep faces) and anything well above the ground. A dithered edge, so there is no seam line at the fence
 { vec2 uv = vec2((vTW.x + ${SPAN / 2}.0) / ${SPAN}.0, (vTW.z + ${SPAN / 2}.0) / ${SPAN}.0);
   float fence = (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) ? 0.0 : texture2D(flatMask, uv).g;
+  if (fence > 0.0 && texture2D(flatMask, uv).a > 0.5) discard;   // our own terminals stand here (terminals.js)
   if (fence > 0.0) {
     vec3 fn = normalize(cross(dFdx(vTW), dFdy(vTW)));
     bool building = abs(fn.y) < 0.55 || vTW.y > 9.0;

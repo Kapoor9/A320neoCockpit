@@ -5,6 +5,7 @@
 //      half-aircraft are what made the airfield look uneven. Buildings (walls, roofs) of the photo mesh stay.
 import * as THREE from 'three';
 import { RUNWAYS, NET, APRONS, STANDS, BOUNDARY } from './airport.js';
+import { OURS } from './terminals.js';
 
 export const AF_SPAN = 12000, AF_MS = 2048;
 let tex = null;
@@ -39,8 +40,10 @@ export function airfieldMask() {
     }
     c.globalAlpha = 1;
   }, 1.5);
+  // A: the terminal area we build ourselves (terminals.js): there everything of the photo mesh goes, buildings and parked aircraft too
+  const A = OURS && layer((c) => { for (const P of OURS.polys) { poly(c, P); c.fill(); c.lineWidth = 110 * S; c.stroke(); } for (const s of OURS.stands) { c.beginPath(); c.arc(X(s.stop[0]), Y(s.stop[1]), 95 * S, 0, 7); c.fill(); } }, 0);
   const out = new Uint8Array(MS * MS * 4);
-  for (let i = 0; i < MS * MS; i++) { out[i * 4] = R[i * 4]; out[i * 4 + 1] = G[i * 4]; out[i * 4 + 2] = B[i * 4]; out[i * 4 + 3] = 255; }
+  for (let i = 0; i < MS * MS; i++) { out[i * 4] = R[i * 4]; out[i * 4 + 1] = G[i * 4]; out[i * 4 + 2] = B[i * 4]; out[i * 4 + 3] = A ? A[i * 4] : 0; }
   tex = new THREE.DataTexture(out, MS, MS, THREE.RGBAFormat); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
   tex.flipY = false; tex.needsUpdate = true;
   return tex;

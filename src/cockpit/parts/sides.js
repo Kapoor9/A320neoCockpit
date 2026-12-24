@@ -226,7 +226,7 @@ export function buildSides(M, refs) {
       for (const y of [0.10, 0.20]) { const v = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.08), speakerMesh(2.4, 1)); v.rotation.y = -s * Math.PI / 2; v.position.set(s * (fx - 0.0012), y, 1.295); S.add(v); const fr = box(fx - 0.001, fx + 0.004, y - 0.046, y + 0.046, 1.189, 1.401, navy, 0.002); fr.position.x += s * 0.0008; }
     }
     // ------------------------------------------------ rudder pedals and their adjustment unit
-{ const bk = rbox(1.0, 0.86, 0.01, 0.002, navyDk); bk.position.set(s * 0.5, 0.43, -0.275); S.add(bk); }
+{ const bk = rbox(1.0, 0.66, 0.01, 0.002, navyDk); bk.position.set(s * 0.5, 0.33, -0.275); S.add(bk); }
     { const F = new THREE.Group(); F.position.set(s * D.SEAT_X, 0, 0); S.add(F); const cast = addGrain(new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.5 }), 'paint'); const rubberM = addGrain(new THREE.MeshStandardMaterial({ color: 0x4a515c, roughness: 0.7 }), 'rubber');
       // ribbed plate: real ridges running across, lying in x-y, facing +z
       const ribbed = (w, h, n) => { const sh = new THREE.Shape(); const st = h / n; sh.moveTo(-0.004, -h / 2); for (let i = 0; i < n; i++) { const y = -h / 2 + i * st; sh.lineTo(0, y + st * 0.12); sh.lineTo(0.0019, y + st * 0.3); sh.lineTo(0.0019, y + st * 0.68); sh.lineTo(0, y + st * 0.86); } sh.lineTo(-0.004, h / 2); sh.closePath(); const g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: false }).translate(0, 0, -w / 2).rotateY(-Math.PI / 2); const m = new THREE.Mesh(g, rubberM); m.castShadow = m.receiveShadow = true; return m; };

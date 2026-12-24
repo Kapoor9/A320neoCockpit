@@ -27,7 +27,7 @@ import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { makeSeeThrough } from './seeThrough.js';
-import { Wipers, RAIN_GLASS, rainPane } from './wipers.js';
+import { Wipers, RAIN_GLASS, rainPane, DropPhysics } from './wipers.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
 import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
@@ -509,9 +509,9 @@ sim = new Sim(); sim.attachPanels(); registerPhysical(sim, refs);
 wipers = new Wipers(scene);
 // the side windows get the rain too (no wipers there)
 if (refs.sideGlass) { const g = refs.sideGlass.geometry.clone(), P = g.attributes.position, q = new Float32Array(P.count * 2); for (let i = 0; i < P.count; i++) q.set([P.getZ(i), P.getY(i)], i * 2);
-  g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); wipers.sideFlow = new THREE.Vector2(0, -1); scene.add(rainPane(g, { flow: wipers.sideFlow, seed: 21, clip: refs.sideGlass.userData.clip })); }
+  g.setAttribute('pq', new THREE.BufferAttribute(q, 2)); wipers.sidePhys = new DropPhysics(0, -0.95, 1, 0.10, 0.62, 0.25); scene.add(rainPane(g, { phys: wipers.sidePhys, seed: 21, clip: refs.sideGlass.userData.clip })); }
 // and so does the cabin window you look out of
-{ wipers.cabFlow = new THREE.Vector2(0, -1); const m = rainPane(rainFace(), { flow: wipers.cabFlow, seed: 33 }); m.renderOrder = 19; m.layers.set(2); world.winFrame.add(m); }
+{ wipers.cabPhys = new DropPhysics(0, -0.98, 1, 0, 0.46, 0.10); const m = rainPane(rainFace(), { phys: wipers.cabPhys, seed: 33 }); m.renderOrder = 19; m.layers.set(2); world.winFrame.add(m); }
 window.cockpit.wipers = wipers;
 lighting = makeLighting(scene, { dome, flood, invalidate: () => (dirty = Math.max(dirty, 2)) });
 if (screens) screens.onChange = contentChanged;
@@ -547,7 +547,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-a';
+{ const BUILD = '24-Dec-b';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

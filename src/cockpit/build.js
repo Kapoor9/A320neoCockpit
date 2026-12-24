@@ -456,7 +456,8 @@ function buildMainPanel(M, refs) {
     bar(mid, yc + h + 0.004, w + 0.016, 0.011, 0.021); bar(mid, yc + h - 0.0035, w + 0.004, 0.0035, 0.016, M.panelDark); bar(mid, yc - h - 0.004, w + 0.012, 0.009, 0.013);
     for (const x of [xs[0] - 0.07, xs[0] + 0.07, xs[1] - 0.07, xs[1] + 0.07]) { const c = rbox(0.013, 0.0065, 0.004, 0.0012, M.metal); c.position.set(x, yc - h - 0.004, 0.0135); frame.add(c); } }
   cutSheets();
-  { const bk = rbox(P.halfWidth * 2, 0.09, 0.01, 0.002, new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.9 })); bk.position.set(0, P.height + 0.035, -0.045); frame.add(bk); }   // closes the gap up to the glareshield
+  { const bk = rbox(P.halfWidth * 2, 0.09, 0.01, 0.002, new THREE.MeshStandardMaterial({ color: 0x15181c, roughness: 0.9 })); bk.position.set(0, P.height + 0.035, -0.045); frame.add(bk);
+    const q = bk.geometry.attributes.position; for (let i = 0; i < q.count; i++) { const w = q.getY(i) > 0 ? 0.49 : 0.63; q.setX(i, Math.max(-w, Math.min(w, q.getX(i)))); } }   // closes the gap up to the glareshield
   // the lip under the PFD/ND pairs
   for (const s of [-1, 1]) { const lip = rbox(0.53, 0.024, 0.026, 0.0022, M.panel); on(lip, s * 0.525, 0.618, 0.012); }
   for (const s of [-1, 1]) {

@@ -75,7 +75,12 @@ for f in ['kjfk','wsss']:
       if n==1: tw=[float(x+lo[0]),float(y+lo[1])]
       else: parks.append([float(x+lo[0]),float(y+lo[1]),w,d,int(rng.choice([10,13,16])),round(float(ang),2)])
       cv2.fillPoly(im,[q],(120,120,200))
-  js=dict(tower=tw,parks=parks,polys=[[p['lv'],[v for q in p['pts'] for v in q]] for p in polys]); open(f'/tmp/{f}-t.json','w').write(json.dumps(js,separators=(',',':')))
+  # the land side: the open middle the tower stands in, up to the buildings' walls
+  opn=cv2.morphologyEx(((cv2.dilate(forb,K(6))==0)&(tot==0)).astype(np.uint8),cv2.MORPH_OPEN,K(20)); n2,lb=cv2.connectedComponents(opn); land=[]
+  R0={'kjfk':860,'wsss':900}[f]; zone=((xx+lo[0]-tw[0])**2+(yy+lo[1]-tw[1])**2<R0**2)
+  L=((lb==lb[int(tw[1]-lo[1]),int(tw[0]-lo[0])])&zone).astype(np.uint8); L=cv2.morphologyEx(cv2.dilate(L,K(11)),cv2.MORPH_CLOSE,K(8)); L[forb>0]=0
+  cs,_=cv2.findContours(L,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_NONE); c=max(cs,key=cv2.contourArea); ap=cv2.approxPolyDP(c,3.5,True)[:,0,:]; land=[float(v) for q in ap for v in (q+lo)]; print('land',cv2.contourArea(c),len(ap)); cv2.polylines(im,[ap],1,(255,255,255),3)
+  js=dict(land=land,tower=tw,parks=parks,polys=[[p['lv'],[v for q in p['pts'] for v in q]] for p in polys]); open(f'/tmp/{f}-t.json','w').write(json.dumps(js,separators=(',',':')))
   OUT[f]=polys; print(len(polys),sum(len(p['pts']) for p in polys),[ (p['term'],p['lv'],p['area']) for p in polys][:40])
   im=im[::-1].copy(); s0=1000/max(im.shape); ims.append(cv2.resize(im,None,fx=s0,fy=s0,interpolation=cv2.INTER_AREA))
 hh=max(i.shape[0] for i in ims); cv2.imwrite('/tmp/plan.jpg',np.hstack([cv2.copyMakeBorder(x,0,hh-x.shape[0],0,0,cv2.BORDER_CONSTANT) for x in ims]))

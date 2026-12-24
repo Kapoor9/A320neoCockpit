@@ -2,6 +2,7 @@
 // outside the fence), placed on a grid that moves with the camera, swaying a little in the wind, fading out with
 // distance into the ground's own grass colour. One draw call. Quality: High 55 m radius, Medium 35 m, Low none.
 import * as THREE from 'three';
+import { OURS } from './terminals.js';
 import { RUNWAYS, NET, BOUNDARY, ROADS, BUILDINGS, APRONS } from './airport.js';
 import { worldMaterial } from './shade.js';
 
@@ -17,6 +18,7 @@ function grassMask() {
   for (const e of NET.edges) line(e.pts, e.kind === 'runway' ? 0 : 34);
   for (const r of ROADS) line(r.pts, r.w + 6);
   for (const poly of APRONS) { c.beginPath(); poly.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill(); }   // aprons
+  if (OURS) for (const poly of OURS.polys) { c.beginPath(); poly.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill(); }   // terminals and their land side
   const B = BUILDINGS; if (B) { c.fillRect(X(B.T3.c[0] - 300), Y(B.T3.c[1] + 160), 600 * S, 560 * S);   // Delhi: terminals, hangars, cargo
     for (const [e, n, w, d] of [...B.hangars, ...B.cargo]) c.fillRect(X(e - w / 2 - 20), Y(n + d / 2 + 20), (w + 40) * S, (d + 40) * S);
     c.fillRect(X(-2900), Y(1400), 200 * S, 160 * S); }   // fuel farm

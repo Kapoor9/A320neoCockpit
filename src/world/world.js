@@ -160,7 +160,7 @@ export class World {
   // photo scenery lined up (or gone): our own ground, roads, cars, buildings, trees and grass give way to the real ones
   photoReady(on) {
     this.photoOn = on;
-    for (const o of [this.roads, this.buildings, this.trees, this.traffic?.cars?.mesh]) if (o) o.visible = !on;
+    for (const o of [this.roads, this.buildings, this.trees, this.traffic?.cars?.mesh]) if (o) o.visible = !on || (o === this.buildings && !BUILDINGS);   // JFK, Changi: our terminals stay, the photo's melted ones are cut away
     AF.photoOn.value = on ? 1 : 0;   // our ground and grass stay inside the fence; the photo mesh's lumpy airfield ground is cut away
   }
   // before the frame is drawn: shadow maps for the current view
