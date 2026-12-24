@@ -347,7 +347,7 @@ export class Ownship {
     const nav = { hdg: I.hdg, gs: I.gs, ias: I.ias, alt: I.alt, vs: I.vs, pitch: I.pitch, roll: I.roll, onGround: I.onGround, alpha: I.alpha, beta: I.beta, mode: I.mode, flaps: I.flaps, gear: I.gear, gearLever: this.sim.val('gear.lever') ?? 1,
       trueHdg: this.nav.trueHdg(I.hdg), ra: I.alt - this.groundFt, fma: this.ap.fma, lat: this.nav.lat, lon: this.nav.lon, ls: !!this.sim.val('EFIS1.LS') };
     nav.hdg = nav.trueHdg;
-    if (this.sys) { this.sys.nav = nav; if (this.sys.s) this.sys.s.nav = nav; }   // the displays read it from the systems' state
+    if (this.sys) { this.sys.nav = nav; if (this.sys.s) { this.sys.s.nav = nav; if (!this.sys.s.ownRef) Object.defineProperty(this.sys.s, 'ownRef', { value: this, enumerable: false }); } }   // the displays read it from the systems' state
     this.showHud();
   }
   // ------------------------------------------------------------------ the small ground panel

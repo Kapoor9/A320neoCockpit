@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { NIGHT_U } from './skyocc.js';
 import { ewd as ewdDraw, sd as sdDraw, selfTest, isisInit } from './ecam.js';
 import { PLACE } from '../world/airport.js';
+import { SPD } from '../world/autopilot.js';
+import { NdLayer, ndSetup, drawNd } from './nd.js';
 
 const C = { bg: '#04060a', w: '#f2f2f2', g: '#2ee86a', a: '#ff9a1e', c: '#22d3f2', m: '#ff4fd8', y: '#ffe23a', sky: '#2c8ad8', gnd: '#8a4a1c', r: '#ff2a2a' };
 const FONT = '"B612", "B612 Mono", sans-serif';
@@ -13,7 +15,6 @@ function canvas(n = 512) { const cv = document.createElement('canvas'); cv.width
 function txt(c, s, x, y, col, px, align = 'center') { c.fillStyle = col; c.font = `600 ${px}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 
 const FIELD_ELEV = PLACE.elev ?? 13;   // ft, the airfield the aircraft starts at
-import { SPD } from '../world/autopilot.js';
 function pfd(side, baro = null, nav = null) {
   const [cv, c] = canvas();
   const G = '#4d5258', thin = 1.4;
@@ -91,7 +92,7 @@ function pfd(side, baro = null, nav = null) {
   { const D = nav?.fma?.ils; if (D && (nav.fma.loc || nav.fma.gs || nav.ls)) { c.strokeStyle = C.w; c.lineWidth = 1.5;
       for (const k of [-2, -1, 1, 2]) { c.beginPath(); c.arc(cx + k * 38, 384, 3, 0, 7); c.stroke(); c.beginPath(); c.arc(372, cy + k * 34, 3, 0, 7); c.stroke(); }
       const dia = (x, y) => { c.fillStyle = C.m; c.beginPath(); c.moveTo(x, y - 7); c.lineTo(x + 7, y); c.lineTo(x, y + 7); c.lineTo(x - 7, y); c.closePath(); c.fill(); };
-      dia(cx + D.locDots * 38, 384); dia(372, cy - D.gsDots * 34);
+      dia(cx - D.locDots * 38, 384); dia(372, cy + D.gsDots * 34);   // where the beam is: right of it, the diamond is to the left; above it, the diamond is below
       txt(c, `ILS${D.id}`, 52, 445, C.m, 13); } }
   if (nav && nav.ra != null && nav.ra < 2500 && !nav.onGround) txt(c, String(Math.max(0, Math.round(nav.ra / (nav.ra < 50 ? 1 : 10)) * (nav.ra < 50 ? 1 : 10))), cx, cy + 112, nav.ra < 400 ? C.a : C.g, 20);
   // V/S scale
@@ -108,36 +109,11 @@ function pfd(side, baro = null, nav = null) {
   else { txt(c, 'QNH', 410, 498, C.c, 15, 'right'); txt(c, baro ? baro.txt : '1013', 458, 498, C.c, 16, 'right'); }
   return cv;
 }
-function nd(nav = null) {
-  // ARC mode, 40 NM: heading scale across the top, range arcs, flight plan from the gate to the runway
-  const [cv, c] = canvas();
-  const ox = 256, oy = 426, R = 330, hdg = nav ? Math.round(nav.hdg) : 54; const ang = (h) => THREE.MathUtils.degToRad(h - hdg - 90);
-  const P = (h, r) => [ox + Math.cos(ang(h)) * r, oy + Math.sin(ang(h)) * r];
-  txt(c, 'GS', 14, 18, C.w, 15, 'left'); txt(c, String(nav ? Math.round(nav.gs) : 0), 46, 18, C.g, 17, 'left'); txt(c, 'TAS', 66, 18, C.w, 15, 'left'); txt(c, '---', 104, 18, C.g, 15, 'left');
-  txt(c, '---/---', 14, 38, C.g, 15, 'left');
-  txt(c, 'TOSIT', 498, 18, C.w, 16, 'right'); txt(c, '138°', 498, 38, C.g, 16, 'right'); txt(c, '12.4 NM', 498, 58, C.g, 16, 'right'); txt(c, '06:41', 498, 78, C.g, 16, 'right');
-  c.save(); c.beginPath(); c.rect(0, 60, 512, 420); c.clip();
-  c.strokeStyle = C.w; c.lineWidth = 2.2; c.beginPath(); c.arc(ox, oy, R, ang(hdg - 50), ang(hdg + 50)); c.stroke();
-  for (let h = hdg - 50; h <= hdg + 50; h++) { if (h % 5) continue; const [x0, y0] = P(h, R), [x1, y1] = P(h, R - (h % 10 ? 9 : 17)); c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke();
-    if (h % 10 === 0) { const [tx, ty] = P(h, R - 34); txt(c, String(((h % 360) + 360) % 360 / 10 | 0), tx, ty, C.w, (h % 30 === 0) ? 22 : 16); } }
-  c.setLineDash([9, 9]); c.lineWidth = 1.6; for (const r of [R * 0.5, R * 0.75]) { c.beginPath(); c.arc(ox, oy, r, ang(hdg - 50), ang(hdg + 50)); c.stroke(); } c.setLineDash([]);
-  txt(c, '10', P(hdg - 42, R * 0.5)[0], P(hdg - 42, R * 0.5)[1], C.c, 14); txt(c, '20', P(hdg - 44, R * 0.75)[0], P(hdg - 44, R * 0.75)[1], C.c, 14);
-  // flight plan: green line from the aircraft through the departure points, waypoint stars and idents
-  const fp = [[0, 0], [283, 60], [290, 160], [302, 250], [318, 360]]; const pts = fp.map(([h, r]) => (r ? P(h, r) : [ox, oy]));
-  c.strokeStyle = C.g; c.lineWidth = 2.6; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke();
-  ['', 'D283B', 'TOSIT', 'NARAK', 'GAI'].forEach((n, i) => { if (!i) return; const [x, y] = pts[i]; if (y < 80) return; c.strokeStyle = i === 2 ? C.w : C.g; c.lineWidth = 2; c.beginPath();
-    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; c.moveTo(x, y); c.lineTo(x + Math.cos(a) * 8, y + Math.sin(a) * 8); } c.stroke(); txt(c, n, x + 10, y - 12, i === 2 ? C.w : C.g, 14, 'left'); });
-  // airport symbol and runway
-  c.strokeStyle = C.w; c.lineWidth = 3; const [rx, ry] = P(hdg - 6, 22); c.beginPath(); c.moveTo(rx - 22 * Math.cos(ang(144)), ry - 22 * Math.sin(ang(144))); c.lineTo(rx + 22 * Math.cos(ang(144)), ry + 22 * Math.sin(ang(144))); c.stroke(); txt(c, 'VIDP', rx - 34, ry + 6, C.w, 13, 'right');
-  c.restore();
-  // lubber line, aircraft symbol, track diamond
-  c.fillStyle = C.y; c.fillRect(ox - 2, oy - R - 18, 4, 22);
-  c.strokeStyle = C.y; c.lineWidth = 4; c.beginPath(); c.moveTo(ox, oy - 26); c.lineTo(ox, oy + 18); c.moveTo(ox - 24, oy - 6); c.lineTo(ox + 24, oy - 6); c.moveTo(ox - 10, oy + 14); c.lineTo(ox + 10, oy + 14); c.stroke();
-  c.strokeStyle = C.g; c.lineWidth = 2; c.beginPath(); const [dx, dy] = P(hdg, R + 6); c.moveTo(dx, dy - 7); c.lineTo(dx + 6, dy); c.lineTo(dx, dy + 7); c.lineTo(dx - 6, dy); c.closePath(); c.stroke();
-  // bottom: navaids and mode box
-  txt(c, 'VOR1', 14, 470, C.w, 15, 'left'); txt(c, 'DPN', 14, 490, C.w, 15, 'left'); txt(c, 'ADF2', 498, 470, C.w, 15, 'right'); txt(c, 'DPN', 498, 490, C.w, 15, 'right');
-  c.strokeStyle = C.w; c.lineWidth = 1.6; c.strokeRect(176, 482, 160, 24); txt(c, 'GPS PRIMARY', 256, 494, C.g, 15);
-  return cv;
+const LAYER = [new NdLayer(0), new NdLayer(1)], SWEPT = [0, 0];
+function nd(sys = null, i = 0) {
+  const [cv, c] = canvas(), q = sys && ndSetup(sys, i); if (!q) return cv;
+  const now = performance.now(); LAYER[i].sweep(q.cfg, q.st, (now - SWEPT[i]) / 1000); SWEPT[i] = now;
+  drawNd(cv, c, q.st, q.cfg, LAYER[i]); return cv;
 }
 function mcdu(scratch = '') {
   // MCDU: 24 columns x 14 rows, large and small font, the A/C STATUS page shown after power-up
@@ -231,11 +207,15 @@ export function paintDisplays(scene, refs) {
   const S = refs.screens || {};
   const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs), Math.round((sys.nav.pitch ?? 0) * 2), Math.round(sys.nav.roll ?? 0), Math.round(sys.nav.ias ?? 0), Math.round((sys.nav.alt ?? 0) / 10), Math.round((sys.nav.vs ?? 0) / 100), JSON.stringify([sys.nav.fma?.athr, sys.nav.fma?.vert, sys.nav.fma?.lat, sys.nav.fma?.armed, sys.nav.fma?.ap, sys.nav.fma?.fd, sys.nav.fma?.lvrClb && Math.floor(Date.now() / 500) % 2, Math.round((sys.nav.fma?.fdP ?? 99) * 3), Math.round((sys.nav.fma?.fdR ?? 99) * 1.5), Math.round((sys.nav.fma?.acc ?? 0) * 5), sys.nav.fma?.spdM, sys.nav.fma?.spdT, sys.nav.fma?.altT]), sys.nav.fma?.ils ? [Math.round(sys.nav.fma.ils.locDots * 10), Math.round(sys.nav.fma.ils.gsDots * 10)] : 0, Math.round((sys.nav.ra ?? 0) / 10)] : null);   // the aircraft's movement
   const ir = (sys, i) => sys.adirs[i].aligned || (sys.adirs[i].mode === 2 && sys.adirs[i].aligned);
+  // the ND's own reasons to be drawn again: its knobs, the plan, and the sweep (four times a second while it paints)
+  const ndKey = (sys, i) => { const own = sys.ownRef; if (!own) return 0; const v = (k) => own.sim.val(k), E = 'EFIS' + (i + 1), side = i ? 1 : -1;
+    return [['ndMode', 'ndRange', 'CSTR', 'WPT', 'VOR.D', 'NDB', 'ARPT', 'nav1', 'nav2'].map((k) => v(`${E}.${k}`)), sys.fcuS.hdgSel || sys.fcuS.prevHdg > sys.t ? sys.fcuS.hdg : -1, own.nav.leg, own.nav.plan?.dest.icao, own.nav.plan?.rw?.id, !!own.nav.airports, sys.chrono?.[i], ['wxTilt', 'wxGain', 'wxMode', 'wxSys'].map((k) => v('wxRadar.' + k)),
+      (v(`terr${side}.terrOnNd${side}`) || v('wxRadar.wxSys') !== 1) && v(E + '.ndMode') !== 4 ? Math.floor(performance.now() / 250) : 0]; };
   const units = {
     PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0), navKey(sys)], (sys) => flags(pfd(-1, baroOf(sys, 0), sys.nav), 'pfd', ir(sys, 0))],
     PFD2: [make(S.PFD2, pfd(1)), (sys) => [ir(sys, 1), baroOf(sys, 1), navKey(sys)], (sys) => flags(pfd(1, baroOf(sys, 1), sys.nav), 'pfd', ir(sys, 1))],
-    ND1: [make(S.ND1, nd()), (sys) => [ir(sys, 0), navKey(sys)], (sys) => flags(nd(sys.nav), 'nd', ir(sys, 0))],
-    ND2: [make(S.ND2, nd()), (sys) => [ir(sys, 1), navKey(sys)], (sys) => flags(nd(sys.nav), 'nd', ir(sys, 1))],
+    ND1: [make(S.ND1, nd()), (sys) => [ir(sys, 0), navKey(sys), ndKey(sys, 0)], (sys) => flags(nd(sys, 0), 'nd', ir(sys, 0))],
+    ND2: [make(S.ND2, nd()), (sys) => [ir(sys, 1), navKey(sys), ndKey(sys, 1)], (sys) => flags(nd(sys, 1), 'nd', ir(sys, 1))],
     EWD: [make(S.EWD, ewdDraw(EMPTY)), (sys) => [sys.warnings.map((w) => w.text), sys.memos.map((m) => m.t + m.c), Math.round(sys.fuel.fob / 20), sys.toMemo, (sys.eng || []).map((e) => [e.fadec, e.n1.toFixed(1), Math.round(e.egt), e.n2.toFixed(1), Math.round(e.ff / 10), e.starting, e.ign, e.rev, e.running && sys.t - (sys.engStartedAt?.[0] ?? -99) < 10])], (sys) => ewdDraw(sys)],
     SD: [make(S.SD, sdDraw(EMPTY, 'DOOR')), (sys) => sdKey(sys), (sys) => sdDraw(sys, sys.sdPage)],
     ISIS: [make(S.ISIS, isis(), 0.9), () => [], () => isis()],
