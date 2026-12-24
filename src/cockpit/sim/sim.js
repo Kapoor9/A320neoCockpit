@@ -42,6 +42,9 @@ function initialValue(d) {
   }
 }
 
+// the captain's and the first officer's loudspeaker volumes turn together (the owner's wish)
+const LINKED = { 'lighting-1.loud': 'lighting1.loud', 'lighting1.loud': 'lighting-1.loud' };
+
 export class Sim {
   constructor() {
     this.controls = new Map(); this.listeners = []; this.anims = new Map();
@@ -65,6 +68,7 @@ export class Sim {
     const c = typeof id === 'string' ? this.controls.get(id) : id; if (!c) return;
     if (c.kind === 'radio' && v) for (const o of this.controls.values()) if (o !== c && o.kind === 'radio' && o.def.group === c.def.group && o.obj.parent === c.obj.parent) { o.value = false; this.visual(o); }
     c.value = v; this.visual(c); this.emit(c, 'change', v);
+    const o = LINKED[c.id] && this.controls.get(LINKED[c.id]); if (o && o.value !== v) { o.value = v; this.visual(o); this.emit(o, 'change', v); }   // knobs that move together
   }
   // ------------------------------------------------------------------ user actions (called by the interaction layer)
   press(c) {

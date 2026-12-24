@@ -248,8 +248,9 @@ class LeapSound {
     const d = buf.getChannelData(0), i0 = Math.floor((buf.duration - 3) * buf.sampleRate); let q = 0; for (let i = i0; i < d.length; i++) q += d[i] * d[i];
     const tail = Math.sqrt(q / (d.length - i0));
     this._idleRms(this.seat).then((idle) => {
-      const k = side * idle / tail, IN = 4.0, tX = t0 + run - xf;
-      for (let i = 0; i <= 48; i++) { const u = i / 48, e = u * u * (3 - 2 * u); g.gain.setValueAtTime(k * Math.sin(e * Math.PI / 2), t0 + u * IN); }
+      const k = side * idle / tail, IN = 4.0, tX = t0 + run - xf, UP = 2.4, tD = tX - 13;   // the start stands ~7.5 dB above the idle it ends in, easing down onto it over its last 13 s
+      for (let i = 0; i <= 48; i++) { const u = i / 48, e = u * u * (3 - 2 * u); g.gain.setValueAtTime(k * UP * Math.sin(e * Math.PI / 2), t0 + u * IN); }
+      for (let i = 0; i <= 40; i++) { const u = i / 40, e = u * u * (3 - 2 * u); g.gain.setValueAtTime(k * Math.pow(UP, 1 - e), tD + u * 12.9); }
       for (let i = 0; i <= 40; i++) { const u = i / 40; g.gain.setValueAtTime(k * Math.cos(u * Math.PI / 2), tX + u * xf); }
     });
     return { src, gain: g };

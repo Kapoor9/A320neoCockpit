@@ -77,7 +77,7 @@ export class RadioChatter {
   constructor(ctx, out) {
     this.ctx = ctx; this.flow = FLOW; this.gen = new AtcGen(this.flow);   // runway direction for this session
     preloadVoice();
-    this.bus = ctx.createGain(); this.bus.gain.value = 1.5;
+    this.bus = ctx.createGain(); this.bus.gain.value = 0.7;   // (sits under the engines and the chimes; the LOUD SPKR and VHF knobs still go up to loud)
     // cockpit loudspeaker: small cone, a little boxy
     const spk = ctx.createBiquadFilter(); spk.type = 'peaking'; spk.frequency.value = 950; spk.Q.value = 0.9; spk.gain.value = 2.5;
     this.bus.connect(spk).connect(out);
