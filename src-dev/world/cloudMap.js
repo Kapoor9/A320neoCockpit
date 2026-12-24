@@ -45,13 +45,15 @@ export class CloudMap {
       if (placed.some(([a, b, c]) => { let dx = Math.abs(a - x), dz = Math.abs(b - z); dx = Math.min(dx, SPAN - dx); dz = Math.min(dz, SPAN - dz); return Math.hypot(dx, dz) < (c + size) * 0.92; })) continue;
       placed.push([x, z, size]); n++; grow(x, z, size); }
     this.clouds = placed.length;
+    // thin sheets between and above them, at heights of their own: torn, see-through, a few kilometres across
+    for (let n = 0; n < 34; n++) { let x = R() * SPAN, z = R() * SPAN, a = R() * 6.283; const y = rr(500, 2500), w = rr(220, 480), k = rr(8, 46) | 0, x0 = x, z0 = z, st = 1 + R() * 1.6; for (let i = 0; i < k; i++) { P.push([x, y + nn() * 60, z, w * rr(0.5, 1.2), rr(0.10, 0.20)]); a += nn() * 2; const d = w * rr(0.7, 1.7); x += Math.cos(a) * d * st; z += Math.sin(a) * d; if (R() < 0.3) { x = x0 + (x - x0) * R(); z = z0 + (z - z0) * R(); } } }
   }
   // a few milliseconds of it at a time (it runs while the cockpit is already up); true when finished
   work(ms) {
     if (this.done) return true; const t0 = performance.now(), V = this.vol, P = this.puffs, W = VN - 1;
     while (this.k < P.length) {
       const [cx, cy, cz, r, q] = P[this.k++], m = r + RNG, i0 = Math.ceil((cx - m) / PX - 0.5), i1 = Math.floor((cx + m) / PX - 0.5), k0 = Math.ceil((cz - m) / PX - 0.5), k1 = Math.floor((cz + m) / PX - 0.5), my = r * q + RNG, j0 = Math.max(0, Math.ceil((cy - my) / PY - 0.5)), j1 = Math.min(VH - 1, Math.floor((cy + my) / PY - 0.5));
-      for (let j = j0; j <= j1; j++) { const dy = ((j + 0.5) * PY - cy) / q, yy = dy * dy, far = q < 1 && dy * dy > r * r ? 1 : 0; for (let k = k0; k <= k1; k++) { const dz = (k + 0.5) * PX - cz, zz = yy + dz * dz; if (zz > (m / q) * (m / q)) continue; const o = (j * VN + ((k + 4 * VN) & W)) * VN; for (let i = i0; i <= i1; i++) { const dx = (i + 0.5) * PX - cx, e = r - Math.sqrt(zz + dx * dx); const v = 127.5 + e * (far ? q : 1) * (127.5 / RNG); if (v > V[o + ((i + 4 * VN) & W)]) V[o + ((i + 4 * VN) & W)] = v; } } }
+      for (let j = j0; j <= j1; j++) { const dy = ((j + 0.5) * PY - cy) / q, yy = dy * dy, far = q < 1 && dy * dy > r * r ? 1 : 0; for (let k = k0; k <= k1; k++) { const dz = (k + 0.5) * PX - cz, zz = yy + dz * dz; if (zz > (m / q) * (m / q)) continue; const o = (j * VN + ((k + 4 * VN) & W)) * VN; for (let i = i0; i <= i1; i++) { const dx = (i + 0.5) * PX - cx, e = r - Math.sqrt(zz + dx * dx); const v = 127.5 + e * (far || q < 0.3 ? q : 1) * (127.5 / RNG); if (v > V[o + ((i + 4 * VN) & W)]) V[o + ((i + 4 * VN) & W)] = v; } } }
       if ((this.k & 15) === 0 && performance.now() - t0 > ms) return false;
     }
     this.flat(); this.tex3.needsUpdate = this.tex.needsUpdate = true; this.done = true; return true;

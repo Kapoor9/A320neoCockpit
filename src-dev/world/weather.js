@@ -8,6 +8,7 @@ import { Rain } from './rain.js';
 
 export const WX = {
   clear: { cov: 0.42, base: 1300, top: 4300, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
+  cloudy: { cov: 0.72, base: 1100, top: 4300, vis: 60, rain: 0, wkt: 11, gust: 4, label: 'Cloudy' },   // broken cloud in layers: heaps, sheets and gaps
   overcast: { cov: 0.88, base: 900, top: 3100, vis: 22, rain: 0, wkt: 14, gust: 5, label: 'Overcast' },
   rain: { cov: 0.97, base: 550, top: 3900, vis: 6, rain: 1, wkt: 18, gust: 9, label: 'Rain' },
   fog: { cov: 0.0, base: 1300, top: 4300, vis: 25, fog: 0.35, rain: 0, wkt: 3, gust: 1, label: 'Fog (CAT III)' },   // 350 m: the approach lights before the runway
@@ -28,8 +29,8 @@ export class Weather {
     // rain falls out of the bottom of the cloud: it thins as you climb into it, and above there is none, and the air is clear
     const y0 = U.camPos.value.y, up = Math.min(1, Math.max(0, (y0 - c.base) / Math.max(150, (c.top - c.base) * 0.30))), wet = c.rain * (1 - up * up * (3 - 2 * up));
     this.above = this.above ? y0 > c.base + (c.top - c.base) * 0.25 : y0 > c.base + (c.top - c.base) * 0.35;   // (the change of air happens out of sight, in the thick of the cloud)
-    if (this.above !== this._ab) { this._ab = this.above; if (T.vis < 60 && T.cov > 0.5) { c.vis = this.above ? 60 : T.vis; } }
-    const visT = this.above && T.cov > 0.5 ? 60 : T.vis; if (visT !== T.vis) c.vis = visT;
+    if (this.above !== this._ab) { this._ab = this.above; if (T.vis < 60 && T.cov > 0.8) { c.vis = this.above ? 60 : T.vis; } }
+    const visT = this.above && T.cov > 0.8 ? 60 : T.vis; if (visT !== T.vis) c.vis = visT;
     if (Math.abs(c.vis - (this._vis ?? -1)) > Math.max(0.3, c.vis * 0.25) || (Math.abs(c.vis - visT) < 0.05 && this._vis !== visT)) { this._vis = c.vis; setVisibility(c.vis); }
     const fogT = T.fog || 0; if (this._fog !== fogT) { this._fog = fogT; setFog(fogT); U.fogDen.value = fogT ? 2.13 / (fogT * 1000) : 0.00019; }   // fog arrives at once (and lights glow in it at night)
     // the ground: wet in about a minute of rain, dry in about four

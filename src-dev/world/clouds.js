@@ -41,7 +41,7 @@ void main(){ vec3 u = vec3(vUv, z);
 const FIELD = /* glsl */`
 uniform highp sampler3D nTex, vTex; uniform sampler2D wTex; uniform vec4 cl;   // base height, thickness, how much cumulus, how much deck
 const float SPAN = ${f1(SPAN)};
-const float A1 = 95.0, OUT = ${f1(RNG)};
+const float A1 = 100.0, OUT = ${f1(RNG)};
 // metres to the grown shape's surface (positive inside; -OUT: further than the table knows)
 float outline(vec3 p){
   float h = (p.y - cl.x) / cl.y, e = -OUT; if (cl.z > 0.01) e = (textureLod(vTex, vec3(p.x / SPAN, p.z / SPAN, h), 0.0).r * 2.0 - 1.0) * OUT - (1.0 - cl.z) * 300.0;
@@ -50,17 +50,18 @@ float outline(vec3 p){
 }
 // bent and torn on the scale of hundreds of metres: no round balls, no two sides alike
 vec3 torn(vec3 p, float lod){ vec4 n = textureLod(nTex, p / ${f1(SPAN / 11)} + 0.37, lod); return p + (n.abr - 0.5) * vec3(330.0, 190.0, 330.0) * smoothstep(-40.0, 420.0, p.y - cl.x); }
+float gThick = 1.0;   // the inside is never even: thick here, thin there, light coming through
 float body(vec3 p, float v, float lod){   // with the billows
-  float b = p.y - cl.x; vec4 n = textureLod(nTex, p / ${f1(SPAN / 14)}, lod); float w = n.r - 0.5 + (n.a - 0.5) * 0.7;
+  float b = p.y - cl.x; vec4 n = textureLod(nTex, p / ${f1(SPAN / 21)}, lod); float w = n.r - 0.5 + (n.a - 0.5) * 0.45; gThick = 0.22 + 1.05 * smoothstep(0.28, 0.66, n.a);
   return min(v + w * 2.0 * A1, b * 1.3 + (n.a - 0.5) * 110.0);   // the base is nearly flat: that is where the rising air reaches its dew point
 }
 float fine(vec3 p, float e, float t){   // and the small ones, down to wisps next to you
-  float h = clamp((p.y - cl.x) / 900.0, 0.0, 1.0), lod = clamp(log2(t * 0.0032 / 4.3), 0.0, 5.0); vec4 n = textureLod(nTex, p / ${f1(SPAN / 60)}, lod);
-  e += (mix(n.b, n.g, 0.35 + 0.65 * h) - 0.5) * 120.0 * (1.0 - 0.8 * smoothstep(9000.0, 26000.0, t));   // torn wisps low down, firm cauliflower above
-  if (t < 1600.0) { vec4 k = textureLod(nTex, p.zxy / ${f1(SPAN / 220)}, clamp(log2(t * 0.0032 / 1.16), 0.0, 6.0)); e += (mix(k.b, k.g, 0.5) - 0.5) * 52.0 * (1.0 - smoothstep(500.0, 1600.0, t)); }
+  float h = clamp((p.y - cl.x) / 600.0, 0.0, 1.0), lod = clamp(log2(t * 0.0018 / 3.9), 0.0, 5.0); vec4 n = textureLod(nTex, p / ${f1(SPAN / 66)}, lod);
+  e += (mix(n.b, n.g, 0.35 + 0.65 * h) - 0.5) * 110.0 * (1.0 - 0.7 * smoothstep(14000.0, 34000.0, t));   // torn wisps low down, firm cauliflower above
+  if (t < 1600.0) { vec4 k = textureLod(nTex, p.zxy / ${f1(SPAN / 220)}, clamp(log2(t * 0.0018 / 1.16), 0.0, 6.0)); e += (mix(k.b, k.g, 0.5) - 0.5) * 52.0 * (1.0 - smoothstep(500.0, 1600.0, t)); }
   return e;
 }
-float extinction(float e, float y, float soft){ return smoothstep(0.0, soft, e) * mix(0.026, 0.072, clamp((y - cl.x) / 700.0, 0.0, 1.0)); }   // per metre: 40-100 m of sight in the core, thicker higher up
+float extinction(float e, float y, float soft){ return smoothstep(0.0, soft, e) * mix(0.018, 0.044, clamp((y - cl.x) / 700.0, 0.0, 1.0)) * mix(1.0, gThick, smoothstep(20.0, 110.0, e)); }   // per metre: 100-400 m of sight, thicker higher up, a firm skin round an uneven inside
 `;
 const LIGHTTAB = /* glsl */`uniform highp sampler3D lTex; uniform vec3 sunDir;
 vec2 depthTo(vec3 p){ vec3 u = vec3(p.xz / SPAN, (p.y - cl.x) / cl.y); vec2 a = textureLod(lTex, vec3(u.xy, clamp(u.z, 0.0, 1.0)), 0.0).rg; return -log(max(a, vec2(0.004))) / ${f1(TAU)}; }`;   // cloud towards the sun, cloud overhead (optical depth)
@@ -81,10 +82,10 @@ float hg(float c, float g){ float g2 = g * g; return (1.0 - g2) / (12.566 * pow(
 // in four steps, so a cloud glows from inside and its shaded side is soft grey-blue, never black
 vec3 glow(vec3 p, float mu, float od, float up, float edge){
   vec3 sun = mix(sunCol, vec3(dot(sunCol, vec3(0.25, 0.60, 0.15))), 0.45 * smoothstep(0.10, 0.32, sunDir.y)) * (1.0 - night) + vec3(0.06, 0.07, 0.10) * night; float s = 0.0, a = 1.0, b = 1.0, g = 1.0;
-  for (int o = 0; o < 4; o++) { s += b * exp(-od * a) * mix(hg(mu, -0.20 * g), hg(mu, 0.80 * g), 0.62); a *= 0.32; b *= 0.68; g *= 0.55; }
+  for (int o = 0; o < 4; o++) { s += b * exp(-od * a) * mix(hg(mu, -0.20 * g), hg(mu, 0.80 * g), 0.62); a *= 0.30; b *= 0.60; g *= 0.55; }
   float h = clamp((p.y - cl.x) / cl.y, 0.0, 1.0), low = clamp(1.0 - (p.y - cl.x) / 700.0, 0.0, 1.0);
-  vec3 L = sun * s * 5.4 * mix(0.55, 1.0, edge);
-  L += (skyCol * (0.18 + 0.62 * exp(-up * 0.11)) + fogCol * 0.10 + gndCol * 0.42 * exp(-(p.y - cl.x) * 0.0022)) * (1.0 - 0.85 * night);
+  vec3 L = sun * s * 6.6 * mix(0.62, 1.0, edge);
+  L += (skyCol * (0.13 + 0.42 * exp(-up * 0.13)) + fogCol * 0.05 + gndCol * 0.26 * exp(-(p.y - cl.x) * 0.0022)) * (1.0 - 0.85 * night);
   L += (vec3(0.030, 0.034, 0.045) * (0.35 + 0.65 * exp(-up * 0.10)) + vec3(0.085, 0.05, 0.028) * low * low) * night;   // moonlight on the tops; a city's glow on the bases
   if (night > 0.5 && cityOn > 0.5) { vec2 uv = (p.xz - toWorld) / ${CITY_SPAN}.0 + 0.5; float c = (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) ? textureLod(cityMap, uv, 3.0).g : 0.0; L += vec3(1.0, 0.55, 0.25) * c * 0.16 * low; }
   return L; }
@@ -108,11 +109,14 @@ void main(){
     float least = max(5.0 + t * 0.0035, (t1 - t) / left * smoothstep(0.45, 0.05, left / steps)); vec3 p = ro + rd * t; float v = outline(p);
     // clear air: stride on, as far as the nearest cloud allows
     float loose = A1 * 1.6 + 150.0; if (v < -loose) { float s = (-v - loose + 15.0) * 0.9; if (cl.w < 0.001 && v < -OUT + 3.0) { vec4 m = textureLod(wTex, p.xz / SPAN, 0.0); s = max(s, max(m.r * ${f1(FAR_M)} - 60.0, min(420.0, ((p.y - cl.x) / cl.y - m.g) * cl.y))); } t += max(least, s); continue; }
-    float lod = clamp(log2(t * 0.0032 / 21.0), 0.0, 5.0), e = body(p, outline(torn(p, lod)), lod);
-    if (e < -95.0) { t += max(least, (-e - 75.0) * 0.6); continue; }
-    e = fine(p, e, t); float soft = 26.0 + min(t * 0.005, 60.0), x = extinction(e, p.y, soft);
-    if (x < 0.0002) { t += max(least, -e * 0.5); continue; }
-    float dt = max(least, min(0.42 / x, 6.0 + max(e, 0.0) * 0.42));   // in cloud: short steps through its skin, then about 0.4 of an optical depth each
+    float lod = clamp(log2(t * 0.0018 / 12.0), 0.0, 5.0), e = body(p, outline(torn(p, lod)), lod);
+    if (e < -170.0) { t += max(least, (-e - 150.0) * 0.6); continue; }
+    float mist = e;
+    e = fine(p, e, t); float soft = 26.0 + min(t * 0.005, 60.0), x = extinction(e, p.y, soft) * mix(1.0, 1.7, smoothstep(1500.0, 7000.0, t));
+    // the veil: thin torn mist hanging round the firm cloud
+    { float k = smoothstep(-170.0, 10.0, mist); k *= k; if (k > 0.01) { vec4 q = textureLod(nTex, p.yzx / ${f1(SPAN / 31)}, lod); k *= smoothstep(0.50, 0.74, q.b * 0.6 + q.a * 0.4); x += k * 0.010; } }
+    if (x < 0.0002) { t += max(least, max(-e * 0.45, 10.0)); continue; }
+    float dt = max(least, min(0.42 / x, e < 0.0 ? 34.0 : 6.0 + e * 0.42));   // in cloud: short steps through its skin, then about 0.4 of an optical depth each
     {
       vec2 q = depthTo(p + sunDir * 130.0); float od = q.x;
       // the last metres towards the sun, with the real surface: crisp little shadows in every fold
