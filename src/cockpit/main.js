@@ -27,7 +27,7 @@ import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { makeSeeThrough } from './seeThrough.js';
-import { Wipers, RAIN_GLASS, rainPane, DropPhysics } from './wipers.js';
+import { Wipers, RAIN_GLASS, rainPane, DropPhysics, PANES } from './wipers.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
 import { FLEX, CABIN_LT, BRAKE_T } from '../world/ownModel.js';
@@ -159,6 +159,8 @@ if (!LITE) {
   gtao.updateGtaoMaterial({ radius: 0.13, distanceExponent: 1.4, thickness: 0.8, scale: 1.15, samples: 12 });   // contact shadows in every panel gap and around every control
   gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
   gtao.blendIntensity = 1.0;
+  // the water on the glass is not a surface for shadows to lie on (counted as one, it turned the first officer's window black)
+  { const draw = gtao.render.bind(gtao), was = []; gtao.render = (...a) => { PANES.forEach((p, i) => { was[i] = p.visible; p.visible = false; }); draw(...a); PANES.forEach((p, i) => { p.visible = was[i]; }); }; }
   composer.addPass(gtao);
   // glow around lit lights and displays only (threshold above anything the daylight scene reaches, the sun disc aside)
   // the air and the lens, in HDR before the bloom: heat shimmer in the engines' exhaust (seen from the cabin window
@@ -547,7 +549,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '24-Dec-c';
+{ const BUILD = '24-Dec-d';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:58px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

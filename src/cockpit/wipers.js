@@ -173,7 +173,7 @@ export function rainPane(geometry, { wiped, wiper = false, phys, seed = 0, clip 
     fragmentShader: `varying vec3 vPos;\n${clip}\n${WATER}` }));
   m.renderOrder = 11; m.visible = false; m.userData.rainPane = true; m.userData.outsideView = false; m.castShadow = m.receiveShadow = false; PANES.push(m); return m;
 }
-const PANES = [], NONE = lastPass();
+export const PANES = []; const NONE = lastPass();
 
 // ------------------------------------------------------------------ both wipers and both windshields
 export class Wipers {
