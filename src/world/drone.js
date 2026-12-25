@@ -54,7 +54,7 @@ export class Drone {
   // two on the right; drag to look
   view(n) { if (this.ride && (n === 1 || n === 2)) this.seat(n === 2); else if (n === 9) this.walk(this.ride ? this.car.door() : null); else if (n === 0) this.drive(); else if (n === 1) { if (this.active) this.toggle(false); } else if (n > 5) this.watch(['chase', 'flyby', 'tower'][n - 6]); else this.sit(n - 2); }
   get obs() { return (this._obs ??= new Obstacles(this.world)); }
-  getCar() { const c = this.car; if (c && !c.loading) { c.obs = this.obs; this.world.car = c; c.load(); } return c; }
+  getCar() { const c = this.car; if (c?.away && c.ready) { c.away = false; c.group.visible = true; c.park(); c.pose(0); } if (c && !c.loading) { c.obs = this.obs; this.world.car = c; c.load(); } return c; }
   drive() {   // at the wheel (car.js)
     if (this.ride || !this.car) return; const c = this.getCar(); if (!c.ready) { this.onNote?.('Bringing the car round...'); c.loading?.then(() => { if (c.ready) this.drive(); }); return; }
     if (this.mode) { this.mode = null; this.world.viewFov = 0; } this.cab = null; this.world.cabinView = null; this.foot = false; const was = this.active; this.active = true; this.p = { ...this.p, pitch: 0 }; delete this.p.near; c.look = { yaw: 0, pitch: -4 }; c.out = false; this.ride = true; this.world.debugView = this.p; if (!was) this.onToggle?.(true); this.keys.clear(); this.drag = null; c.pose(0, true); c.camera(this.p, 0); this.onView?.();

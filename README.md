@@ -72,7 +72,13 @@ moving down walks back through the recording 1.4× slower.
 
 ## Airports
 
-Pick the airport in the **✈ menu** at the top (it reloads there and remembers your choice): **New York JFK** (default), **Singapore Changi** (start at gate B6; Singapore Ground 124.3, Tower 118.6) or **Delhi**. `?apt=WSSS` / `?apt=KJFK` / `?apt=VIDP` in the address works too. JFK and Changi ground layouts come from FlightGear TerraSync data (GPL-2.0-or-later), converted by `tools/world/apt_from_flightgear.py`.
+Open the **menu** (round button, or H) and go to **Airports**. There are 28: New York JFK (default), 25 more across the US (LaGuardia, Newark, Philadelphia, Boston, Hartford, Washington Reagan and Dulles, Baltimore, Miami, Fort Lauderdale, Orlando, Tampa, Atlanta, Charlotte, St Louis, Minneapolis, Dallas, Houston, Denver, Phoenix, Los Angeles, San Diego, San Francisco, Portland, Seattle), Singapore Changi and Delhi.
+- **Fly there** makes a flight plan from where you are. About 65 km out the airport you are flying to takes over (`src/world/handover.js`): runways, taxiways, gates, lights, traffic and controllers are built a few milliseconds per picture, so you can land, taxi in and leave again.
+- **Start here** reloads at a gate there. `?apt=KMIA` in the address does the same.
+
+The US airports (`src/world/apt/k???.js`) are made from [FlightGear](https://www.flightgear.org/) data (apt.dat, TerraSync groundnet and jetways; GPL-2.0-or-later, so these files are too) and OurAirports runway ends, by `tools/world/us_airports/`. JFK and Changi ground layouts come from FlightGear TerraSync data (GPL-2.0-or-later), converted by `tools/world/apt_from_flightgear.py`. Taxiway names, frequencies and gates may be out of date: not for real navigation.
+
+**Simulation speed**: 1x, 2x, 5x or 7x with the autopilot on (menu, Flight; or the keys ] and [). It goes back to 1x by itself at the top of the descent, on the approach, low down, and when the autopilot goes off.
 - Other aircraft (parked and moving), reduced to low-poly shapes with new generic paint by `tools/fleet/build_fleet.py`: 777-300ER from https://github.com/franck-vmd/Boeing-777-Flightgear, A350-900 from https://github.com/FGMEMBERS/A350XWB (Sbyx, Jormappapa and others), 737 MAX 8 on the airframe of https://github.com/YV3399/737-800YV, A320neo from the A320-family below - all FlightGear community models, GPL v2.
 - Aircraft exterior (drone view): the FlightGear A320-family model (https://github.com/legoboyvdlp/A320-family, GPL v2, by Josh Davidson, Jonathan Redpath, merspieler, Matthew Maring, Thorsten Herrmann, Semir Gebran), repainted in an original livery. See assets/models/README.md. The A320neo is an Airbus design; this is an independent fan project, not affiliated with or endorsed by Airbus.
 

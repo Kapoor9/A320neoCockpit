@@ -9,7 +9,7 @@ import { U } from './shade.js';
 import { CLOUD } from './clouds.js';
 import { setVisibility, setFog, setRainVis, LIGHT } from './atmosphere.js';
 import { Rain } from './rain.js';
-import { PLACE, FLOW } from './airport.js';
+import { PLACE, FLOW, onAirport } from './airport.js';
 
 export const WX = {
   clear: { cov: 0.30, base: 1150, top: 4950, vis: 70, rain: 0, wkt: 8, gust: 2, label: 'Clear' },
@@ -18,7 +18,8 @@ export const WX = {
   rain: { cov: 0.97, base: 550, top: 4200, vis: 6, rain: 1, wkt: 18, gust: 9, label: 'Rain' },
   fog: { cov: 0.0, base: 1150, top: 4950, vis: 25, fog: 0.35, rain: 0, wkt: 3, gust: 1, label: 'Fog (CAT III)' },   // 350 m: the approach lights before the runway
 };
-const WIND0 = PLACE.flows[FLOW].wind.reduce((a, b) => a + b, 0) / 2;
+let WIND1 = null, WIND0 = null;   // where it blows from here; the wind you are in, turning towards it over a few minutes when you come to another airport
+onAirport(() => { WIND1 = PLACE.flows[FLOW].wind.reduce((a, b) => a + b, 0) / 2; WIND0 ??= WIND1; });
 export const RAIN_U = { rainAmt: { value: 0 }, mmh: { value: 0 } };   // for the windshield drops: strength (1 at 7 mm/h, 0.35 drizzle .. 3 downpour)
 
 // ---- the two sliders' scales
@@ -76,6 +77,7 @@ export class Weather {
     // wind from the direction of today's runways (airport.js: aircraft take off and land into it), with smooth gusts and
     // a slow wander in direction; NED velocity of the air for the flight model. Weaker near the ground.
     this.t = (this.t || 0) + dt; const t = this.t;
+    if (WIND0 !== WIND1) { const e = ((WIND1 - WIND0 + 540) % 360) - 180, m = dt * 0.9 * (this.fast || 1); WIND0 = Math.abs(e) <= m ? WIND1 : WIND0 + Math.sign(e) * m; }
     const g = (Math.sin(t * 0.31) * 0.5 + Math.sin(t * 0.83 + 1.7) * 0.3 + Math.sin(t * 1.9 + 0.4) * 0.2) * 0.5 + 0.5;
     const kt = (c.wkt ?? 8) + (c.gust ?? 2) * g, dirFrom = (WIND0 + 12 * Math.sin(t * 0.05)) * Math.PI / 180, ms = kt * 0.5144;
     const hAgl = Math.max(0, U.camPos.value.y), shear = Math.min(1, 0.55 + 0.45 * Math.log10(1 + hAgl / 10) / 2);

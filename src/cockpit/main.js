@@ -43,7 +43,11 @@ import { WW, WH, rainFace, SEATS } from '../world/cabin.js';
 import { U as WU } from '../world/shade.js';
 const flexState = { x: 0, v: 0, g: 0 };
 import { FlightMap } from './map.js';
-import { APT, AIRPORTS, BUILDINGS } from '../world/airport.js';
+import { Handover } from '../world/handover.js';
+import { SimRate } from './simRate.js';
+import { menuStyle, makeMenu } from './menu.js';
+menuStyle();
+import { BUILDINGS } from '../world/airport.js';
 import { TOWER_AT as T_TOWER } from '../world/terminals.js';
 
 await loadFonts();
@@ -386,13 +390,13 @@ drone.engDist = () => { const v = _fl.set(drone.p.e, drone.p.y, -drone.p.n).appl
 { const b = document.createElement('button'); b.id = 'stick-btn'; b.textContent = 'Stick (V)'; b.title = 'Fly with the mouse: the pointer is the sidestick (V or Esc to release)'; b.onclick = () => stick.toggle(); bar.appendChild(b); }
 // the views on keys 1 to 9
 const HELP = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit';
-{ const V = [['1', 'Cockpit', 'Back to your seat in the cockpit'], ['2', 'L eng', 'Left window, ahead of the engine; drag to look'], ['3', 'L wing', 'Left window, behind the wing; drag to look'], ['4', 'R eng', 'Right window, ahead of the engine; drag to look'], ['5', 'R wing', 'Right window, behind the wing; drag to look'],
-    ['6', 'Follow', 'Outside, following your aircraft: drag to swing round it, wheel for the distance; keep flying'], ['7', 'Fly-by', 'A camera beside your path: you fly past it'], ['8', 'Tower', 'From the control tower; wheel to zoom'], ['9', 'Walk', 'On foot round your aircraft and the airport: W A S D to walk, Shift to run, drag to look'], ['0', 'Drive', 'The airport car: W A S D to drive, 1 inside, 2 outside, E to get out, wheel zooms its map']];
-  const bs = V.map(([k, n, tip], i) => { const b = document.createElement('button'); b.className = 'view-btn'; b.style.cssText = 'padding-left:7px;padding-right:7px;margin-right:-5px'; b.textContent = `${k} ${n}`; b.title = `${tip} (key ${k})`; b.onclick = () => drone.view((i + 1) % 10); bar.appendChild(b); return b; });
+{ const V = [['1', 'Cockpit', 'Back to your seat in the cockpit'], ['2', 'Left engine', 'Left window, ahead of the engine; drag to look'], ['3', 'Left wing', 'Left window, behind the wing; drag to look'], ['4', 'Right engine', 'Right window, ahead of the engine; drag to look'], ['5', 'Right wing', 'Right window, behind the wing; drag to look'],
+    ['6', 'Follow', 'Outside, following your aircraft: drag to swing round it, wheel for the distance; keep flying'], ['7', 'Fly-by', 'A camera beside your path: you fly past it'], ['8', 'Tower', 'From the control tower; wheel to zoom'], ['9', 'On foot', 'On foot round your aircraft and the airport: W A S D to walk, Shift to run, drag to look'], ['0', 'Airport car', 'The airport car: W A S D to drive, 1 inside, 2 outside, E to get out, wheel zooms its map']];
+  const bs = V.map(([k, n, tip], i) => { const b = document.createElement('button'); b.className = 'view-btn'; b.dataset.key = k; b.textContent = n; b.title = `${tip} (key ${k})`; b.onclick = () => drone.view((i + 1) % 10); bar.appendChild(b); return b; });
   const show = () => bs.forEach((b, i) => b.classList.toggle('sel', i === 0 ? !drone.active : i === 8 ? !!drone.foot : i === 9 ? !!drone.ride : i > 4 ? drone.mode === ['chase', 'flyby', 'tower'][i - 5] : drone.cab?.seat === i - 1));
   drone.onView = () => { show(); const h = document.getElementById('drone-help'); if (!h) return; const f = !!drone.foot, r = !!drone.ride; h.style.display = drone.active && !drone.cab && !drone.mode ? 'block' : 'none'; h.textContent = r ? 'Car: W go · S brake / reverse · A D steer · drag to look · 1 inside · 2 outside · wheel: map zoom · P police lights · N M siren · B light bar · E get out · Esc back to the plane' : f ? 'On foot: W A S D / arrows walk · Shift run · drag to look · E gets into the silver car (0: straight to it) · 1 or Esc back to the plane' : HELP; document.getElementById('drone-btn')?.classList.toggle('sel', drone.active && !drone.cab && !drone.mode && !f && !r); };
   // on foot or driving there is nothing on the screen but two small buttons: back to the plane (and the bar), and the car's beacon
-  { const st = document.createElement('style'); st.textContent = `body.in-person :is(#views,#bar-tab,#state,#gnd-hud,#fp-tab,#fp,#fma-strip,#atc-hud,#cl-card,#map-p){display:none!important}#ip{position:fixed;right:14px;bottom:14px;z-index:60;display:none;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 28px);pointer-events:auto}body.in-person #ip{display:flex}#ip button{font:600 13px system-ui;color:#eef3f8;background:rgba(20,26,33,.62);border:1px solid rgba(255,255,255,.22);border-radius:18px;padding:8px 14px;cursor:pointer;backdrop-filter:blur(5px)}#ip button:hover{background:rgba(40,50,62,.8)}#ip .on{border-color:#ff9a2a;color:#ffc27a}#drone-help{transition:opacity .8s}`; document.head.appendChild(st);
+  { const st = document.createElement('style'); st.textContent = `body.in-person :is(#views,#gnd-hud,#fp-tab,#fp,#fma-strip,#atc-hud,#cl-card,#map-p){display:none!important}#ip{position:fixed;right:14px;bottom:14px;z-index:60;display:none;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 28px);pointer-events:auto}body.in-person #ip{display:flex}#ip button{font:600 13px system-ui;color:#eef3f8;background:rgba(20,26,33,.62);border:1px solid rgba(255,255,255,.22);border-radius:18px;padding:8px 14px;cursor:pointer;backdrop-filter:blur(5px)}#ip button:hover{background:rgba(40,50,62,.8)}#ip .on{border-color:#ff9a2a;color:#ffc27a}#drone-help{transition:opacity .8s}`; document.head.appendChild(st);
     const ip = document.createElement('div'); ip.id = 'ip'; const back = document.createElement('button'), bc = document.createElement('button'); back.textContent = '✈ Back to plane'; back.title = 'Back to your seat (Esc)'; bc.className = 'bc'; bc.title = 'The airport\'s orange light bar: comes up out of the roof, or sinks back in and disappears (B)'; const mk = (t, tip, f) => { const b = document.createElement('button'); b.textContent = t; b.title = tip; b.onclick = () => { b.blur(); f(); }; ip.appendChild(b); return b; }, vi = mk('1 Inside', 'From the driver\'s seat (1)', () => drone.view(1)), vo = mk('2 Outside', 'Follow the car from behind (2)', () => drone.view(2)), go = mk('Get in (E)', 'Sit in the car (E)', () => drone.drive()), ot = mk('Get out (E)', 'Step out beside the car (E or 9)', () => drone.view(9)); const tone = (s) => { drone.car.siren = drone.car.siren === s ? null : s; }, pl = mk('Police lights', 'Hidden red and blue lights: windscreens, grille and mirrors (P)', () => { const l = drone.car.lt; if (l) l.police = !l.police; }), s1 = mk('Siren: Wail', 'Police siren, long rise and fall (N)', () => tone('wail')), s2 = mk('Siren: Yelp', 'Police siren, quick yelp with the deep Rumbler (M)', () => tone('rumb')); ip.append(bc, back); document.body.appendChild(ip); back.onclick = () => { back.blur(); drone.toggle(false); }; bc.onclick = () => { bc.blur(); const l = drone.car.lt; if (l) l.bar = !l.bar; };
     let was = '', hid = 0; setInterval(() => { const f = !!drone.foot, r = !!drone.ride, now = r ? 'r' : f ? 'f' : '', C = drone.car; document.body.classList.toggle('in-person', !!now); { const by = f && C?.near(drone.p), S = (b, v) => { b.style.display = v ? '' : 'none'; }; S(bc, r || by); S(pl, r || by); pl.classList.toggle('on', !!C?.lt?.police); S(s1, r || by); S(s2, r || by); s1.classList.toggle('on', C?.siren === 'wail'); s2.classList.toggle('on', C?.siren === 'rumb'); S(vi, r); S(vo, r); S(ot, r); S(go, by); vi.classList.toggle('on', !C?.out); vo.classList.toggle('on', !!C?.out); } bc.classList.toggle('on', !!C?.lt?.bar); bc.textContent = 'Airport light bar';
       const h = document.getElementById('drone-help'); if (now !== was) { was = now; clearTimeout(hid); if (h) h.style.opacity = '1'; if (now && h) hid = setTimeout(() => { h.style.opacity = '0'; }, 9000); } }, 120); }
@@ -442,19 +446,10 @@ var updTod = () => {};
 { const b = document.createElement('button'); b.id = 'wiper-btn'; b.title = 'Windshield wipers: off, slow, fast (the same as the two WIPER selectors on the overhead panel)';
   const show = () => { const w = wipers?.sel?.[0] || 0; b.textContent = 'Wipers: ' + ['off', 'slow', 'fast'][w]; b.classList.toggle('sel', w > 0); }; show(); setInterval(show, 300);
   b.onclick = () => { if (!sim) return; const v = ((wipers?.sel?.[0] || 0) + 1) % 3; sim.set('callsWiper.wiperL', v); sim.set('wiperR.wiperR', v); if (wipers) wipers.sel = [v, v]; show(); dirty = 3; }; bar.appendChild(b); }
-// the bar wraps onto more rows on a narrow window: whatever sits above it moves up by as much
-// a tab on its top edge (or H, or a pull down) slides it out of sight for a clear view, and back; the browser remembers it
-{ const st = document.createElement('style'); st.textContent = `#views{transition:transform .28s ease}body.bar-down #views{transform:translate(-50%,calc(100% + 20px))}#bar-tab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--barh,54px) + 14px);z-index:6;border:0;border-radius:8px 8px 0 0;background:var(--bar);color:#dfe6ee;font:600 11px system-ui;padding:3px 16px 4px;cursor:pointer;touch-action:none;transition:bottom .28s ease;backdrop-filter:blur(4px)}body.bar-down #bar-tab{bottom:0;opacity:.75}#bar-tab:hover{opacity:1}`; document.head.appendChild(st);
-  const tab = document.createElement('button'); tab.id = 'bar-tab'; document.body.appendChild(tab); let down = false, y0 = null, pulled = false; try { down = localStorage.getItem('a320bar') === '1'; } catch (e) { /* no storage */ }
-  const fit = () => { const R = document.documentElement.style; R.setProperty('--barh', bar.offsetHeight + 'px'); R.setProperty('--bh', (down ? -44 : Math.max(0, bar.offsetHeight - 54) + 12) + 'px'); };
-  const show = () => { document.body.classList.toggle('bar-down', down); tab.textContent = down ? '▲ Controls (H)' : '▼ Hide (H)'; tab.title = down ? 'Bring the control bar back' : 'Slide the control bar down for a clear view'; fit(); };
-  const set = (v) => { down = v; try { localStorage.setItem('a320bar', v ? '1' : '0'); } catch (e) { /* no storage */ } show(); };
-  tab.onpointerdown = (e) => { y0 = e.clientY; pulled = false; tab.setPointerCapture(e.pointerId); }; tab.onpointermove = (e) => { if (y0 !== null && Math.abs(e.clientY - y0) > 18) { pulled = true; const d = e.clientY > y0; y0 = null; if (d !== down) set(d); } }; tab.onpointerup = () => { y0 = null; }; tab.onclick = () => { if (!pulled) set(!down); pulled = false; tab.blur(); };
-  addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'h' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) set(!down); });
-  new ResizeObserver(fit).observe(bar); show(); }
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
+let handover = null, simRate = null;
 let dirty = 3; let sim = null, lighting = null, systems = null, own = null, replay = null;
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -521,7 +516,8 @@ renderer.setAnimationLoop((shown) => {
     let want = dynScale; if (frameMs > 21.5 && dynScale > 0.85) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(0.85, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
     else if (frameMs < 17.6 && dynScale < 1 && now - dynUp > 6000) { if (now > dynCapT) dynCap = 1; want = Math.min(dynCap, dynScale + 0.05); if (want < dynScale + 0.03) want = dynScale; dynUp = now; }
     if (want !== dynScale) { dynScale = want; if (world.clouds) world.clouds.grow = 1 / dynScale; setQuality(true); } }
-  if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); if (replay?.on) replay.setState(); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
+  const rate = own && !replay?.on ? simRate?.now(dt) || 1 : 1;   // the simulation's speed (autopilot flying only): so many steps in each picture
+  if (systems) { sysAcc += dt * rate; while (sysAcc >= 0.1) { try { systems.tick(0.1); if (replay?.on) replay.setState(); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
   try { screens?.paint?.(); } catch (e) { if (!window._scErr) { window._scErr = true; console.error('screens', e); } }
   if (sim && sim.update(dt)) { contentChanged(); AO.moved = true; } if (stick.on || stick.x || stick.y) AO.moved = true;
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
@@ -551,7 +547,7 @@ renderer.setAnimationLoop((shown) => {
   }
   if (replay?.on) { try { replay.step(dt); } catch (e) { console.error('replay', e); replay.close(); } }
   try { world.step(replay?.on ? { replay: true, dt } : dt, own ? own.forTraffic() : null); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
-  if (own && !replay?.on) { try { own.step(dt); replay?.record(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
+  if (own && !replay?.on) { try { for (let i = 1; i <= rate; i++) { own.step(dt, i < rate); replay?.record(dt); } handover?.update(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
   drone.follow(dt);
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
   controls.update();
@@ -570,7 +566,7 @@ renderer.setAnimationLoop((shown) => {
   else { renderer.clear(); renderer.render(world.scene, world.camera); if (world.cabinView || world.carIn) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
   dirty = Math.max(0, dirty - 1);
 });
-document.getElementById('loading')?.remove();
+{ const l = document.getElementById('loading'); if (l) { l.classList.add('gone'); setTimeout(() => l.remove(), 700); } }
 
 window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, setTime, composer, world, invalidate: () => (dirty = 3) };
 if (/[?&]debug/.test(location.search)) setTimeout(() => { window.cockpit.systems = systems; }, 0);
@@ -600,26 +596,26 @@ systems.sound = new CockpitSound(sim, systems);
 systems.atc = new AtcPilot(sim, systems, world);   // hold SPACE to talk to Ground / Tower
 own = new Ownship(world, sim, systems); systems.own = own;
 try { replay = new Replay({ own, systems, sim, world, drone, setTime }); window.cockpit.replay = replay; const b = document.createElement('button'); b.id = 'replay-btn'; b.textContent = 'Replay'; b.title = 'Watch your flight again, from any camera: play, pause, rewind, speed'; b.onclick = () => (replay.on ? replay.close() : replay.open()); document.getElementById('drone-btn')?.after(b); replay.btn = b; } catch (e) { console.error('replay', e); }
-try { makeFlyPanel({ sim, systems, own, stick, drone }); } catch (e) { console.error('fly panel', e); }
+try { handover = window.cockpit.handover = new Handover({ world, own, systems, replay, drone }); simRate = window.cockpit.simRate = new SimRate({ own, handover }); } catch (e) { console.error('handover', e); }
+let flyPanel = null; try { flyPanel = makeFlyPanel({ sim, systems, own, stick, drone }); } catch (e) { console.error('fly panel', e); }
 // the live map / flight planner, and a small flight-mode strip at the bottom of the screen (FMA: LOC / G/S go green)
 const fmap = new FlightMap(own);
 { const b = document.createElement('button'); b.textContent = 'Map (M)'; b.title = 'Live map and flight plan: type a destination, Fly to'; b.onclick = () => fmap.toggle(); bar.appendChild(b); }
 { const d = document.createElement('div'); d.id = 'fma-strip'; d.style.cssText = 'position:fixed;left:50%;bottom:calc(86px + var(--bh,0px));transform:translateX(-50%);z-index:5;font:600 11px system-ui;letter-spacing:.5px;color:#cfd8e2;background:rgba(8,12,16,.6);padding:3px 10px;border-radius:6px;pointer-events:none;white-space:nowrap';
   document.body.appendChild(d);
-  const span = (t, col) => `<span style="color:${col};margin:0 6px">${t}</span>`;
-  setInterval(() => { const F = own.ap.fma || {}, D = F.ils;
-    d.innerHTML = span(F.athr || 'A/THR off', F.athr && !F.athrArmed ? '#4be36a' : '#7d8a97') + '|' + span(F.vert || '—', '#4be36a') + '|' + span(F.lat || '—', '#4be36a') + (F.armed ? span(F.armed, '#46c8ff') : '') + '|'
-      + span('LOC', F.loc ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + span('G/S', F.gs ? '#4be36a' : D ? '#cfd8e2' : '#4a5560') + (D ? span(`ILS ${D.id} ${D.locDots.toFixed(1)}/${D.gsDots.toFixed(1)}`, '#e48cff') : '') + '|' + span(F.ap || 'AP off', F.ap ? '#4be36a' : '#7d8a97'); }, 250); }   // your aircraft rolling on the ground
+  // laid out like the top of the PFD: thrust, climb or descent, direction, approach, what is engaged
+  const cell = (name, a, on, b = '') => `<div class="${on ? 'on' : ''}"><b>${a}</b><i>${b || '&nbsp;'}</i><span>${name}</span></div>`; let was = '';
+  setInterval(() => { const F = own.ap.fma || {}, D = F.ils, n = (x) => (x ? Math.round(x) : '');
+    const h = cell('Thrust', F.athr || (own.sys?.s?.ap?.athr ? 'A/THR' : 'Manual'), F.athr && !F.athrArmed, F.athr === 'SPEED' && F.spdT ? n(F.spdT) + ' kt' : '')
+      + cell('Vertical', F.vert || '&ndash;', F.vert, F.armed || (F.vert && F.altT && !['G/S', 'G/S*', 'LAND', 'FLARE', 'ROLL OUT'].includes(F.vert) ? n(F.altT) + ' ft' : '')) + cell('Lateral', F.lat || '&ndash;', F.lat)
+      + cell('Approach', F.gs ? 'LOC G/S' : F.loc ? 'LOC' : D ? 'ILS ' + D.id : '&ndash;', F.loc, D ? `${D.locDots.toFixed(1)} / ${D.gsDots.toFixed(1)}` : '') + cell('Autopilot', F.ap || 'Off', F.ap);
+    if (h !== was) d.innerHTML = was = h; }, 250); }   // your aircraft rolling on the ground
 stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; stick.apOn = () => own.ap.apOn();
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
+const BUILD = '26-Dec-b';
 { const st = document.getElementById('state') || bar;
-  // airport menu: picking one reloads the cockpit there (remembered in this browser; ?apt=XXXX in the address works too)
-  const ap = document.createElement('select'); ap.title = 'Airport: where your aircraft starts'; ap.style.cssText = 'font:600 12px system-ui;padding:6px 8px;border-radius:6px;background:#1d242c;color:#e8edf2;border:1px solid #3a4652;cursor:pointer';
-  for (const [k, n] of AIRPORTS) { const o = document.createElement('option'); o.value = k; o.textContent = '✈ ' + n; o.selected = k === APT; ap.appendChild(o); }
-  ap.onchange = () => { try { localStorage.setItem('a320-apt', ap.value); } catch (e) { /* no storage */ } const u = new URL(location.href); u.searchParams.set('apt', ap.value); location.href = u.toString(); };
-  st.appendChild(ap);
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
   const b = document.createElement('button'); b.textContent = 'Cold & dark'; b.title = 'Everything off, ground power available'; b.onclick = () => { applyPreset(sim, systems, 'cold'); systems.atc.newFlight(); renderer.shadowMap.needsUpdate = true; }; st.appendChild(b);
@@ -628,15 +624,14 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '26-Dec-a';
-  const box = document.createElement('div'); box.id = 'scn-info';
-  box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
+{ const box = document.createElement('div'); box.id = 'scn-info';
+  box.style.cssText = 'position:fixed;left:8px;bottom:70px;z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);
   let on = false;
   addEventListener('keydown', (e) => { if ((e.key === 'i' || e.key === 'I') && !e.metaKey && !e.ctrlKey && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '')) on = !on; });
   setInterval(() => {
     const ph = world.photo, t = ph?.tiles;
-    if (!on || !t) { box.textContent = 'build ' + BUILD + (on ? '  · scenery off' : '  · I = scenery info'); return; }
+    box.classList.toggle('off', !on); if (!on || !t) { box.textContent = 'build ' + BUILD + '  scenery off'; return; }
     const s = t.stats, mb = Math.round(t.lruCache.cachedBytes / 1048576), max = Math.round(t.lruCache.maxBytesSize / 1048576);
     box.textContent = `build ${BUILD} · scenery ${ph.state} · quality ${ph.quality}\n` +
       `tiles ready ${s.loaded} · shown ${s.visible} · needed ${t.lruCache.usedSet.size}\n` +
@@ -645,6 +640,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   }, 500);
 }
 
+try { window.cockpit.menu = makeMenu({ own, drone, simRate, fmap, flyPanel, handover, build: BUILD }); } catch (e) { console.error('menu', e); }
 // ---- staged start: the cockpit first, then the effects and the world one piece every 0.15 s (~7 s in all), so the
 // graphics card never gets every texture, model and shader of the whole airport in its first few frames. All at once,
 // Chrome on Apple M-series Macs reset the GPU ("context lost") within a second of loading and then blocked 3D for the

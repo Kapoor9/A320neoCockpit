@@ -6,7 +6,7 @@
 // Everything is rules and phrase banks: no network, no outside service. To add a call: add a pattern in INTENTS and
 // an entry in the handler table (H) below; wording lives in BANK.
 import { dig, rwy, freq, GROUND, TOWER, DEPARTURE, setRng, S, plain } from './atcPhrases.js';
-import { OWN_STAND, PLACE, pushFace, } from '../world/airport.js';
+import { OWN_STAND, PLACE, pushFace, onAirport } from '../world/airport.js';
 import { Path, runwayEnd, runway, RUNWAYS, HOLD, DEP, ARR, twy, compass, miles, angDiff, hdgOf, dist } from './control.js';
 
 // Every choice the controller makes (wording, squawk, route, runway roll...) comes from a seeded generator kept in the
@@ -15,14 +15,16 @@ let RNG = Math.random;
 const R = () => RNG(), pick = (a) => a[Math.floor(R() * a.length)], chance = (p) => R() < p, int = (a, b) => a + Math.floor(R() * (b - a + 1));
 const STORE = 'a320.atc.flight';
 const CITIES = ['Boston', 'Washington', 'Dulles', 'Chicago', 'Atlanta', 'Miami', 'Orlando', 'Lauderdale', 'Tampa', 'Los Angeles', 'San Francisco', 'Las Vegas', 'Seattle', 'Denver', 'Dallas', 'Houston', 'Toronto', 'Montreal', 'San Juan', 'Cancun', 'Dublin', 'Madrid', 'Rome', 'Tel Aviv', 'Mexico City', 'Delhi', 'Mumbai', 'Bengaluru', 'Bangalore', 'Chennai', 'Kolkata', 'Hyderabad', 'Goa', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow', 'Srinagar', 'Guwahati', 'Kochi', 'Cochin', 'Amritsar', 'Chandigarh', 'Varanasi', 'Patna', 'Indore', 'Nagpur', 'Bhopal', 'Leh', 'Dehradun', 'Dubai', 'Doha', 'London', 'Heathrow', 'Frankfurt', 'Singapore', 'Bangkok', 'Kathmandu', 'Abu Dhabi', 'Riyadh', 'Paris', 'Tokyo', 'Colombo', 'Dhaka', 'Male', 'Muscat', 'Sharjah', 'Kuala Lumpur', 'Hong Kong', 'Istanbul', 'New York', 'Toronto'];
-const FIXES = PLACE.fixes;
+let FIXES, STATION, US, PR, HP, HPS, GN, TN, DN, BYE2, NM;
+onAirport(() => {
+  FIXES = PLACE.fixes; STATION = { ground: PLACE.ground, tower: PLACE.tower, approach: PLACE.departure };
+  US = PLACE.style === 'us'; PR = US ? 'altimeter' : 'Q N H'; HP = US ? 'runway' : 'holding point runway'; HPS = US ? 'runway' : 'holding point';
+  GN = PLACE.ground; TN = PLACE.tower; DN = PLACE.departure; BYE2 = US ? 'so long' : PLACE.hello || 'good day'; NM = PLACE.name.toLowerCase();
+});
 const NATO_WORDS = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu';
 const TWY = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'Juliet', 'Kilo', 'Lima', 'Mike', 'November', 'Papa', 'Sierra', 'Tango', 'Victor', 'Whiskey', 'Yankee', 'Zulu'];
 const SPOKEN = { spicejet: 'Spice jet', speedbird: 'Speed bird', ifly: 'Eye fly', akasa: 'Akasa', indigo: 'Indigo', jetblue: 'Jet Blue', endeavor: 'Endeavor', republic: 'Republic', alaska: 'Alaska', shamrock: 'Shamrock', american: 'American', delta: 'Delta', united: 'United' };
-const STATION = { ground: PLACE.ground, tower: PLACE.tower, approach: PLACE.departure };
 const OPP = { east: 'west', west: 'east', north: 'south', south: 'north' };
-const US = PLACE.style === 'us', PR = US ? 'altimeter' : 'Q N H', HP = US ? 'runway' : 'holding point runway', HPS = US ? 'runway' : 'holding point';
-const GN = PLACE.ground, TN = PLACE.tower, DN = PLACE.departure, BYE2 = US ? 'so long' : PLACE.hello || 'good day', NM = PLACE.name.toLowerCase();
 
 // ------------------------------------------------------------------ what the pilot said, cleaned up
 const NUM = { zero: '0', oh: '0', one: '1', two: '2', three: '3', tree: '3', four: '4', five: '5', fife: '5', six: '6', seven: '7', eight: '8', nine: '9', niner: '9' };

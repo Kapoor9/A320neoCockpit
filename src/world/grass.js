@@ -2,33 +2,15 @@
 // outside the fence), placed on a grid that moves with the camera, swaying a little in the wind, fading out with
 // distance into the ground's own grass colour. One draw call. Quality: High 55 m radius, Medium 35 m, Low none.
 import * as THREE from 'three';
-import { OURS } from './terminals.js';
-import { RUNWAYS, NET, BOUNDARY, ROADS, BUILDINGS, APRONS } from './airport.js';
+import { maskData, canvasCtx } from './airfieldMask.js';
+import { grassPixels, MASK_SPAN as SPAN, MASK_N as MS } from './masks.js';
 import { worldMaterial } from './shade.js';
-
-const SPAN = 12000, MS = 2048;   // mask: 12 km square, ~5.9 m per pixel
-function grassMask() {
-  const cv = document.createElement('canvas'); cv.width = cv.height = MS; const c = cv.getContext('2d');
-  const X = (e) => ((e + SPAN / 2) / SPAN) * MS, Y = (n) => ((SPAN / 2 - n) / SPAN) * MS, S = MS / SPAN;
-  c.fillStyle = '#fff'; c.fillRect(0, 0, MS, MS);
-  c.fillStyle = '#000'; c.beginPath(); BOUNDARY.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill();   // grass inside the fence
-  c.strokeStyle = '#fff'; c.fillStyle = '#fff'; c.lineCap = 'round';
-  const line = (pts, w) => { c.lineWidth = w * S; c.beginPath(); pts.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.stroke(); };
-  for (const r of RUNWAYS) line([r.P(-60), r.P(r.len + 60)], r.w + 16);
-  for (const e of NET.edges) line(e.pts, e.kind === 'runway' ? 0 : 34);
-  for (const r of ROADS) line(r.pts, r.w + 6);
-  for (const poly of APRONS) { c.beginPath(); poly.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill(); }   // aprons
-  if (OURS) for (const poly of OURS.polys) { c.beginPath(); poly.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill(); }   // terminals and their land side
-  const B = BUILDINGS; if (B) { c.fillRect(X(B.T3.c[0] - 300), Y(B.T3.c[1] + 160), 600 * S, 560 * S);   // Delhi: terminals, hangars, cargo
-    for (const [e, n, w, d] of [...B.hangars, ...B.cargo]) c.fillRect(X(e - w / 2 - 20), Y(n + d / 2 + 20), (w + 40) * S, (d + 40) * S);
-    c.fillRect(X(-2900), Y(1400), 200 * S, 160 * S); }   // fuel farm
-  const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; return t;
-}
 
 export class Grass {
   constructor(scene) {
-    this.scene = scene; this.mask = grassMask(); this.mesh = null;
+    this.scene = scene; this.mesh = null; const t = (this.mask = new THREE.DataTexture(grassPixels(maskData(), canvasCtx), MS, MS, THREE.RedFormat)); t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = true; t.unpackAlignment = 1; t.needsUpdate = true;
   }
+  setMask(px) { this.mask.image.data = px; this.mask.needsUpdate = true; }
   setQuality(q) {
     if (this.mesh) { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh = null; }
     if (q === 'low') return;

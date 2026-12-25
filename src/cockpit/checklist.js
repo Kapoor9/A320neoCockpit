@@ -1,4 +1,4 @@
-import { PLACE, DEP, ARR, STANDS, OWN_STAND } from '../world/airport.js';
+import { PLACE, DEP, ARR, STANDS, OWN_STAND, onAirport } from '../world/airport.js';
 // The checklist card: a sheet of paper beside the cockpit, in the order of the A320 normal procedures.
 // Each phase has the steps to do (where, what - written for someone new to the aircraft) and then its normal
 // checklist (standard item / response). Steps tick themselves when the aircraft is really in that state, the
@@ -24,7 +24,7 @@ const PHASES = [
     ],
     check: [['GEAR PINS & COVERS', 'REMOVED'], ['FUEL QUANTITY', '___ KG'], ['SEAT BELTS', 'ON', (v) => v('signsIntLt.seatBelts') === 0], ['ADIRS', 'NAV', (v) => [1, 2, 3].every((i) => v('adirs.irSel' + i) === 1)], ['BARO REF', '___ SET (BOTH)']] },
 
-  { name: 'BEFORE START', note: `Doors closed, start-up approved by ${PLACE.ground} (${PLACE.freq.ground}).`,
+  { name: 'BEFORE START', get note() { return `Doors closed, start-up approved by ${PLACE.ground} (${PLACE.freq.ground}).`; },
     steps: [
       ['ovhd', 'EXT LT', 'BEACON: ON (red flashing light: engines about to start, stay clear).', (v) => v('extLt.beacon') === 0],
       ['ped', 'PARKING BRK', 'Parking brake handle: ON.', (v) => !!v('parkBrake.handle')],
@@ -51,7 +51,7 @@ const PHASES = [
     ],
     check: [['ANTI ICE', 'AS RQRD'], ['ECAM STATUS', 'CHECKED'], ['PITCH TRIM', '___ %'], ['RUDDER TRIM', 'ZERO']] },
 
-  { name: 'TAXI', note: `Taxi clearance from ${PLACE.ground}.`,
+  { name: 'TAXI', get note() { return `Taxi clearance from ${PLACE.ground}.`; },
     steps: [
       ['ovhd', 'EXT LT', 'NOSE: TAXI. RWY TURN OFF: ON.', (v) => v('extLt.nose') === 1 && v('extLt.rwyTurnOff') === 0],
       ['main', 'AUTO BRK', 'AUTO BRK: MAX (for a rejected take-off).', (v) => !!v('gearBrake.abrkMAX')],
@@ -60,7 +60,7 @@ const PHASES = [
     ],
     check: [['FLIGHT CONTROLS', 'CHECKED (BOTH)'], ['FLT INST', 'CHECKED (BOTH)'], ['BRIEFING', 'CONFIRMED'], ['FLAP SETTING', 'CONF ___ (BOTH)', (v) => (v('flaps.lever') ?? 0) >= 1], ['RADAR & PRED W/S', 'ON & AUTO'], ['ENG MODE SEL', 'AS RQRD'], ['ECAM MEMO', 'T.O NO BLUE']] },
 
-  { name: 'LINE-UP', note: `Cleared by ${PLACE.tower} (${PLACE.freq.tower}) to line up.`,
+  { name: 'LINE-UP', get note() { return `Cleared by ${PLACE.tower} (${PLACE.freq.tower}) to line up.`; },
     steps: [
       ['ped', 'ATC / TCAS', 'XPDR: AUTO. TCAS: TA/RA.', (v) => v('atc.xpdrMode') >= 1 && v('atc.tcasMode') === 2],
       ['ovhd', 'EXT LT', 'STROBE: ON. LAND L and LAND R: ON. NOSE: T.O.', (v) => v('extLt.strobe') === 0 && v('extLt.landL') === 0 && v('extLt.landR') === 0 && v('extLt.nose') === 0],
@@ -97,7 +97,7 @@ const PHASES = [
     ],
     check: [['APU BLEED', 'ON'], ['ENGINES', 'OFF', (v) => !v('engPanel.master1') && !v('engPanel.master2')], ['SEAT BELTS', 'OFF', (v) => v('signsIntLt.seatBelts') === 1], ['EXT LT', 'AS RQRD'], ['FUEL PUMPS', 'OFF'], ['PARK BRK & CHOCKS', 'AS RQRD']] },
 
-  { name: 'RADIO CALLS', note: `Hold SPACE to talk on the frequency your RMP is tuned to (VHF 1: Ground ${PLACE.freq.ground}; press TRANSFER for Tower ${PLACE.freq.tower}). Any airline and number works as a callsign. Wrong readbacks get corrected; Ground and Tower also call you on their own.`, steps: [], check: [], get calls() { return CALLS; } },
+  { name: 'RADIO CALLS', get note() { return `Hold SPACE to talk on the frequency your RMP is tuned to (VHF 1: Ground ${PLACE.freq.ground}; press TRANSFER for Tower ${PLACE.freq.tower}). Any airline and number works as a callsign. Wrong readbacks get corrected; Ground and Tower also call you on their own.`; }, steps: [], check: [], get calls() { return CALLS; } },
   { name: 'SECURING THE AIRCRAFT', note: 'Leaving the aircraft.',
     steps: [
       ['ovhd', 'ADIRS', 'IR 1, 2 and 3: OFF.', (v) => [1, 2, 3].every((i) => v('adirs.irSel' + i) === 0)],
@@ -107,16 +107,17 @@ const PHASES = [
 ];
 
 // radio calls you can make (hold SPACE): [station, what to say] - worded for the airport in use
+let CALLS; onAirport(() => {   // again on coming to another airport
 const US = PLACE.style === 'us', SIN = PLACE.icao === 'WSSS', CS = US ? 'JetBlue 245' : SIN ? 'Singapore 245' : 'Indigo 245', RW = DEP[0], RWS = RW.replace(/^0/, 'zero ').replace(/L$/, ' left').replace(/R$/, ' right').replace(/C$/, ' center');
-const GF = PLACE.freq.ground.padEnd(7, '0'), TF = PLACE.freq.tower.padEnd(7, '0'), DEST = US ? 'Boston' : SIN ? 'Hong Kong' : 'Mumbai', PRS = US ? 'altimeter' : 'QNH';
+const GF = PLACE.freq.ground.padEnd(7, '0'), TF = PLACE.freq.tower.padEnd(7, '0'), DEST = US ? (PLACE.icao === 'KBOS' ? 'Miami' : 'Boston') : SIN ? 'Hong Kong' : 'Mumbai', PRS = US ? 'altimeter' : 'QNH';
 const OWN = STANDS.find((s) => s.id === OWN_STAND), GATE = SIN ? 'gate ' + OWN_STAND : (US ? 'gate ' : 'stand ') + (OWN?.num || OWN_STAND);
-const CALLS = [
+CALLS = [
   [`GROUND ${GF}`, `${PLACE.ground}, ${CS}, good morning  (first call: your callsign is kept for the flight)`],
   ['GROUND', `${PLACE.ground}, ${CS}, radio check ${PLACE.freq.ground}`],
   ['GROUND', `${CS}, request ${PRS}  /  request weather  /  request information`],
   ['GROUND', `${CS}, request time check`],
   ['GROUND', `${CS}, request clearance to ${DEST}  (or: ready to copy, then say the destination)`],
-  ['GROUND', `Read back the clearance: cleared to ${DEST}, ${US ? 'Kennedy 5 departure, maintain 5000' : PLACE.fixes[0] + ' 2 Alpha, runway ' + RWS + ', climb 4000 feet'}, squawk 4521, ${CS}`],
+  ['GROUND', `Read back the clearance: cleared to ${DEST}, ${US ? PLACE.sid + ' 5 departure, maintain 5000' : PLACE.fixes[0] + ' 2 Alpha, runway ' + RWS + ', climb 4000 feet'}, squawk 4521, ${CS}`],
   ['GROUND', `${CS}, request start up`],
   ['GROUND', `${CS}, ${GATE}, request push back  /  ready for push and start`],
   ['GROUND', `Read back: push back approved, facing (the way Ground says), ${CS}`],
@@ -141,6 +142,7 @@ const CALLS = [
   ['ANY', `Mayday mayday mayday, ${CS}, engine fire  (emergency)`],
   ['ANY', 'Thank you, good day  (sign-off after a handoff)'],
 ];
+});
 
 const CSS = `
 #cl-card{position:fixed;right:12px;top:52px;bottom:calc(70px + var(--bh,0px));width:min(400px,calc(100vw - 24px));z-index:6;display:none;flex-direction:column;

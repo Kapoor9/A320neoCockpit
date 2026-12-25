@@ -4,50 +4,26 @@
 //      airfield (flat grass, pavement) shows instead - the photogrammetry's lumpy ground, melted vehicles and
 //      half-aircraft are what made the airfield look uneven. Buildings (walls, roofs) of the photo mesh stay.
 import * as THREE from 'three';
-import { RUNWAYS, NET, APRONS, STANDS, BOUNDARY } from './airport.js';
+import { RUNWAYS, NET, APRONS, STANDS, BOUNDARY, ROADS, BUILDINGS } from './airport.js';
 import { OURS } from './terminals.js';
+import { afPixels, MASK_SPAN, MASK_N } from './masks.js';
 
-export const AF_SPAN = 12000, AF_MS = 2048;
+export const AF_SPAN = MASK_SPAN, AF_MS = MASK_N;
 let tex = null;
+// the airport as the plain data masks.js draws from
+export function maskData() {
+  const B = BUILDINGS, rects = !B ? [] : [[B.T3.c[0] - 300, B.T3.c[1] + 160, 600, 560], ...[...B.hangars, ...B.cargo].map(([e, n, w, d]) => [e - w / 2 - 20, n + d / 2 + 20, w + 40, d + 40]), [-2900, 1400, 200, 160]];   // Delhi: terminals, hangars, cargo, the fuel farm
+  return { runways: RUNWAYS.map((r) => ({ w: r.w, p80: r.P(-80), q80: r.P(r.len + 80), p60: r.P(-60), q60: r.P(r.len + 60) })), edges: NET.edges.map((e) => ({ k: e.kind, pts: e.pts })), aprons: APRONS, boundary: BOUNDARY, roads: ROADS.map((r) => ({ pts: r.pts, w: r.w })), rects,
+    stands: STANDS.map((s) => ({ stop: s.stop, hdg: s.hdg, laneAt: s.laneAt })), ours: OURS && { polys: OURS.polys, stands: OURS.stands.map((s) => s.stop) } };
+}
+export const canvasCtx = (w, h) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; return cv.getContext('2d', { willReadFrequently: true }); };
 export function airfieldMask() {
   if (tex) return tex;
-  const MS = AF_MS, SPAN = AF_SPAN;
-  const X = (e) => ((e + SPAN / 2) / SPAN) * MS, Y = (n) => ((SPAN / 2 - n) / SPAN) * MS, S = MS / SPAN;
-  const layer = (draw, blur) => {
-    const cv = document.createElement('canvas'); cv.width = cv.height = MS; const c = cv.getContext('2d');
-    c.fillStyle = '#000'; c.fillRect(0, 0, MS, MS); c.strokeStyle = c.fillStyle = '#fff'; c.lineCap = 'round'; c.lineJoin = 'round';
-    if (blur) c.filter = `blur(${blur}px)`;
-    draw(c); return c.getImageData(0, 0, MS, MS).data;
-  };
-  const line = (c, pts, w) => { c.lineWidth = w * S; c.beginPath(); pts.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.stroke(); };
-  const poly = (c, P) => { c.beginPath(); P.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); };
-  const R = layer((c) => {
-    for (const r of RUNWAYS) line(c, [r.P(-80), r.P(r.len + 80)], r.w + 40);
-    for (const e of NET.edges) if (e.kind !== 'runway') line(c, e.pts, e.kind === 'stand' ? 46 : 40);
-    for (const P of APRONS) { poly(c, P); c.fill(); c.lineWidth = 20 * S; c.stroke(); }
-    for (const s of STANDS) { c.beginPath(); c.arc(X(s.stop[0]), Y(s.stop[1]), 40 * S, 0, Math.PI * 2); c.fill(); }
-  }, 0);
-  const G = layer((c) => { poly(c, BOUNDARY); c.fill(); c.lineWidth = 30 * S; c.stroke(); }, 4);
-  // B: stains where aircraft stand: drips under the gear and engines at each stop point, the lead-in track
-  const B = layer((c) => {
-    for (const st of STANDS) {
-      const h = ((st.hdg || 0) * Math.PI) / 180, fx = Math.sin(h), fy = Math.cos(h), rx = fy, ry = -fx;   // nose direction, right
-      const at = (a, r) => [st.stop[0] + fx * a + rx * r, st.stop[1] + fy * a + ry * r];
-      const blob = (p, rad, a) => { c.globalAlpha = a; c.beginPath(); c.arc(X(p[0]), Y(p[1]), Math.max(1.2, rad * S), 0, 7); c.fill(); };
-      blob(at(0, 0), 3, 0.7); blob(at(-12.6, 3.8), 4, 0.8); blob(at(-12.6, -3.8), 4, 0.8); blob(at(-9, 5.8), 4, 0.6); blob(at(-9, -5.8), 4, 0.6);
-      blob(at(-16, 9), 5, 0.35);   // by the fuel point on the wing
-      if (st.laneAt) { c.globalAlpha = 0.3; line(c, [st.laneAt, st.stop], 6); }
-    }
-    c.globalAlpha = 1;
-  }, 1.5);
-  // A: the terminal area we build ourselves (terminals.js): there everything of the photo mesh goes, buildings and parked aircraft too
-  const A = OURS && layer((c) => { for (const P of OURS.polys) { poly(c, P); c.fill(); c.lineWidth = 110 * S; c.stroke(); } for (const s of OURS.stands) { c.beginPath(); c.arc(X(s.stop[0]), Y(s.stop[1]), 95 * S, 0, 7); c.fill(); } }, 0);
-  const out = new Uint8Array(MS * MS * 4);
-  for (let i = 0; i < MS * MS; i++) { out[i * 4] = R[i * 4]; out[i * 4 + 1] = G[i * 4]; out[i * 4 + 2] = B[i * 4]; out[i * 4 + 3] = A ? A[i * 4] : 0; }
-  tex = new THREE.DataTexture(out, MS, MS, THREE.RGBAFormat); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+  tex = new THREE.DataTexture(afPixels(maskData(), canvasCtx), AF_MS, AF_MS, THREE.RGBAFormat); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
   tex.flipY = false; tex.needsUpdate = true;
   return tex;
 }
+export function setAirfieldMask(px) { airfieldMask(); tex.image.data = px; tex.needsUpdate = true; }   // another airport's (masksWorker.js)
 // GLSL: x = east, z = -north. (getImageData rows run north to south, so row 0 is the north edge.)
 export const AF_GLSL = /* glsl */`
 uniform sampler2D afMask, aoTex; uniform mat4 aoInv; uniform float aoK; uniform vec4 aoBox;

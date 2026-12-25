@@ -93,7 +93,8 @@ export class Nav {
     }
     const inbound = bearing(this.lat, this.lon, ap.lat, ap.lon);
     let rw = rwId ? ap.rw.find((r) => r.id === rwId) : this.pickRunway(ap, inbound); if (!rw) rw = this.pickRunway(ap, inbound);
-    const thr = rw.dth ? dest(rw.lat, rw.lon, rw.crs, rw.dth) : [rw.lat, rw.lon];
+    let HR = null; if (ap.icao === PLACE.icao) try { HR = homeRunway(rw.id); } catch (e) { /* not one of ours */ }
+    const thr = HR ? [HR.lat, HR.lon] : rw.dth ? dest(rw.lat, rw.lon, rw.crs, rw.dth) : [rw.lat, rw.lon];
     const faf = dest(thr[0], thr[1], wrap(rw.crs + 180), 10 * NM), iaf = dest(thr[0], thr[1], wrap(rw.crs + 180), 25 * NM);
     const wps = [];
     const total = dist(this.lat, this.lon, iaf[0], iaf[1]), n = Math.max(1, Math.round(total / 250000));
@@ -101,8 +102,15 @@ export class Nav {
     wps.push({ name: 'IAF', lat: iaf[0], lon: iaf[1] }, { name: 'FAF', lat: faf[0], lon: faf[1] }, { name: 'RW' + rw.id, lat: thr[0], lon: thr[1], rwy: true });
     this.plan = { dest: ap, rw, from: [this.lat, this.lon], wps };
     this.leg = 0;
-    this.ils = { id: rw.id, apt: ap.icao, lat: thr[0], lon: thr[1], crs: rw.crs, len: rw.len, elev: ap.elev };
+    this.ils = HR ? { ...HR, apt: ap.icao } : { id: rw.id, apt: ap.icao, lat: thr[0], lon: thr[1], crs: rw.crs, len: rw.len, elev: ap.elev };
     return this.plan;
+  }
+  // the airport you are coming to is the map's middle now: its own runway ends and ILS, exactly where they are drawn
+  rehome(icao) {
+    this.gamma = 0; const P = this.plan; if (!P || P.dest.icao !== icao || !P.rw) { if (!P) this.ils = homeRunway(ARR[0]); return; }
+    let I; try { I = homeRunway(P.rw.id); } catch (e) { return; } if (!I) return; const [faf, iaf] = [10, 25].map((d) => dest(I.lat, I.lon, wrap(I.crs + 180), d * NM));
+    for (const w of P.wps) { if (w.rwy) { w.lat = I.lat; w.lon = I.lon; } else if (w.name === 'FAF') [w.lat, w.lon] = faf; else if (w.name === 'IAF') [w.lat, w.lon] = iaf; }
+    if (this.ils && this.ils.apt === icao) this.ils = { ...I, apt: icao, id: this.ils.id === P.rw.id ? P.rw.id : this.ils.id, home: true };
   }
   clearPlan() { this.plan = null; this.leg = 0; this.ils = homeRunway(ARR[0]); }
   tuneIls(apIcao, rwId) {

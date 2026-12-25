@@ -9,7 +9,7 @@ import { worldMaterial } from './shade.js';
 
 export class ApronProps {
   constructor(world) {
-    this.world = world; this.socks = [];
+    this.world = world; world.scene.add((this.group = new THREE.Group())); this.socks = [];
     const poleM = worldMaterial({ name: 'windsock pole', frag: 'alb = vec3(0.55, 0.56, 0.57); rough = 0.4;' });
     const sockM = worldMaterial({ name: 'windsock', side: THREE.DoubleSide, varyings: 'varying vec2 vUv;', vert: 'vUv = uv;',
       frag: `float b = floor(vUv.y * 5.0); alb = mod(b, 2.0) < 0.5 ? vec3(0.95, 0.32, 0.06) : vec3(0.88, 0.88, 0.86); rough = 0.8;
@@ -27,7 +27,7 @@ export class ApronProps {
       // uv.y along the length for the stripes
       const pos = sock.geometry.attributes.position, uv = sock.geometry.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setY(i, pos.getX(i) / 3.6);
       this.socks.push({ swing, sock, base: sock.geometry.attributes.position.array.slice(), phase: Math.random() * 10 });
-      world.scene.add(g);
+      this.group.add(g);
     }
     this.vdgs = this.buildVdgs();
   }
@@ -44,7 +44,7 @@ export class ApronProps {
     g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 7, 8).translate(0, 3.5, 0), caseM));
     g.add(new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.2, 0.4).translate(0, 8.0, 0), caseM));
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.95), mat); screen.position.set(0, 8.0, 0.21); g.add(screen);
-    this.world.scene.add(g);
+    this.group.add(g);
     return { st, cv, ctx: cv.getContext('2d'), tex, fx, fy, last: '' };
   }
   drawVdgs() {

@@ -147,7 +147,8 @@ export class Ownship {
   }
   stopTug(msg) { this.tug = null; this.u = 0; if (msg) this.say(msg); }
   // ------------------------------------------------------------------ one step
-  step(dt) {
+  // quick: one of several steps in one picture (the simulation running faster): what is only seen or felt waits for the last
+  step(dt, quick = false) {
     this.t += dt;
     if (this.lev) { const L = this.lev; L.held += dt;
       if (L.to != null) {   // a run to a stop (ground Q, air A to CL): moves while held, rests there
@@ -188,14 +189,15 @@ export class Ownship {
     }
     // where on the Earth; the ground level near the destination (its elevation); the autopilot for the next frame
     const I2 = fm.info(); this.nav.step(dt, I2.vel);
+    { const a = this.world.sunAt, N = this.nav; if (!I2.onGround && (!a || Math.abs(N.lat - a[0]) + Math.abs(N.lon - a[1]) > 1.2)) this.world.sunFrom(N.lat, N.lon, N.gamma); }   // the sun moves as you cross the country
     const P = this.nav.plan, near = P && dist(this.nav.lat, this.nav.lon, P.dest.lat, P.dest.lon) < 30000;
     const gy = near ? ((P.dest.elev ?? 0) - this.elev) / 3.28084 : this.nav.ils && !this.nav.ils.home && dist(this.nav.lat, this.nav.lon, this.nav.ils.lat, this.nav.ils.lon) < 30000 ? ((this.nav.ils.elev ?? 0) - this.elev) / 3.28084 : 0;
     if (I2.onGround) this.groundY = this.groundY; else this.groundY += Math.max(-dt * 20, Math.min(dt * 20, gy - this.groundY));
     this.groundFt = this.groundY * 3.28084;
     this.ap.update(dt, I2, this.nav, I2.onGround);
-    { const pp = fm.pose(); this.world.photo?.follow(this.nav, pp.e, pp.n); }
+    if (!quick) { const pp = fm.pose(); this.world.photo?.follow(this.nav, pp.e, pp.n); }
     if (fm.crashed && !this.crashSaid) { this.crashSaid = true; this.say(fm.crashed + ' Press Shift+R or the Reset button to start again at the gate.'); }
-    this.feel(dt, onRwy);
+    if (quick) return; this.feel(dt, onRwy);
     this.sync();
   }
   // where to start: 'gate' (cold & dark, parked), 'runway' (lined up on the departure runway, engines running,
@@ -230,6 +232,12 @@ export class Ownship {
     }
     this.m = this.fm.mainGear(); this.hdg = this.fm.info().hdg; this.u = 0; this.groundY = 0;
     const pp = this.fm.pose(); this.nav.place(pp.e, pp.n); this.ap.reset();
+  }
+  // another airport has become the middle of the map (handover.js): the aircraft carried over into its frame, M: how the
+  // points, directions and attitudes turn. Nothing changes for you
+  moveFrame(M) {
+    const fm = this.fm, p = fm.pos, [n, e] = M.map(p[0], p[1]), [vn, ve] = M.vec(fm.vel[0], fm.vel[1]); fm.pos = [n, e, p[2] - M.dy]; fm.vel[0] = vn; fm.vel[1] = ve; fm.q = M.quat(fm.q); if (fm.wind) { const [a, b] = M.vec(fm.wind[0], fm.wind[1]); fm.wind = [a, b, fm.wind[2] || 0]; }
+    this.elev = PLACE.elev ?? 13; this.groundY += M.dy; this.groundFt = this.groundY * 3.28084; this.stand = STANDS.find((s) => s.id === OWN_STAND); this._vis = null; const I = fm.info(); this.m = fm.mainGear(); this.hdg = I.hdg;
   }
   // what you feel and hear: a shake that grows with speed on the ground (runway smoother than taxiways), a kick at
   // touchdown, buffet near the stall and with speed brakes or the gear in transit; tyre rumble, light thumps, wind
@@ -354,41 +362,25 @@ export class Ownship {
   // ------------------------------------------------------------------ the small ground panel
   makeHud() {
     const d = document.createElement('div'); d.id = 'gnd-hud';
-    d.style.cssText = 'position:fixed;right:12px;top:64px;z-index:5;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px/1.45 system-ui,sans-serif;padding:8px 11px;border-radius:8px;min-width:190px;pointer-events:auto;user-select:none';
-    d.innerHTML = '<div id="gnd-v" style="font:600 13px system-ui"></div><div id="gnd-s"></div><div id="gnd-m" style="color:#ffd27a;max-width:260px"></div><div id="gnd-k" style="opacity:.75;margin-top:4px;cursor:pointer">Keys ▸</div><div id="gnd-h" style="display:none;opacity:.85">1 cockpit · 2 / 3 left windows · 4 / 5 right windows · C drone<br>V mouse sidestick (on / off) · arrow keys stick (up = nose up)<br>Q / A thrust levers · on the ground hold Q: 25 % → 45 % → FLX (release between), double-tap Q: 45 % / TOGA · in the air hold A: back to CL · hold R: max reverse (release: idle)<br>F / Shift+F flaps down / up · G gear · S / Shift+S speed brake out / in · / ground spoilers arm<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full) · Shift+B parking brake<br>Z / X steer, rudder (hold) · P push-back<br>SPACE talk to ATC · Shift+R back to the gate</div><div style="margin-top:5px;display:flex;gap:6px"><button id="gnd-r1" style="font:11px system-ui">Reset to gate</button><button id="gnd-r3" style="font:11px system-ui">On runway</button><button id="gnd-r2" style="font:11px system-ui">Start on final</button></div>';
+d.innerHTML = '<div id="gnd-v"><div><span>Speed</span><b></b></div><div><span>Altitude</span><b></b></div><div><span>Climb</span><b></b></div><div><span>Heading</span><b></b></div></div><div id="gnd-s"></div><div id="gnd-k">Show keys</div><div id="gnd-h" style="display:none">1 cockpit, 2 / 3 left windows, 4 / 5 right windows, C drone<br>V mouse sidestick (on / off), arrow keys stick (up = nose up)<br>Q / A thrust levers, on the ground hold Q: 25 % → 45 % → FLX (release between), double-tap Q: 45 % / TOGA, in the air hold A: back to CL, hold R: max reverse (release: idle)<br>F / Shift+F flaps down / up, G gear, S / Shift+S speed brake out / in, / ground spoilers arm<br>hold Shift brakes (harder the longer you hold, ~3.5 s to full), Shift+B parking brake<br>Z / X steer, rudder (hold), P push-back<br>SPACE talk to ATC, Shift+R back to the gate</div>'; this.cells = [...d.querySelectorAll('#gnd-v b')];
+    this.toast = document.createElement('div'); this.toast.id = 'toast'; this.toast.setAttribute('role', 'status'); document.body.appendChild(this.toast);
     document.body.appendChild(d);
-    // out of the way of the bottom bar: top right, below the aircraft-state buttons; drag the grip to move it anywhere
-    // (remembered), click the grip's arrow to fold it down to one line
-    const grip = document.createElement('div'); grip.title = 'Drag to move · click the arrow to fold';
-    grip.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin:-4px -4px 3px;padding:0 2px;cursor:grab;opacity:.6;font:11px system-ui;letter-spacing:2px';
-    grip.innerHTML = '<span>⋮⋮</span><span id="gnd-fold" style="cursor:pointer;padding:0 4px;letter-spacing:0">▾</span>'; d.prepend(grip);
-    const body = [...d.children].filter((c) => c !== grip && c.id !== 'gnd-v');
-    const fold = (on) => { body.forEach((c) => (c.style.display = on ? 'none' : (c.id === 'gnd-h' ? 'none' : ''))); grip.querySelector('#gnd-fold').textContent = on ? '▸' : '▾'; try { localStorage.setItem('a320-hud-fold', on ? '1' : '0'); } catch (e) { /* no storage */ } };
-    grip.querySelector('#gnd-fold').onclick = (e) => { e.stopPropagation(); fold(grip.querySelector('#gnd-fold').textContent === '▾'); };
-    try { if (localStorage.getItem('a320-hud-fold') === '1') fold(true); const p = JSON.parse(localStorage.getItem('a320-hud-pos') || 'null'); if (p) { d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.style.right = 'auto'; } } catch (e) { /* no storage */ }
-    grip.addEventListener('pointerdown', (e) => {
-      if (e.target.id === 'gnd-fold') return; e.preventDefault(); e.stopPropagation(); grip.setPointerCapture(e.pointerId);
-      const r = d.getBoundingClientRect(), ox = e.clientX - r.left, oy = e.clientY - r.top; grip.style.cursor = 'grabbing';
-      const mv = (ev) => { const x = Math.max(0, Math.min(innerWidth - r.width, ev.clientX - ox)), y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - oy)); d.style.left = x + 'px'; d.style.top = y + 'px'; d.style.right = 'auto'; };
-      const up = () => { grip.removeEventListener('pointermove', mv); grip.style.cursor = 'grab'; try { localStorage.setItem('a320-hud-pos', JSON.stringify({ x: parseInt(d.style.left), y: parseInt(d.style.top) })); } catch (er) { /* no storage */ } };
-      grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up, { once: true });
-    });
-    d.querySelector('#gnd-k').onclick = () => { const h = d.querySelector('#gnd-h'); h.style.display = h.style.display === 'none' ? 'block' : 'none'; };
-    d.querySelector('#gnd-r1').onclick = () => this.resetTo('gate'); d.querySelector('#gnd-r2').onclick = () => this.resetTo('final'); d.querySelector('#gnd-r3').onclick = () => this.resetTo('runway');
+    d.querySelector('#gnd-k').onclick = () => { const h = d.querySelector('#gnd-h'), on = h.style.display === 'none'; h.style.display = on ? 'block' : 'none'; d.querySelector('#gnd-k').textContent = on ? 'Hide keys' : 'Show keys'; };
+    for (const t of ['pointerdown', 'wheel', 'dblclick']) d.addEventListener(t, (e) => e.stopPropagation());
     addEventListener('keydown', (e) => { if (e.key === 'R' && e.shiftKey && !this.world.drone?.active && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName)) this.resetTo('gate'); });
     return d;
   }
-  say(msg) { this.msg = msg; this.msgT = this.t; this.hud.querySelector('#gnd-m').textContent = msg; }
+  say(msg) { this.msg = msg; this.msgT = this.t; this.toast.textContent = msg; this.toast.classList.add('on'); clearTimeout(this._tt); this._tt = setTimeout(() => this.toast.classList.remove('on'), Math.max(6000, msg.length * 75)); }
   showHud() {
     if (!this.hud || (this.t - (this._hudT || -1) < 0.15)) return; this._hudT = this.t;
     const gs = Math.abs(this.u) * KT, park = !!this.sim.val('parkBrake.handle');
     const I = this.fm.info();
-    this.hud.querySelector('#gnd-v').textContent = I.onGround && I.ias < 40 ? `GS ${gs.toFixed(0)} kt · HDG ${String(Math.round(this.hdg) % 360).padStart(3, '0')}°`
-      : `IAS ${I.ias.toFixed(0)} kt · ALT ${Math.round(I.alt / 10) * 10} ft · V/S ${Math.round(I.vs / 50) * 50} · HDG ${String(Math.round(I.hdg) % 360).padStart(3, '0')}°`;
+    const slow = I.onGround && I.ias < 40, C = [slow ? gs.toFixed(0) : I.ias.toFixed(0), Math.round(I.alt / 10) * 10, Math.round(I.vs / 50) * 50 || 0, String(Math.round(slow ? this.hdg : I.hdg) % 360).padStart(3, '0')];
+    C.forEach((v, i) => { v = String(v); if (this.cells[i].textContent !== v) this.cells[i].textContent = v; });
     const steer = this.steeringAvailable() ? `steer ${this.steer > 0.5 ? 'R' : this.steer < -0.5 ? 'L' : ''}${Math.abs(Math.round(this.steer))}°` : 'no nose-wheel steering (yellow hyd / A-SKID)';
     const conf = ['0', '1+F', '2', '3', 'FULL'][Math.round(I.flaps)] + (Math.abs(I.flaps - Math.round(I.flaps)) > 0.02 ? '…' : ''), gr = I.gear > 0.99 ? 'gear DN' : I.gear < 0.01 ? 'gear UP' : 'gear …';
-    this.hud.querySelector('#gnd-s').textContent = I.onGround ? `${park ? 'PARK BRAKE' : this.brake > 0.1 ? 'BRAKES' : 'brakes off'} · ${this.tug ? 'tug pushing' : steer} · flaps ${conf}`
-      : `flaps ${conf} · ${gr}${I.spoil > 0.05 ? ' · SPEED BRK' : ''} · pitch ${I.pitch.toFixed(0)}° bank ${I.roll.toFixed(0)}°${I.stall ? ' · STALL' : ''}`;
-    if (this.msg && this.t - this.msgT > 12) { this.msg = null; this.hud.querySelector('#gnd-m').textContent = ''; }
+    this.hud.querySelector('#gnd-s').textContent = I.onGround ? `${park ? 'Parking brake on' : this.brake > 0.1 ? 'Braking' : 'Brakes off'}, ${this.tug ? 'tug pushing' : steer}, flaps ${conf}`
+      : `Flaps ${conf}, ${gr}${I.spoil > 0.05 ? ', speed brake' : ''}, pitch ${I.pitch.toFixed(0)}°, bank ${I.roll.toFixed(0)}°${I.stall ? ', STALL' : ''}`;
+    if (this.msg && this.t - this.msgT > 12) this.msg = null;
   }
 }

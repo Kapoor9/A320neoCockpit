@@ -4,9 +4,10 @@
 // station's voice over the radio. While you and the controller talk, the other traffic on that frequency waits, and
 // it carries on ~1.5 s after the exchange. If the microphone cannot be used, SPACE opens a box to type the call.
 import { AtcBrain } from './atcBrain.js';
+import { AtcGen } from './atcPhrases.js';
 import { STATIONS, voiceState } from './radio.js';
 import { plain } from './atcPhrases.js';
-import { PLACE, STANDS, OWN_STAND } from '../world/airport.js';
+import { PLACE, FLOW, STANDS, OWN_STAND } from '../world/airport.js';
 import { Control } from './control.js';
 import { U } from '../world/shade.js';
 import { RAIN_U } from '../world/weather.js';
@@ -51,6 +52,11 @@ export class AtcPilot {
     if (!this.b) { this.ctl = new Control(t, this.radio.gen, () => this.env()); this.radio.ctl = this.ctl; this.b = new AtcBrain(this.radio.gen, this.ctl); } return this.b; }
   // the weather as the controllers read it out: the wind that blows, the rain that falls
   env() { const w = this.world.weather, c = w?.cur || {}; return { from: w?.windFrom ?? 300, kt: w?.windKt ?? 8, gust: c.gust ?? 2, vis: c.fog ? c.fog : w?.rainVis || c.vis || 20, base: c.base ?? 1200, mmh: RAIN_U.mmh.value, wet: U.wet.value }; }
+  // another airport ahead (handover.js): its controllers, who know you by your callsign as an arrival
+  turn() {
+    this.home = STANDS.find((s) => s.id === OWN_STAND); const old = this.b; this.b = null; this.ctl = null; const r = this.radio; if (!r) return; r.flow = FLOW; r.gen = new AtcGen(FLOW); r.ctl = null; this.primed = null;
+    const b = this.brain; if (!b) return; const f = b.fresh(); Object.assign(f, { cs: old?.f.cs || null, greet: old?.f.greet, dest: old?.f.dest, clr: true, pushOk: true, taxiOk: true, startup: true, phase: 'departed', air: true, stn: 'approach' }); b.f = f; b.save(); this.show(); this.tellEars();
+  }
   newFlight() { this.b?.reset(); this.show(); this.tellEars(); }
 
   // ---------------------------------------------------------------- speech recognition worker
@@ -201,8 +207,8 @@ export class AtcPilot {
   // ---------------------------------------------------------------- on-screen strip: frequency, callsign, last calls
   show(ch = this.txStation()) {
     const name = { ground: PLACE.ground, tower: PLACE.tower, approach: PLACE.departure }[ch.pos] || '';
-    this.hud.querySelector('.fq').textContent = `${ch.name} ${ch.f || ''}${name ? ' · ' + name : ''}`;
-    this.hud.querySelector('.cs').textContent = (this.b?.callsign ? '· ' + this.b.callsign : '· SPACE to talk') + (this.pro?.state === 'loading' ? ` · better hearing ${this.pro.pct}%` : '');
+    this.hud.querySelector('.fq').textContent = `${ch.name} ${ch.f || ''}${name ? '  ' + name : ''}`;
+    this.hud.querySelector('.cs').textContent = (this.b?.callsign ? this.b.callsign : 'Hold Space to talk') + (this.pro?.state === 'loading' ? ` · better hearing ${this.pro.pct}%` : '');
   }
   say(who, text) {
     const lines = this.hud.querySelector('.lines'), d = document.createElement('div'); d.className = who;

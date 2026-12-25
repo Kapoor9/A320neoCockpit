@@ -6,11 +6,13 @@
 // pulled back while the stand is empty; your own bridge gets the fixed corridor that joins it to the building.
 import * as THREE from 'three';
 import { TERMINALS } from './apt/terminals.js';
-import { STANDS, OWN_STAND, APT } from './airport.js';
+import { STANDS, OWN_STAND, APT, TERMINAL, onAirport } from './airport.js';
 import { worldMaterial } from './shade.js';
 
-const T = TERMINALS[APT] || null, H0 = 11.4, H1 = 20.5;   // m: roof of the gate level, roof of the halls
-export const POLYS = T ? T.polys.map(([lv, f]) => { const p = []; for (let i = 0; i < f.length; i += 2) p.push([f[i], f[i + 1]]);
+let T = null; const H0 = 11.4, H1 = 20.5;   // m: roof of the gate level, roof of the halls
+export let POLYS = [], LAND = null, OURS = null, TOWER_AT = null;
+let LAND_CCW = false, ROT = 0.52, TOWER_H = 78;
+const polysOf = () => T ? T.polys.map(([lv, f]) => { const p = []; for (let i = 0; i < f.length; i += 2) p.push([f[i], f[i + 1]]);
   let a = 0; p.forEach((q, i) => { const r = p[(i + 1) % p.length]; a += q[0] * r[1] - r[0] * q[1]; }); if (a < 0) p.reverse(); return { lv, p }; }) : [];   // counter-clockwise seen from above
 const inside = (p, x, y) => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; };
 export const inTerminal = (e, n) => POLYS.some((P) => !P.lv && inside(P.p, e, n));
@@ -20,8 +22,12 @@ function wallAhead(o, d, max = 90) { let best = max; for (const P of POLYS) if (
 // the land side (between the terminals), and the whole terminal area: there the photo scenery's half-melted buildings and
 // aircraft are cut away and these stand instead (photo.js, airfieldMask.js)
 const pairs = (f) => { const p = []; for (let i = 0; i < f.length; i += 2) p.push([f[i], f[i + 1]]); return p; };
-export const LAND = T ? pairs(T.land) : null;
-export const OURS = T ? { polys: [LAND, ...POLYS.filter((P) => !P.lv).map((P) => P.p)], stands: STANDS.filter((s) => s.bridge) } : null;
+onAirport(() => {
+  T = TERMINAL || TERMINALS[APT] || null; POLYS = polysOf(); LAND = T?.land?.length > 5 ? pairs(T.land) : null;
+  OURS = T ? { polys: [...(LAND ? [LAND] : []), ...POLYS.filter((P) => !P.lv).map((P) => P.p)], stands: STANDS.filter((s) => s.bridge) } : null;
+  TOWER_H = APT === 'KJFK' ? 97 : 78; ROT = APT === 'KJFK' ? 0.52 : APT === 'WSSS' ? -1.16 : T?.parks?.[0]?.[5] ?? 0; TOWER_AT = T?.tower ? [...T.tower, TOWER_H + 4] : null;   // where the tower camera sits
+  LAND_CCW = !!LAND && LAND.reduce((s, q, i) => { const r = LAND[(i + 1) % LAND.length]; return s + q[0] * r[1] - r[0] * q[1]; }, 0) > 0;
+});
 const hash = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
 
 // ------------------------------------------------------------------ walls and roofs
@@ -84,7 +90,7 @@ function roofPlant() {
     for (let e = Math.min(...xs); e < Math.max(...xs); e += 13) for (let n = Math.min(...ys); n < Math.max(...ys); n += 13) { const h = hash(e, n); if (h > 0.42) continue; const x = e + h * 9, z = n + hash(n, e) * 9;
       if (![[-6, -6], [6, -6], [6, 6], [-6, 6]].every(([a, b]) => inside(p, x + a, z + b)) || (!lv && POLYS.some((Q) => Q.lv && inside(Q.p, x, z)))) continue; const big = h < 0.16; L.push([x, y, -z, big ? 7.5 : 3.2, big ? 2.5 : 1.5, big ? 2.8 : 2.4, h * 40]); } }
   const g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0); const m = new THREE.InstancedMesh(g, worldMaterial({ name: 'roof plant', varyings: 'varying vec3 vL;', vert: 'vL = position;', frag: 'alb = vec3(0.62, 0.63, 0.63) * (0.85 + 0.15 * n21(vW.xz)); rough = 0.5; if (abs(nrm.y) < 0.5) alb *= 0.62 + 0.38 * step(0.35, fract(vW.y * 7.0)) + 0.1 * step(abs(vL.x), 0.1); else alb *= mix(0.45, 1.0, step(0.32, length(vec2(fract(vL.x * 2.0) - 0.5, vL.z))));' }), L.length);
-  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0); const a = APT === 'KJFK' ? 0.52 : -1.16; L.forEach(([x, y, z, w, h, d, r], i) => m.setMatrixAt(i, M.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(Y, a + (r % 2 > 1 ? Math.PI / 2 : 0)), new THREE.Vector3(w, h, d)))); m.frustumCulled = false; return m;
+  const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0); const a = ROT; L.forEach(([x, y, z, w, h, d, r], i) => m.setMatrixAt(i, M.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(Y, a + (r % 2 > 1 ? Math.PI / 2 : 0)), new THREE.Vector3(w, h, d)))); m.frustumCulled = false; return m;
 }
 function carParks() {
   const g = new THREE.BoxGeometry(1, 1, 1); g.translate(0, 0.5, 0); const m = new THREE.InstancedMesh(g, worldMaterial({ name: 'car park', frag: `rough = 0.85; alb = vec3(0.56, 0.55, 0.53) * (0.88 + 0.12 * n21(vW.xz * 0.4 + vW.y));
@@ -92,9 +98,8 @@ function carParks() {
     else { vec2 c = vec2(vW.x * 0.87 + vW.z * 0.5, -vW.x * 0.5 + vW.z * 0.87), id = floor(c / vec2(2.7, 5.6)); vec2 q = fract(c / vec2(2.7, 5.6)); float car = band(q.x, 0.14, 0.86) * band(q.y, 0.1, 0.9) * step(0.45, h21(id)) * step(0.34, fract(c.y / 16.8)); alb = mix(alb * 0.6, vec3(0.08) + 0.7 * vec3(h21(id + 3.0)) * mix(vec3(1.0), vec3(1.0, 0.4, 0.3), step(0.85, h21(id + 5.0))), car); rough = mix(0.85, 0.35, car); }` }), T.parks.length);
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(); T.parks.forEach(([e, n, w, d, h, a], i) => m.setMatrixAt(i, M.compose(new THREE.Vector3(e, 0, -n), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), a), new THREE.Vector3(w, h, d)))); m.frustumCulled = false; return m;
 }
-export const TOWER_AT = T?.tower ? [...T.tower, (APT === 'KJFK' ? 97 : 78) + 4] : null;   // where the tower camera sits
 function tower() {
-  const g = new THREE.Group(), [e, n] = T.tower, H = APT === 'KJFK' ? 97 : 78, tm = worldMaterial({ name: 'tower', side: THREE.DoubleSide, uniforms: { hh: { value: H } }, decl: 'uniform float hh;',
+  const g = new THREE.Group(), [e, n] = T.tower, H = TOWER_H, tm = worldMaterial({ name: 'tower', side: THREE.DoubleSide, uniforms: { hh: { value: H } }, decl: 'uniform float hh;',
     frag: `alb = vec3(0.74, 0.73, 0.70) * (0.92 + 0.08 * n21(vec2(vW.y * 0.4, vW.x))); alb *= 0.9 + 0.1 * step(0.03, fract(vW.y / 4.0)); rough = 0.8;
       if (vW.y > hh - 13.0 && vW.y < hh - 7.0 && abs(nrm.y) < 0.8) { vec3 vv = normalize(camPos - vW), rv = reflect(-vv, nrm); alb = vec3(0.03, 0.045, 0.045); rough = 0.08; emis = (rv.y > 0.0 ? skyRad(rv) : gndCol) * (0.12 + 0.6 * pow(1.0 - max(dot(nrm, vv), 0.0), 4.0)) + vec3(0.25, 0.32, 0.28) * 0.25 * night; }` });
   const lathe = new THREE.LatheGeometry([[5.2, 0], [4.4, 12], [4.2, H - 26], [7.5, H - 20], [8.6, H - 14], [8.6, H - 13], [10, H - 7], [10.6, H - 6.6], [10.6, H - 5.6], [6, H - 4], [6, H - 2.5], [0, H - 2.5]].map((p) => new THREE.Vector2(...p)), 28);
@@ -162,11 +167,15 @@ export class GateBridges {
 function landside() {
   const xs = LAND.map((q) => q[0]), ys = LAND.map((q) => q[1]), x0 = Math.min(...xs) - 8, y0 = Math.min(...ys) - 8, C = 4, W = Math.ceil((Math.max(...xs) + 8 - x0) / C), H = Math.ceil((Math.max(...ys) + 8 - y0) / C), d = new Uint8Array(W * H * 4);
   const seg = LAND.map((a, i) => { const b = LAND[(i + 1) % LAND.length], ex = b[0] - a[0], ey = b[1] - a[1]; return [a[0], a[1], ex, ey, ex * ex + ey * ey || 1]; });
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = x0 + (i + 0.5) * C, y = y0 + (j + 0.5) * C; let m = 1e9; for (const [ax, ay, ex, ey, l] of seg) { const t = Math.min(1, Math.max(0, ((x - ax) * ex + (y - ay) * ey) / l)), u = x - ax - ex * t, v = y - ay - ey * t, q = u * u + v * v; if (q < m) m = q; } const k = (j * W + i) * 4; d[k] = Math.min(255, Math.sqrt(m) * 3); d[k + 3] = 255; }
+  // distance to the outline (up to 85 m, all the picture can hold), edge by edge and only near it
+  const D = new Float32Array(W * H).fill(1e9), R = 86, cl = (v, m) => Math.max(0, Math.min(m, v));
+  for (const [ax, ay, ex, ey, l] of seg) { const i0 = cl(Math.floor((Math.min(ax, ax + ex) - R - x0) / C), W), i1 = cl(Math.ceil((Math.max(ax, ax + ex) + R - x0) / C), W), j0 = cl(Math.floor((Math.min(ay, ay + ey) - R - y0) / C), H), j1 = cl(Math.ceil((Math.max(ay, ay + ey) + R - y0) / C), H);
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) { const dx = x0 + (i + 0.5) * C - ax, dy = y0 + (j + 0.5) * C - ay, t = Math.min(1, Math.max(0, (dx * ex + dy * ey) / l)), u = dx - ex * t, v = dy - ey * t, q = u * u + v * v, k = j * W + i; if (q < D[k]) D[k] = q; } }
+  for (let k = 0; k < W * H; k++) { d[k * 4] = Math.min(255, Math.sqrt(D[k]) * 3); d[k * 4 + 3] = 255; }
   const tx = new THREE.DataTexture(d, W, H, THREE.RGBAFormat); tx.minFilter = tx.magFilter = THREE.LinearFilter; tx.needsUpdate = true;
   const tri = THREE.ShapeUtils.triangulateShape(LAND.map((q) => new THREE.Vector2(...q)), []), P = []; for (const t of tri) { const [a, b, c] = t.map((i) => LAND[i]), up = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0; for (const q of up ? [a, b, c] : [a, c, b]) P.push(q[0], 0.05, -q[1]); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  const a = APT === 'KJFK' ? 0.52 : -1.16, m = new THREE.Mesh(g, worldMaterial({ name: 'land side', polygonOffset: 1, uniforms: { dm: { value: tx }, db: { value: new THREE.Vector4(x0, y0, W * C, H * C) }, rot: { value: new THREE.Vector2(Math.cos(a), Math.sin(a)) } }, decl: 'uniform sampler2D dm; uniform vec4 db; uniform vec2 rot; float dE(vec2 p){ return texture2D(dm, (p - db.xy) / db.zw).r * 85.0; }', frag: /* glsl */`
+  const a = ROT, m = new THREE.Mesh(g, worldMaterial({ name: 'land side', polygonOffset: 1, uniforms: { dm: { value: tx }, db: { value: new THREE.Vector4(x0, y0, W * C, H * C) }, rot: { value: new THREE.Vector2(Math.cos(a), Math.sin(a)) } }, decl: 'uniform sampler2D dm; uniform vec4 db; uniform vec2 rot; float dE(vec2 p){ return texture2D(dm, (p - db.xy) / db.zw).r * 85.0; }', frag: /* glsl */`
     vec2 p = vec2(vW.x, -vW.z); float d = dE(p), fd = detailFade(p, 0.15), fm = detailFade(p, 0.5); vec2 q = vec2(p.x * rot.x - p.y * rot.y, p.x * rot.y + p.y * rot.x);
     vec3 asph = vec3(0.115, 0.115, 0.118) * (0.82 + 0.3 * n21(p * 0.07)) * (0.92 + 0.08 * n21(p * 3.0)), conc = vec3(0.42, 0.41, 0.39) * (0.9 + 0.1 * n21(p * 0.6)), green = vec3(0.075, 0.115, 0.04) * (0.7 + 0.6 * n21(p * 0.5)); rough = 0.9;
     // access roads on a 150 m grid between the car parks
@@ -191,7 +200,11 @@ function landTrees() {
   const trunk = new THREE.CylinderGeometry(0.16, 0.24, 4, 6); trunk.translate(0, 2, 0); const g = new THREE.BufferGeometry(), A = crown.index ? crown.toNonIndexed() : crown, B = trunk.toNonIndexed(); for (const n of ['position', 'normal']) { const u = A.attributes[n].array, v = B.attributes[n].array, w = new Float32Array(u.length + v.length); w.set(u); w.set(v, u.length); g.setAttribute(n, new THREE.BufferAttribute(w, 3)); }
   const m = new THREE.InstancedMesh(g, worldMaterial({ name: 'street trees', frag: 'float lf = n21(vW.xz * 2.3 + vW.y * 1.7); alb = vW.y < 2.9 ? vec3(0.16, 0.12, 0.09) : vec3(0.055, 0.095, 0.03) * (0.55 + 0.9 * lf); rough = 0.95; ao = 0.6 + 0.4 * smoothstep(3.0, 8.0, vW.y);' }), L.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0); L.forEach(([x, y, k], i) => m.setMatrixAt(i, M.compose(new THREE.Vector3(x, 0, -y), Q.setFromAxisAngle(Y, k * 9), new THREE.Vector3(k, k, k)))); m.frustumCulled = false; return m;
 }
-const LAND_CCW = LAND && LAND.reduce((s, q, i) => { const r = LAND[(i + 1) % LAND.length]; return s + q[0] * r[1] - r[0] * q[1]; }, 0) > 0;
 export function buildTerminals(grp) {
-  if (!T) return null; const w = new THREE.Mesh(wallGeometry(), wallMaterial()); w.name = 'terminals'; w.frustumCulled = false; const tw = tower(); grp.add(landside(), w, roofPlant(), carParks(), landTrees(), tw); return tw.userData.top;
+  for (const step of terminalSteps(grp)) step(); return grp.userData.tower;
+}
+// the same in pieces, each a few milliseconds (handover.js builds the airport ahead one piece a frame)
+export function terminalSteps(grp) {
+  if (!T) return []; const add = (f) => () => { const m = f(); if (m) grp.add(m); };
+  return [add(() => LAND && landside()), add(() => { const w = new THREE.Mesh(wallGeometry(), wallMaterial()); w.name = 'terminals'; w.frustumCulled = false; return w; }), add(roofPlant), add(carParks), add(() => LAND && landTrees()), add(() => { const tw = tower(); grp.userData.tower = tw.userData.top; return tw; })];
 }

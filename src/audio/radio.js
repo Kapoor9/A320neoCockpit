@@ -8,9 +8,9 @@
 // Each transmission gets its own radio sound: carrier hiss and squelch, band-limited overdriven voice, signal
 // strength, fading on weak signals, squelch tail.
 import { AtcGen, crewVoice, controllerVoices, plain } from './atcPhrases.js';
-import { FLOW, PLACE } from '../world/airport.js';
+import { FLOW, PLACE, onAirport } from '../world/airport.js';
 
-export const STATIONS = { [PLACE.freq.ground]: 'ground', [PLACE.freq.tower]: 'tower', [PLACE.freq.departure]: 'approach' };   // frequency (MHz, as the RMP shows it) -> position
+export let STATIONS; onAirport(() => { STATIONS = { [PLACE.freq.ground]: 'ground', [PLACE.freq.tower]: 'tower', [PLACE.freq.departure]: 'approach' }; });   // frequency (MHz, as the RMP shows it) -> position
 const rnd = (a, b) => a + Math.random() * (b - a);
 const TTS = new URL('../../vendor/tts/', import.meta.url).href;
 const [cg, ct, ca] = controllerVoices();

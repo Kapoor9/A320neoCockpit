@@ -193,7 +193,7 @@ function skyAt(az, el, out) {
 }
 
 // ------------------------------------------------------------------ the sun from the clock
-const tzOf = { KJFK: -5, WSSS: 8, VIDP: 5.5 };
+const tzOf = { WSSS: 8, VIDP: 5.5, KATL: -5, KSTL: -6, KMSP: -6, KDFW: -6, KIAH: -6, KDEN: -7, KPHX: -7, KLAX: -8, KSAN: -8, KSFO: -8, KPDX: -8, KSEA: -8 };   // (the others: US Eastern, -5)
 export function sunFromTime(latDeg, lonDeg, localHours, tz, date = new Date()) {
   const start = Date.UTC(date.getUTCFullYear(), 0, 0), doy = Math.floor((date.getTime() - start) / 864e5);
   const g = ((2 * Math.PI) / 365) * (doy - 1 + (localHours - 12) / 24);

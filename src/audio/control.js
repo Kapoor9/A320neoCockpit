@@ -5,9 +5,10 @@
 //  - the questions atcBrain.js asks before it answers you (is the runway free, who is ahead, which way to taxi...).
 import { AtcGen, crewVoice, dig, rwy, freq, S, GROUND, TOWER, DEPARTURE } from './atcPhrases.js';
 import { HOLD, Path, findRoute, routePts, entries, laneNodeOf, standOf, fwd, hdgOf, angDiff } from '../world/trafficSim.js';
-import { NET, STANDS, RUNWAYS, OWN_STAND, runwayEnd, runway, DEP, ARR, PLACE, routeNames, APT } from '../world/airport.js';
+import { NET, STANDS, RUNWAYS, OWN_STAND, runwayEnd, runway, DEP, ARR, PLACE, routeNames, APT, onAirport } from '../world/airport.js';
 
-const US = PLACE.style === 'us', NM = 1852, RAD = Math.PI / 180;
+let US; onAirport(() => { US = PLACE.style === 'us'; });
+const NM = 1852, RAD = Math.PI / 180;
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), pick = (a) => a[(Math.random() * a.length) | 0], chance = (p) => Math.random() < p;
 const NATO = Object.fromEntries('Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo Lima Mike November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-ray Yankee Zulu'.split(' ').map((w) => [w[0], w]));
 export const twy = (n) => S(/^[A-Z]{1,2}\d*$/.test(n) ? n.replace(/^([A-Z]+)(\d*)$/, (_, l, d) => [...l].map((c) => NATO[c]).join(' ') + (d ? ' ' + dig(d).slice(1, -1) : '')) : n.replace(/ (\d+)$/, (_, d) => ' ' + dig(d).slice(1, -1)));

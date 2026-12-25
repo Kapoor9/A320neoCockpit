@@ -14,6 +14,7 @@ let ownClose = 0; let taxiT = 0, waitT = 0, maxStuck = 0, maxQ = 0; const last =
 for (let i = 0; i * dt < T; i++) {
   const o2 = scen === 'rwy' && i * dt > T / 2 ? null : own; sim.step(dt, o2);
   for (const a of sim.ac) { const L = last.get(a.id); if (L && dist(L.m, a.m) > Math.max(1, a.v * dt * 1.6 + 0.3)) note('jump', `${a.state} ${dist(L.m, a.m).toFixed(1)}m`); if (L && Math.abs(angDiff(L.h, a.hdg)) > 4 && a.alt < 1) note('spin', `${a.state} ${angDiff(L.h, a.hdg).toFixed(0)}`); last.set(a.id, { m: [...a.m], h: a.hdg }); }
+  if (globalThis.process.env.TRACE && i % 600 === 0 && i * dt > +process.env.TRACE && i * dt < +process.env.TRACE + 900) console.log(Math.round(i * dt), sim.ac.filter((a) => a.state !== 'parked').map((a) => `#${a.id} ${a.state} v${a.v.toFixed(0)} s${a.s?.toFixed?.(0)}/${a.path?.len.toFixed(0)} why:${a.why?.id ? '#' + a.why.id : a.why} lock:${a.lock || ''} hold:${a.holdS?.toFixed(0) ?? ''} X:${(a.cross || []).map((c) => c.r.id + '@' + c.hold.toFixed(0) + '-' + c.clear.toFixed(0) + ':' + c.ok)}`).join('\n      '));
   if (i % 10) continue;
   const G = sim.ac.filter((a) => a.alt < 2 && a.state !== 'final' && a.state !== 'goaround'); maxQ = Math.max(maxQ, G.filter((a) => a.holding).length);
   for (const a of G) { if (a.state === 'parked' || a.state === 'dock') continue; taxiT++; if (a.v < 0.1) waitT++; maxStuck = Math.max(maxStuck, a.stuck);

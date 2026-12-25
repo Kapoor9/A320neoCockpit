@@ -1,6 +1,6 @@
 // A slide-out panel on the left edge with the essentials, so you can start, taxi and fly from a window seat (or any
 // view) without the cockpit: thrust levers, engine start, flaps, gear, speed brake, brakes, the exterior lights, the
-// mouse sidestick, the views and where to start. Every button works the real cockpit control (sim.set), so the
+// mouse sidestick. Every button works the real cockpit control (sim.set), so the
 // cockpit, the systems and the sounds follow exactly as if you'd used the switch itself.
 const CSS = `
 #fp-tab{position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:7;background:rgba(14,18,24,.86);color:#dfe6ee;border:1px solid #2c3644;border-left:none;
@@ -37,19 +37,7 @@ export function makeFlyPanel({ sim, systems, own, stick, drone }) {
   const section = (t) => { const h = document.createElement('h4'); h.textContent = t; p.appendChild(h); const r = document.createElement('div'); r.className = 'row'; p.appendChild(r); return r; };
   p.innerHTML = '<button class="close" title="Close (K)">✕</button>'; p.querySelector('.close').onclick = () => open(false);
 
-  // --- start position
-  let r = section('Start');
-  btn(r, 'At gate (cold & dark)', () => own.resetTo('gate'));
-  btn(r, 'On runway', () => own.resetTo('runway'));
-  btn(r, 'On final', () => own.resetTo('final'));
-
-  // --- view and flying
-  r = section('View & fly');
-  btn(r, 'Cockpit (1)', () => drone.view(1), () => !drone.active);
-  ['Left front (2)', 'Left wing (3)', 'Right front (4)', 'Right wing (5)'].forEach((n, i) => btn(r, n, () => drone.view(i + 2), () => drone.cab?.seat === i));
-  [['Follow (6)', 'chase'], ['Fly-by (7)', 'flyby'], ['Tower (8)', 'tower']].forEach(([n, m], i) => btn(r, n, () => drone.view(i + 6), () => drone.mode === m));
-  btn(r, 'Mouse sidestick (V)', () => stick.toggle(), () => stick.on);
-
+  let r;   // (where to start and the cameras are in the menu: menu.js)
   // --- thrust levers (degrees: IDLE 0, CL 22, FLX/MCT 33, TOGA 45; reverse below idle)
   r = section('Thrust');
   const thr = document.createElement('div'); thr.className = 'thr';

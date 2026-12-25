@@ -29,6 +29,8 @@ export class Traffic {
     this.acLights = L.build(); world.scene.add(this.acLights);
     this.cars = new Cars(world);
   }
+  // another airport: its own movements (the aircraft themselves are the same few models)
+  turn(parked) { this.sim = new TrafficSim({ n: N_AC, busy: parked.userData.stands || [] }); const C = this.cars; C.lanes = []; C.mesh.visible = C.lights.visible = false; C.gone = true; }
   get ac() { return this.sim.ac; }
   // own: your aircraft { p: nose wheel [e, n], hdg, alt (m above the ground), onGround }
   step(dt, own) { this.t += dt; if (!this.replay) this.sim.step(dt, own); this.draw(); this.cars.step(dt); }

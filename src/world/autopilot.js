@@ -213,7 +213,7 @@ export class Autopilot {
     // after an autoland the autothrust holds idle until the thrust levers are brought back to IDLE
     if (this.holdIdle) { if (tla.every((t) => t <= 1)) { this.holdIdle = false; P.athr = false; } else { this.athr = 'RETARD'; this.thr = 0; } }
     if (onGround && this.phase === 'gnd' && P.athr && tla.every((t) => t <= 1) && !this.holdIdle && I.gs < 60) P.athr = false;   // levers at idle: A/THR off
-    if (this.athr === 'RETARD' && (this.lastSaid || 0) < own.sys.t - 8 && onGround) { this.lastSaid = own.sys.t; own.say('RETARD - thrust levers to IDLE (hold A).'); }
+    if (this.athr === 'RETARD' && tla.some((t) => t > 1) && (this.lastSaid || 0) < own.sys.t - 8 && onGround) { this.lastSaid = own.sys.t; own.say('RETARD - thrust levers to IDLE (hold A).'); }
     S.athrCmd = this.athr && !this.athr.startsWith('MAN') ? this.thr : null; S.athrToga = !!this.floor;
     if (S.athrCmd == null) this.thr = clamp((((S.eng?.[0]?.n1 ?? 20) - 19.6) / 61), 0, 1);   // follow the engines so engaging is smooth
     // ---- what the fly-by-wire gets

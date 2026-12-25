@@ -9,7 +9,7 @@
 //  * Both are painted by a sweep, a few degrees at a time, as the antenna goes round.
 import { CLOUD } from '../world/clouds.js';
 import { SPAN, VN } from '../world/cloudMap.js';
-import { RUNWAYS, ORIGIN } from '../world/airport.js';
+import { RUNWAYS, ORIGIN, onAirport } from '../world/airport.js';
 
 const D2R = Math.PI / 180, NM = 1852, R_E = 6371000, FT = 3.28084;
 const C = { w: '#f2f2f2', g: '#2ee86a', a: '#ff9a1e', c: '#22d3f2', m: '#ff4fd8', y: '#ffe23a', r: '#ff2a2a' };
@@ -120,7 +120,7 @@ export function nearestAids(lat, lon) {
 }
 
 // ------------------------------------------------------------------ what this pilot's knobs ask for, and where the aircraft is
-let HOME = null;
+let HOME = null; onAirport(() => { HOME = null; });
 export function ndSetup(sys, i) {   // i: 0 captain, 1 first officer
   const own = sys.ownRef, sim = own?.sim; if (!own) return null; const n = i + 1, E = 'EFIS' + n, v = (k) => sim.val(k), I = own.fm.info(), nav = own.nav, W = own.world, N1 = sys.nav || {}, F = sys.fcuS || {};
   if (!nav.airports && !nav._asked) { nav._asked = true; nav.loadAirports().catch(() => { nav._asked = false; }); }

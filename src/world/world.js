@@ -71,6 +71,7 @@ class SunShadows {
   }
 }
 
+const _up = new THREE.Vector3(0, 1, 0);
 export const COCKPIT_FROM_NOSEGEAR = new THREE.Vector3(0, 2.7, -3.2);
 
 export class World {
@@ -103,7 +104,7 @@ export class World {
     this.reflections = new WetReflections(this);
     this.props = new ApronProps(this);   // windsocks, the docking guidance board
     this.contrails = new Contrails(this.scene);   // traffic at cruise drawing contrails overhead
-    this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, buildPavement(), buildFence(), buildSigns());
+    this.ground = buildGround(); this.roads = buildRoads(); this.scene.add(this.ground, this.roads, (this.pavement = buildPavement()), (this.fence = buildFence()), (this.signs = buildSigns()));
     const bld = buildBuildings(); this.buildings = bld; this.city = bld.getObjectByName('city'); this.trees = buildTrees(); this.scene.add(bld, this.trees);
     this.airliner = { geo: airlinerGeometry(), mat: airlinerMaterial() };
     this.parked = buildParked(this); this.scene.add(this.parked); if (!BUILDINGS) { this.gateBridges = new GateBridges(this.parked.userData.types); bld.add(this.gateBridges.group); }
@@ -125,7 +126,7 @@ export class World {
     if (BUILDINGS) { const L = new LightSet(); const [te, tn] = BUILDINGS.tower.c; L.add(te, tn, BUILDINGS.tower.h + 11, 'red', 1.2, null, 0, 0, 0, 0, 2);
       for (const [e, n] of [[-1190, 30], [-690, 30], [1940, -10], [2340, -10]]) L.add(e, n, 30, 'red', 0.8, null, 0, 0, 0, 0, 1);
       this.scene.add(L.build()); }
-    else if (this.buildings.userData.tower) { const L = new LightSet(), [e, n, h] = this.buildings.userData.tower; L.add(e, n, h, 'red', 1.2, null, 0, 0, 0, 0, 2); this.scene.add(L.build()); }
+    else if (this.buildings.userData.tower) { const L = new LightSet(), [e, n, h] = this.buildings.userData.tower; L.add(e, n, h, 'red', 1.2, null, 0, 0, 0, 0, 2); this.scene.add((this.towerLight = L.build())); }
     this.photo = new PhotoScenery(this); this.photoOn = false;
     this.hemiDirty = true;
     this.M = new THREE.Matrix4(); this._e = new THREE.Euler(); this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._Y = new THREE.Vector3(0, 1, 0);
@@ -181,7 +182,15 @@ export class World {
   }
   // the time of day at the airport (local clock hours): the sun goes where it really is today, and the physical
   // atmosphere (atmosphere.js) gives the light, sky and haze for it - day, golden hour, dusk, blue hour, night
-  setTime(h) { this.hours = ((h % 24) + 24) % 24; U.sunDir.value.copy(sunFromTime(ORIGIN.lat, ORIGIN.lon, this.hours, TZ[APT] ?? 0)); }
+  setTime(h) { this.hours = ((h % 24) + 24) % 24; const a = this.sunAt || [ORIGIN.lat, ORIGIN.lon, 0]; U.sunDir.value.copy(sunFromTime(a[0], a[1], this.hours, this.zone(APT))); if (a[2]) U.sunDir.value.applyAxisAngle(_up, a[2]); }
+  zone(k) { return TZ[k] ?? -5; }
+  // the sun as it stands where you are (gamma: how far the map's north is turned from true north there); far from home it moves with you
+  sunFrom(lat, lon, gamma = 0) { this.sunAt = [lat, lon, gamma]; this.setTime(this.hours); }
+  // the turnaround, the jet bridge and the traffic behind it go to your gate at the airport you are at now
+  moveHome() {
+    const st = STANDS.find((x) => x.id === OWN_STAND); this.gseHome = { e: st.stop[0], n: st.stop[1] };
+    for (const g of [this.gse, this.trafGroup, this.bridge]) { g.position.set(st.stop[0], 0, -st.stop[1]); g.rotation.y = (-st.hdg * Math.PI) / 180; g.updateMatrixWorld(true); } AF.aoInv.value.copy(this.gse.matrixWorld).invert();
+  }
   setNight(on) { this.setTime(on ? 22 : 13); }
   get nightNow() { return U.night.value; }
   // before drawing a frame: carry the cockpit camera into the world

@@ -44,6 +44,11 @@ export class Replay {
     const k = this.k++; if (k % 2 === 0) this.controls(t); if (k % 5 === 0) this.state(t); if (k % 8 === 0) this.traffic(t); if (k % 20 === 0) this.weather(t);
     if (this.chunks.length > KEEP) { const d = 30; this.chunks.splice(0, d); this.first += d; this.n -= d * ROWS; const a = this.t0; for (const L of [this.ctl, this.sys, this.env, this.ap]) L.trim(a); const T = this.traf; let i = 0; while (i < T.t.length && T.t[i] < a) i++; T.t.splice(0, i); T.v.splice(0, i); T.i = 0; this.marks = this.marks.filter((m) => m.t >= a); this.touches = this.touches.filter((m) => m.t >= a); }
   }
+  // the middle of the map has moved (handover.js): what is recorded so far moves with it, a minute of flight at a time
+  moveFrame(M) {
+    const rows = this.n, C = this.chunks, one = (c, r) => { const A = C[c], o = r * N, [n, e] = M.map(A[o], A[o + 1]), [vn, ve] = M.vec(A[o + 7], A[o + 8]), q = M.quat([A[o + 3], A[o + 4], A[o + 5], A[o + 6]]); A[o] = n; A[o + 1] = e; A[o + 2] -= M.dy; for (let k = 0; k < 4; k++) A[o + 3 + k] = q[k]; A[o + 7] = vn; A[o + 8] = ve; const g = 13 + FM.length + 1; A[o + g + 2] -= M.g; A[o + g + 3] += M.dy; const w = N - 1; void w; };
+    for (let i = 0; i < rows; i++) one((i / ROWS) | 0, i % ROWS); for (let i = 0; i < this.traf.v.length; i++) this.traf.v[i] = []; if (this.p0) this.p0 = [...this.own.fm.pos];
+  }
   now() { return (this.first * ROWS + this.n) / HZ; }
   mark(t, name) { this.markT = t; this.marks.push({ t, name }); }
   controls(t) { for (const c of this.sim.controls.values()) { if (c.kind === 'ind') continue; const v = c.value; this.ctl.put(c.id, t, v !== null && typeof v === 'object' ? enc(v) : v); } }
@@ -97,7 +102,7 @@ export class Replay {
 
   // ------------------------------------------------------------------ the bar: play, speed, timeline with take-offs and landings
   ui() {
-    const st = document.createElement('style'); st.textContent = `body.rp-on #atc-hud,body.rp-on #fma-strip,body.rp-on #state,body.rp-on #gnd-hud button,body.rp-on #fp-tab,body.rp-on #fp{display:none!important}
+    const st = document.createElement('style'); st.textContent = `body.rp-on #atc-hud,body.rp-on #fma-strip,body.rp-on #menu-btn,body.rp-on #views,body.rp-on #sim-rate,body.rp-on #toast,body.rp-on #gnd-hud button,body.rp-on #fp-tab,body.rp-on #fp{display:none!important}
 #rp{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--bh,0px) + 92px);z-index:8;display:none;align-items:center;gap:8px;background:rgba(14,18,24,.86);color:#e6ecf2;font:13px system-ui,sans-serif;padding:8px 12px;border-radius:10px;width:min(860px,calc(100vw - 24px));box-sizing:border-box;user-select:none}
 #rp{flex-wrap:wrap}#rp .cr{display:none;flex-basis:100%;flex-wrap:wrap;align-items:center;gap:8px 6px;border-top:1px solid #47515a;padding-top:8px}#rp.open .cr{display:flex}#rp button.sel{background:#4a5661;border-color:#ffb74a}
 #rp button{background:#2b333b;color:#e6ecf2;border:1px solid #47515a;border-radius:6px;font:600 13px system-ui;padding:6px 10px;cursor:pointer;min-width:36px}#rp button:hover{background:#3a444d}#rp select{background:#2b333b;color:#e6ecf2;border:1px solid #47515a;border-radius:6px;padding:5px;font:13px system-ui}

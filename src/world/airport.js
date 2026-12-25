@@ -1,16 +1,25 @@
-// The airport as data, shared by the 3D world, the traffic and ATC. Three airports: New York JFK (the default),
-// Singapore Changi (?apt=WSSS) and Delhi (?apt=VIDP); the Airport menu in the cockpit picks one. Both give the same things: runways, the taxi network (nodes at junctions,
+// The airport as data, shared by the 3D world, the traffic and ATC: New York JFK (the default), Singapore Changi, Delhi and
+// 25 more in the United States (apt/k*.js, made from FlightGear's data by tools/world/us_airports/). The Airport menu picks
+// where you start (?apt=XXXX); in flight, useAirport() makes the airport you are coming to the new 'home': every module that
+// worked something out from the airport does it again (onAirport), and world.js builds it (handover.js). All give the same things: runways, the taxi network (nodes at junctions,
 // edges between, holding points), stands / gates, the session's runway flow and the radio names and frequencies.
 // Units: metres. Planar frame: E (east), N (north) from the airport reference point. In three.js: x = E, z = -N, y = up.
 import KJFK from './apt/kjfk-data.js';
 import WSSS from './apt/wsss-data.js';
 // which airport: ?apt=WSSS in the address, else the last one picked in the Airport menu (kept in this browser), else JFK
-export const AIRPORTS = [['KJFK', 'New York JFK'], ['WSSS', 'Singapore Changi'], ['VIDP', 'Delhi']];
-export const APT = (() => {
+// key, name, state / country, roughly how far the geoid lies above the ellipsoid there (m; the photo scenery's heights)
+export const AIRPORTS = [['KJFK', 'New York JFK', 'New York', -32.8], ['KLGA', 'New York LaGuardia', 'New York', -32], ['KEWR', 'Newark', 'New Jersey', -32.5], ['KPHL', 'Philadelphia', 'Pennsylvania', -34], ['KBOS', 'Boston', 'Massachusetts', -28], ['KBDL', 'Hartford', 'Connecticut', -30],
+  ['KDCA', 'Washington Reagan', 'Washington DC', -33], ['KIAD', 'Washington Dulles', 'Washington DC', -33], ['KBWI', 'Baltimore', 'Maryland', -33], ['KMIA', 'Miami', 'Florida', -26.5], ['KFLL', 'Fort Lauderdale', 'Florida', -26.5], ['KMCO', 'Orlando', 'Florida', -29], ['KTPA', 'Tampa', 'Florida', -25],
+  ['KATL', 'Atlanta', 'Georgia', -30.5], ['KCLT', 'Charlotte', 'North Carolina', -31], ['KSTL', 'St. Louis', 'Missouri', -32], ['KMSP', 'Minneapolis', 'Minnesota', -28], ['KDFW', 'Dallas Fort Worth', 'Texas', -27], ['KIAH', 'Houston', 'Texas', -28], ['KDEN', 'Denver', 'Colorado', -17], ['KPHX', 'Phoenix', 'Arizona', -30.5],
+  ['KLAX', 'Los Angeles', 'California', -36], ['KSAN', 'San Diego', 'California', -35], ['KSFO', 'San Francisco', 'California', -32.5], ['KPDX', 'Portland', 'Oregon', -22.5], ['KSEA', 'Seattle', 'Washington', -20], ['WSSS', 'Singapore Changi', 'Singapore', 7], ['VIDP', 'Delhi', 'India', -54]];
+export const geoid = (k) => AIRPORTS.find((a) => a[0] === k)?.[3] ?? -30;
+export let APT = (() => {
   let q = ''; try { q = (new URLSearchParams(location.search).get('apt') || localStorage.getItem('a320-apt') || '').toUpperCase(); } catch (e) { /* no storage */ }
   return AIRPORTS.some(([k]) => k === q) ? q : 'KJFK';
 })();
 export const FT = 0.3048;
+// metres per degree at the latitude itself (WGS84): the US airports, whose data was made with the same
+const enWgs = (o) => { const f = (o.lat * Math.PI) / 180, KY = 111132.92 - 559.82 * Math.cos(2 * f) + 1.175 * Math.cos(4 * f), KX = 111412.84 * Math.cos(f) - 93.5 * Math.cos(3 * f) + 0.118 * Math.cos(5 * f); return (lat, lon) => [(lon - o.lon) * KX, (lat - o.lat) * KY]; };
 const enFrom = (o) => { const KX = 111320 * Math.cos((o.lat * Math.PI) / 180), KY = 110574; return (lat, lon) => [(lon - o.lon) * KX, (lat - o.lat) * KY]; };
 // runway frame helpers: P(s, d) = point at s metres along from the le end, d to its left; S(p) = (s, d) of a point
 function finishRunways(RWY) {
@@ -221,10 +230,30 @@ function changi() {
   return fromFlightGear(WSSS, { PLACE, dep: { west: '20C', east: '02L' }, arr: { west: '20R', east: '02C' }, own: (s) => s.id === 'B6', ownTerm: 'B' });
 }
 
+// ================================================================== the airports of the United States (apt/k*.js)
+// The runways in use: for each of the two flows (landing westerly or easterly) the longest pair that suits it, arrivals on
+// one and departures on another where there are two. `end`: the runway you are planned to land on; the airport then uses it.
+function american(D, end = null) {
+  const P = D.place, RW = D.runways.map((r) => ({ ...r })); finishRunways(RW);
+  const ends = RW.flatMap((r) => [{ end: r.le, r, h: r.hdg }, { end: r.he, r, h: (r.hdg + 180) % 360 }]), off = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+  const c = D.stands.reduce((s, x) => [s[0] + x.stop[0] / D.stands.length, s[1] + x.stop[1] / D.stands.length], [0, 0]);
+  // where the taxi network meets a runway: an end is good for departures when there is a holding point near its start, for arrivals when there are ways off further down
+  const reach = (e) => { const s0 = e.end === e.r.le ? 0 : e.r.len, H = D.holds.filter((h) => h.runway === e.r.id).map((h) => Math.abs(e.r.S(h.p)[0] - s0)); return { dep: H.some((s) => s < 700), arr: H.some((s) => s > 1500) }; };
+  for (const e of ends) { Object.assign(e, reach(e)); e.w = e.r.len - 0.12 * Math.hypot((e.r.a[0] + e.r.b[0]) / 2 - c[0], (e.r.a[1] + e.r.b[1]) / 2 - c[1]); }
+  const main = ends.filter((e) => e.r.len > 2000 && e.dep && e.arr).sort((a, b) => b.w - a.w)[0] || ends.sort((a, b) => b.w - a.w)[0], west = main.h >= 180 ? main.h : (main.h + 180) % 360;
+  const pick = (h, want) => { const L = ends.filter((e) => off(e.h, h) < 50 && e.r.len > (want ? 1400 : 1800)); const A = (want && ends.find((e) => e.end === want)) || L.filter((e) => e.arr).sort((a, b) => b.w - a.w)[0] || L[0] || main;
+    const Dp = L.filter((e) => e.dep && e.r !== A.r && off(e.h, A.h) < 50 && e.r.len > 2000).sort((a, b) => b.w - a.w)[0] || (A.dep ? A : L.filter((e) => e.dep).sort((a, b) => b.w - a.w)[0]) || A; return [Dp.end, A.end]; };
+  const wE = end && ends.find((e) => rwKey(e.end) === rwKey(end)), W = pick(wE ? (off(wE.h, west) < 90 ? wE.h : (wE.h + 180) % 360) : west, wE && off(wE.h, west) < 90 ? wE.end : null), Ea = pick(wE ? (off(wE.h, west) < 90 ? (wE.h + 180) % 360 : wE.h) : (west + 180) % 360, wE && off(wE.h, west) >= 90 ? wE.end : null);
+  const hd = (e) => ends.find((x) => x.end === e).h, wind = (e) => [hd(e) - 25, hd(e) + 25], up = P.menu;
+  const PLACE = { icao: D.icao, name: P.name, city: P.city, elev: D.elev, style: 'us', gate: 'gate', ground: P.name + ' Ground', tower: P.name + ' Tower', departure: P.departure, freq: { ground: P.ground, tower: P.tower, departure: P.dep }, voices: 'us', sid: P.name, hello: 'good day', menu: up,
+    fixes: ['MERIT', 'HAPIE', 'DEEZZ', 'BLZZR', 'PATSS', 'CELTK', 'WINCO', 'JONEZ', 'SCOTT', 'TARTY', 'BRUWN', 'GLYDE'], flows: { west: { wind: wind(W[1]), atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: wind(Ea[1]), atis: ['Papa', 'Quebec', 'Romeo'] } } };
+  return fromFlightGear(D, { PLACE, wgs: true, dep: { west: W[0], east: Ea[0] }, arr: { west: W[1], east: Ea[1] }, own: (s) => s.id === D.own, ownTerm: D.stands[0].term, flow: wE ? (off(wE.h, west) < 90 ? 'west' : 'east') : null, terminal: D.terminal });
+}
+
 // an airport made from FlightGear data (apt/*-data.js): the taxi network with a lead-in edge for every gate, aprons round the gates
 function fromFlightGear(D, cfg) {
-  const ORIGIN = D.origin, toEN = enFrom(ORIGIN), PLACE = cfg.PLACE;
-  const FLOW = Math.random() < 0.5 ? 'west' : 'east';
+  const ORIGIN = D.origin, toEN = (cfg.wgs ? enWgs : enFrom)(ORIGIN), PLACE = cfg.PLACE;
+  const FLOW = cfg.flow || (Math.random() < 0.5 ? 'west' : 'east');
   const DEP = [cfg.dep[FLOW]], ARR = [cfg.arr[FLOW]];
   const RWY = D.runways.map((r) => ({ ...r, hold: 85 })); finishRunways(RWY);   // (hold lines 85 m from the centreline: apt_from_flightgear.py)
   const nodes = D.nodes.map((p, id) => ({ id, p, edges: [] }));
@@ -252,14 +281,26 @@ function fromFlightGear(D, cfg) {
   }
   const own = STANDS.find(cfg.own) || STANDS.find((s) => s.term === cfg.ownTerm) || STANDS[0];
   return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3: null, OWN_STAND: own.id, NET, TAXI_RULES: { west: { dep: null, arr: null }, east: { dep: null, arr: null } }, EW: new Set(),
-    BOUNDARY: D.fence, ROADS: [], BUILDINGS: null, PLACE, APRONS, holdNear: 700 };
+    BOUNDARY: D.fence, ROADS: [], BUILDINGS: null, PLACE, APRONS, holdNear: 700, TERMINAL: cfg.terminal || null };
 }
 
-const A = APT === 'VIDP' ? delhi() : APT === 'WSSS' ? changi() : kennedy();
-export const ORIGIN = A.ORIGIN, toEN = A.toEN, FLOW = A.FLOW, DEP = A.DEP, ARR = A.ARR, RUNWAYS = A.RWY, STANDS = A.STANDS, T3 = A.T3;
-export const OWN_STAND = A.OWN_STAND, NET = A.NET, TAXI_RULES = A.TAXI_RULES, BOUNDARY = A.BOUNDARY, ROADS = A.ROADS, BUILDINGS = A.BUILDINGS, PLACE = A.PLACE, APRONS = A.APRONS;
-const EW = A.EW;
-const rwKey = (e) => String(e).replace(/^0+/, '');   // '04L' and '4L' are the same runway end
+let A, EW;
+export let ORIGIN, toEN, FLOW, DEP, ARR, RUNWAYS, STANDS, T3, OWN_STAND, NET, TAXI_RULES, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS, TERMINAL;
+const listeners = [];
+// fn() now, and again whenever another airport takes over (in the order the modules asked)
+export function onAirport(fn) { listeners.push(fn); fn(); }
+export const hasAirport = (k) => AIRPORTS.some(([x]) => x === k);
+const own = new Set(['KJFK', 'WSSS', 'VIDP']);
+export const airportData = (k) => (own.has(k) ? Promise.resolve(null) : import(`./apt/${k.toLowerCase()}.js`).then((m) => m.default));
+// make this airport the one everything is about. D: its data (airportData); end: the runway you mean to land on
+export function useAirport(k, D = null, end = null) {
+  A = k === 'VIDP' ? delhi() : k === 'WSSS' ? changi() : k === 'KJFK' ? kennedy() : american(D, end); APT = k; EW = A.EW;
+  if (end && own.has(k)) { const r = A.RWY.find((x) => rwKey(x.le) === rwKey(end) || rwKey(x.he) === rwKey(end)); if (r) A.ARR = [rwKey(r.le) === rwKey(end) ? r.le : r.he]; }
+  ({ ORIGIN, toEN, FLOW, DEP, ARR, RWY: RUNWAYS, STANDS, T3, OWN_STAND, NET, TAXI_RULES, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS } = A); TERMINAL = A.TERMINAL || null;
+  for (const fn of listeners) fn();
+}
+function rwKey(e) { return String(e).replace(/^0+/, ''); }   // '04L' and '4L' are the same runway end
+useAirport(APT, await airportData(APT));
 export const runway = (end) => RUNWAYS.find((r) => r.le === end || r.he === end) || RUNWAYS.find((r) => rwKey(r.le) === rwKey(end) || rwKey(r.he) === rwKey(end));
 // a runway end as a direction of use: where the take-off / landing starts, its threshold and the heading
 export function runwayEnd(end) {

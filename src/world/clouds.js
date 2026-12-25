@@ -227,7 +227,8 @@ export class Clouds {
   }
   update(dt) {
     const c = U.camPos.value, S = U.sunDir.value, cov = CLOUD.coverage, sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    this.wind.set((U.time.value * 6) % SPAN, (U.time.value * 2) % SPAN); this.cl.set(CLOUD.base, CLOUD.top - CLOUD.base, Math.min(1, Math.max(0, cov / 0.5)) ** 0.7, sm(0.5, 0.94, cov));
+    { const o = this.off ??= new THREE.Vector2(), m = (v) => ((v % SPAN) + SPAN) % SPAN; this.wind.set(m(U.time.value * 6 + o.x), m(U.time.value * 2 + o.y)); }   // (off: the map's origin moves when another airport becomes home; the clouds stay where they are)
+    this.cl.set(CLOUD.base, CLOUD.top - CLOUD.base, Math.min(1, Math.max(0, cov / 0.5)) ** 0.7, sm(0.5, 0.94, cov));
     U.cParams.value.set(CLOUD.base, SPAN, this.wind.x, this.wind.y); let s = 1, inside = 0; const live = this.mesh.visible && this.on && cov > 0.01; this.near = false;
     if (live) {
       const e = this.at(c.x, c.y, c.z); this.near = this.dist < 420; inside = sm(-60, 120, e);

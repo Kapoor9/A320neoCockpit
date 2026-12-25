@@ -18,7 +18,6 @@ const rr = (a, b) => a + rnd() * (b - a);
 const inPoly = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
 const segDist = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };
 const nearRoad = (p, m) => ROADS.some((r) => { for (let i = 0; i < r.pts.length - 1; i++) if (segDist(p, r.pts[i], r.pts[i + 1]) < r.w / 2 + m) return true; if (r.loop && segDist(p, r.pts[r.pts.length - 1], r.pts[0]) < r.w / 2 + m) return true; return false; });
-const AIRPORT = BOUNDARY;
 const EXT = 13000;   // scenery radius (m)
 
 // ------------------------------------------------------------------ sky
@@ -132,7 +131,7 @@ export function buildGround() {
   // the ridge forest to the east (Delhi Ridge) and fields far west
   c.fillStyle = 'rgba(78,96,58,0.8)'; { const [x, y] = px(6500, 1500); c.beginPath(); c.ellipse(x, y, 120, 260, 0.3, 0, 7); c.fill(); }
   c.fillStyle = 'rgba(130,122,82,0.7)'; { const [x, y] = px(-10000, -2000); c.beginPath(); c.ellipse(x, y, 160, 500, 0, 0, 7); c.fill(); }
-  c.fillStyle = 'rgb(104,114,70)'; c.beginPath(); AIRPORT.forEach(([e, n], i) => { const [x, y] = px(e, n); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); c.fill();
+  c.fillStyle = 'rgb(104,114,70)'; c.beginPath(); BOUNDARY.forEach(([e, n], i) => { const [x, y] = px(e, n); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); c.fill();
   const tex = new THREE.CanvasTexture(cv); tex.anisotropy = 8; tex.colorSpace = THREE.SRGBColorSpace;
   const g = new THREE.PlaneGeometry(EXT * 6, EXT * 6, 1, 1); g.rotateX(-Math.PI / 2); g.translate(0, -0.15, 0);   // just under the pavement: no depth fight
   AF.afMask.value = airfieldMask();
@@ -163,7 +162,9 @@ export function buildGround() {
       vec3 city = base * (0.78 + 0.3 * (m2 * 0.6 + fbm(p * 0.3) * 0.4)) * (0.9 + 0.14 * m4);
       alb = mix(city, gc, grass); rough = 0.96;
       nrm = normalize(vec3((m4 - 0.5) * 0.35 * f1, 1.0, (n21(p * 6.0 + 3.1) - 0.5) * 0.35 * f1));` });
-  const mesh = new THREE.Mesh(g, m); mesh.name = 'ground'; mesh.renderOrder = -5; return mesh;
+  const mesh = new THREE.Mesh(g, m); mesh.name = 'ground'; mesh.renderOrder = -5;
+  mesh.userData.turn = () => { const R1 = RUNWAYS.reduce((a, b) => (b.len > a.len ? b : a)); md.set(R1.u[0], -R1.u[1]); m.uniforms.mowN.value.set(-md.y, md.x); };   // mown along the longest runway of the airport you come to
+  return mesh;
 }
 
 // ------------------------------------------------------------------ roads
@@ -248,7 +249,7 @@ function boxes(list, glazing = 1) {   // list of [e, n, w, d, h, rot, color]
 
 export function buildBuildings() {
   const grp = new THREE.Group(); grp.name = 'buildings';
-  if (!BUILDINGS) { grp.userData.tower = buildTerminals(grp); return grp; }   // JFK, Changi: terminals.js (with the photo scenery on: Google's own)
+  if (!BUILDINGS) { buildTerminals(grp); return grp; }   // JFK, Changi: terminals.js (with the photo scenery on: Google's own)
   const L = [];
   const B = BUILDINGS;
   // Terminal 3: processor, connector, pier (glazed), and the multi-storey car park in front
@@ -303,7 +304,7 @@ export function buildBuildings() {
   for (let e = -EXT; e < EXT; e += BL) for (let n = -EXT; n < EXT; n += BL) {
     const r = Math.hypot(e, n); if (r > EXT) continue;
     const cx = e + BL / 2, cy = n + BL / 2;
-    if (inPoly([cx, cy], AIRPORT.map((p) => [p[0] * 1.08, p[1] * 1.08])) || nearRoad([cx, cy], 60)) continue;
+    if (inPoly([cx, cy], BOUNDARY.map((p) => [p[0] * 1.08, p[1] * 1.08])) || nearRoad([cx, cy], 60)) continue;
     if (Math.hypot(cx - AC.c[0], cy - AC.c[1]) < 600) continue;
     const dens = 0.55 + 0.4 * Math.sin(e * 0.0007) * Math.cos(n * 0.0009); if (rnd() > dens) continue;
     const dwarka = cx < -4500 && cx > -11000 && cy > -6000 && cy < 3000;
@@ -323,7 +324,7 @@ export function buildBuildings() {
 // ------------------------------------------------------------------ trees
 export function buildTrees() {
   const pts = [];
-  const tryAdd = (e, n) => { if (inPoly([e, n], AIRPORT) || nearRoad([e, n], 4)) return; pts.push([e, n]); };
+  const tryAdd = (e, n) => { if (inPoly([e, n], BOUNDARY) || nearRoad([e, n], 4)) return; pts.push([e, n]); };
   // along the roads (both sides), round the airport fence, in the parks and the city
   for (const r of ROADS) for (let i = 0; i < r.pts.length - 1; i++) {
     const a = r.pts[i], b = r.pts[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / l, ny = (b[0] - a[0]) / l;

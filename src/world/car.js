@@ -66,10 +66,12 @@ function plate(w, h) {
 // ------------------------------------------------------------------ the map screen: drawn a few times a second
 const MW = 1024, MH = 312, CW = 640, CH = 210;
 class Screens {
-  constructor(car) { this.car = car; this.zoom = 420; const ln = (P, pts, close) => { pts.forEach((p, i) => (i ? P.lineTo(p[0], -p[1]) : P.moveTo(p[0], -p[1]))); if (close) P.closePath(); };
+  constructor(car) { this.car = car; this.zoom = 420; this.plan(); this.map = screenTexture(this.draw()); this.dash = screenTexture(this.cluster()); this.t = 0; this.k = 0; }
+  // the airport's outlines, once (again at another airport)
+  plan() { const ln = (P, pts, close) => { pts.forEach((p, i) => (i ? P.lineTo(p[0], -p[1]) : P.moveTo(p[0], -p[1]))); if (close) P.closePath(); };
     this.fence = new Path2D(); if (BOUNDARY?.length) ln(this.fence, BOUNDARY, true); this.apr = new Path2D(); for (const a of APRONS || []) ln(this.apr, a, true); this.taxi = new Path2D(); this.lane = new Path2D(); for (const e of NET.edges) { if (e.kind !== 'runway') ln(e.kind === 'stand' ? this.lane : this.taxi, e.pts); }
     this.bld = new Path2D(); for (const p of POLYS) if (!p.lv) ln(this.bld, p.p, true); const box = (c, w, d) => ln(this.bld, [[c[0] - w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] + d / 2], [c[0] - w / 2, c[1] + d / 2]], true); if (BUILDINGS) { for (const k of ['T3', 'T1']) if (BUILDINGS[k]) box(BUILDINGS[k].c, BUILDINGS[k].w, BUILDINGS[k].d); for (const h of [...(BUILDINGS.hangars || []), ...(BUILDINGS.cargo || [])]) box(h, h[2], h[3]); }
-    this.map = screenTexture(this.draw()); this.dash = screenTexture(this.cluster()); this.t = 0; this.k = 0; }
+  }
   // the taxiway or runway you are on
   where(e, n) { for (const r of RUNWAYS) { const dx = e - r.a[0], dy = n - r.a[1], l = dx * r.u[0] + dy * r.u[1], t = dx * r.n[0] + dy * r.n[1]; if (l > -60 && l < r.len + 60 && Math.abs(t) < r.w / 2 + 8) return ['RUNWAY ' + r.id, true]; }
     let best = 34, nm = null; for (const E of NET.edges) { if (E.kind === 'stand' || E.kind === 'runway' || !E.name) continue; for (let i = 1; i < E.pts.length; i++) { const a = E.pts[i - 1], b = E.pts[i], ux = b[0] - a[0], uy = b[1] - a[1], q = clamp(((e - a[0]) * ux + (n - a[1]) * uy) / (ux * ux + uy * uy || 1), 0, 1), d = Math.hypot(e - a[0] - ux * q, n - a[1] - uy * q); if (d < best) { best = d; nm = E.name; } } }

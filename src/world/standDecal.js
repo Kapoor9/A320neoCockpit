@@ -6,7 +6,7 @@
 //   B: yellow paint (lead-in arrow, stop text, equipment boxes)
 //   A: steel (hydrant pit lids, manhole covers, slotted drain channel) - 1 = steel, 0.5 = rim/slot (dark)
 import * as THREE from 'three';
-import { OWN_STAND } from './airport.js';
+import { OWN_STAND, onAirport } from './airport.js';
 
 export const SD_BOX = [-32, -45, 64, 120];   // x0, z0, width, length (m)
 let tex = null;

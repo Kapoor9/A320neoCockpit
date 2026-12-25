@@ -6,7 +6,6 @@
 // Also picks the voices: controllers keep theirs for the session, every crew gets a new one.
 
 import * as AP from '../world/airport.js';
-const US = AP.PLACE.style === 'us';
 const D = { 0: 'zero', 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'niner' };
 const NATO = 'Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo Lima Mike November'.split(' ').concat(['Papa', 'Sierra', 'Tango', 'Victor', 'Whiskey', 'Yankee', 'Zulu']);
 // Variable parts of a message (numbers, callsigns, runways, taxiways, places) are marked ‹like this›; plain() is the text.
@@ -21,6 +20,7 @@ export const setRng = (f) => { RNG = f || Math.random; };   // the ATC brain plu
 const R = () => RNG(), pick = (a) => a[Math.floor(R() * a.length)], chance = (p) => R() < p, int = (a, b) => a + Math.floor(R() * (b - a + 1));
 const wpick = (items, w) => { let t = R() * w.reduce((s, x) => s + x, 0); for (let i = 0; i < items.length; i++) { t -= w[i]; if (t < 0) return items[i]; } return items[0]; };
 
+let US, SIN, AIRLINES, DEST, FIXES, TWYS, FLOWS, GND, TWR, DEPN, HELLO; export let GROUND, TOWER, DEPARTURE;   // of the airport you are at (set below, and again on coming to another)
 // telephony, voice group, weight, digits
 const AIRLINES_DEL = [
   ['Indigo', 'in', 26, 3, 4], ['Air India', 'in', 16, 3, 3], ['Spice jet', 'in', 7, 3, 4], ['Akasa Air', 'in', 6, 3, 4],
@@ -41,28 +41,32 @@ const AIRLINES_SIN = [
   ['Speed bird', 'gb', 2, 2, 2], ['Qatari', 'mix', 2, 3, 3], ['Japan Air', 'jp', 2, 2, 3], ['Air China', 'cn', 2, 3, 3], ['Cebu', 'ot', 2, 3, 3],
   ['Viet Nam Airlines', 'ot', 2, 3, 3], ['Lufthansa', 'us', 1, 3, 3], ['K L M', 'ot', 1, 3, 3], ['Air France', 'fr', 1, 3, 3], ['United', 'us', 1, 2, 2],
 ];
-const SIN = AP.APT === 'WSSS';
-const AIRLINES = US ? AIRLINES_JFK : SIN ? AIRLINES_SIN : AIRLINES_DEL;
 const TYPES = ['A three twenty', 'A three twenty one', 'triple seven', 'seven eight seven', 'A three fifty', 'seven three seven', 'A three eighty', 'A T R'];
 const DEST_DEL = ['Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Hyderabad', 'Goa', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow', 'Srinagar', 'Guwahati', 'Kochi', 'Dubai', 'Doha', 'London Heathrow', 'Frankfurt', 'Singapore', 'Bangkok', 'Kathmandu', 'Abu Dhabi', 'Riyadh', 'Paris', 'Tokyo Narita', 'Beijing'];
 const DEST_JFK = ['Boston', 'Washington Dulles', 'Chicago O Hare', 'Atlanta', 'Miami', 'Orlando', 'Fort Lauderdale', 'Tampa', 'Los Angeles', 'San Francisco', 'Las Vegas', 'Seattle', 'Denver', 'Dallas Fort Worth', 'Toronto', 'Montreal', 'San Juan', 'Cancun', 'London Heathrow', 'Paris', 'Frankfurt', 'Dublin', 'Madrid', 'Rome', 'Delhi', 'Dubai', 'Tel Aviv', 'Tokyo Narita', 'Mexico City'];
 const DEST_SIN = ['Kuala Lumpur', 'Jakarta', 'Bangkok', 'Hong Kong', 'Manila', 'Ho Chi Minh City', 'Denpasar', 'Sydney', 'Melbourne', 'Perth', 'Tokyo Narita', 'Seoul Incheon', 'Shanghai', 'Beijing', 'Taipei', 'Delhi', 'Mumbai', 'Chennai', 'Colombo', 'Dubai', 'London Heathrow', 'Frankfurt', 'Paris', 'Zurich', 'Auckland'];
-const DEST = US ? DEST_JFK : SIN ? DEST_SIN : DEST_DEL;
-const FIXES = AP.PLACE.fixes;
 const NATO_OF = Object.fromEntries('Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo Lima Mike November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-ray Yankee Zulu'.split(' ').map((w) => [w[0], w]));
 // taxiways of the airport as built: Delhi's are named in words ("Echo 3"), JFK's by letter ("C", "K3") and read out
-const TWYS = US ? [...new Set(AP.NET.edges.filter((e) => e.kind === 'taxi').map((e) => e.name.replace(/\d+$/, '')))].filter((n) => /^[A-Z]$/.test(n))
-  : SIN ? [...new Set(AP.NET.edges.filter((e) => e.kind === 'taxi').map((e) => e.name.replace(/\d+$/, '')))].filter((n) => /^[A-Z]$/.test(n))
-  : ['Echo', 'Bravo', 'Charlie', 'Delta', 'Kilo', 'Golf', 'Mike', 'Tango', 'Sierra', 'Juliet', 'Papa'];
 const say = (name) => S(/^[A-Z]{1,2}\d*$/.test(name) ? name.replace(/^([A-Z]+)(\d*)$/, (_, l, d) => [...l].map((c) => NATO_OF[c]).join(' ') + (d ? ' ' + [...d].map((c) => D[c]).join(' ') : ''))
   : name.replace(/ (\d+)$/, (_, d) => ' ' + [...d].map((c) => D[c]).join(' ')));
 // the session's runways come from airport.js (the traffic uses the same); Delhi lands on 28 / 10 too at busy times.
 // Pressure: QNH in hPa at Delhi, altimeter in inches (2970-3020) at JFK
-const FLOWS = Object.fromEntries(['west', 'east'].map((fl) => [fl, {
+
+AP.onAirport(() => {
+  US = AP.PLACE.style === 'us';
+  SIN = AP.APT === 'WSSS';
+  AIRLINES = US ? AIRLINES_JFK : SIN ? AIRLINES_SIN : AIRLINES_DEL;
+  DEST = US ? DEST_JFK.filter((d) => !d.startsWith(AP.PLACE.city)) : SIN ? DEST_SIN : DEST_DEL;
+  FIXES = AP.PLACE.fixes;
+  TWYS = US ? [...new Set(AP.NET.edges.filter((e) => e.kind === 'taxi').map((e) => e.name.replace(/\d+$/, '')))].filter((n) => /^[A-Z]$/.test(n))
+  : SIN ? [...new Set(AP.NET.edges.filter((e) => e.kind === 'taxi').map((e) => e.name.replace(/\d+$/, '')))].filter((n) => /^[A-Z]$/.test(n))
+  : ['Echo', 'Bravo', 'Charlie', 'Delta', 'Kilo', 'Golf', 'Mike', 'Tango', 'Sierra', 'Juliet', 'Papa'];
+  FLOWS = Object.fromEntries(['west', 'east'].map((fl) => [fl, {
   dep: fl === AP.FLOW ? AP.DEP : AP.DEP, arr: AP.APT === 'VIDP' ? (AP.FLOW === 'west' ? ['29L', '28', '27'] : ['11R', '10', '09']) : AP.ARR,
   wind: AP.PLACE.flows[AP.FLOW].wind, qnh: US ? 2970 + int(0, 50) : 1003 + int(0, 12), atis: pick(AP.PLACE.flows[AP.FLOW].atis) }]));
-export const GROUND = AP.PLACE.freq.ground, TOWER = AP.PLACE.freq.tower, DEPARTURE = AP.PLACE.freq.departure;
-const GND = AP.PLACE.ground, TWR = AP.PLACE.tower, DEPN = AP.PLACE.departure, HELLO = US ? 'good day' : AP.PLACE.hello || 'good day';
+  GROUND = AP.PLACE.freq.ground, TOWER = AP.PLACE.freq.tower, DEPARTURE = AP.PLACE.freq.departure;
+  GND = AP.PLACE.ground, TWR = AP.PLACE.tower, DEPN = AP.PLACE.departure, HELLO = US ? 'good day' : AP.PLACE.hello || 'good day';
+});
 
 // ------------------------------------------------------------------ voices
 // VCTK speakers in the radio voice (src/audio/ttsWorker.js), by accent. A voice is speaker a, or a blend w*a + (1-w)*b.
@@ -113,7 +117,7 @@ export class AtcGen {
     try { const h = AP.departureHold(rw), p = AP.route(AP.standNode(st).id, AP.nearestTaxiNode(h.p).id); if (p) return AP.routeNames(p).map(say); } catch (e) { /* fall back below */ }
     const out = []; while (out.length < n) { const t = this.twy(); if (!out.includes(t)) out.push(t); } return out;
   }
-  sid() { return US ? [S('Kennedy'), String(int(4, 6)), ''] : [S(pick(FIXES)), String(int(1, 7)), S(pick(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Golf']))]; }
+  sid() { return US ? [S(AP.PLACE.sid || 'Kennedy'), String(int(4, 6)), ''] : [S(pick(FIXES)), String(int(1, 7)), S(pick(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Golf']))]; }
   bye() { return pick(['good day', 'good day', HELLO, 'bye bye', 'thank you', 'have a good flight', '']); }
   pbye() { return pick(['good day', HELLO, 'bye', 'thank you', 'cheers', '']); }
   static fin(t) { t = t.replace(/ ,/g, ',').replace(/,,/g, ',').replace(/^[ ,]+|[ ,]+$/g, ''); t = t.replace(/^(\u2039?)(.)/, (m, a, b) => a + b.toUpperCase()); return t + (/[.?]\u203a?$/.test(t) ? '' : '.'); }

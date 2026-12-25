@@ -38,7 +38,12 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
   #views button:focus-visible{outline:2px solid #9aa3a8;outline-offset:1px}
   .ctl-tip{position:fixed;left:0;top:0;display:none;pointer-events:none;z-index:5;background:rgba(18,21,24,.88);border:1px solid #3a4248;border-radius:4px;padding:5px 8px;font:12px/1.35 Arial,sans-serif;color:var(--ink);white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.4)}
   .ctl-tip b{font-weight:600;letter-spacing:.03em}.ctl-tip span{color:var(--dim);font-size:11px}
-  #loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#1d2124;color:var(--dim);letter-spacing:.1em}
+  #loading{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#17212a;color:#9db0bb;font:13px "B612",system-ui,sans-serif;transition:opacity .6s}
+  #loading.gone{opacity:0;pointer-events:none}
+  #loading svg{width:min(300px,60vw);height:auto}
+  #loading .hz{animation:lvl 3.6s ease-in-out infinite;transform-origin:60px 60px}
+  @keyframes lvl{0%,100%{transform:rotate(-7deg) translateY(3px)}50%{transform:rotate(6deg) translateY(-4px)}}
+  @media (prefers-reduced-motion:reduce){#loading .hz{animation:none}}
   @media (max-width:600px){#views{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;left:8px;right:8px;transform:none;max-width:none;scroll-snap-type:x proximity}#views button{flex:none;padding:8px 10px;font-size:11px;scroll-snap-align:start}#top span{display:none}}
 </style>
 <link rel="manifest" href="manifest.webmanifest">
@@ -48,8 +53,11 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().the
 </head>
 <body>
 <canvas id="view"></canvas>
-<div id="loading">LOADING COCKPIT…</div>
-<div id="top"><b>A320neo flight deck</b><span>Drag to look · scroll or pinch to zoom · double-click to look closer · click, drag or scroll any control to operate it · Esc returns to seat</span></div>
+<div id="loading" role="status">
+<svg viewBox="0 0 120 120" aria-hidden="true"><defs><clipPath id="adi"><path d="M24 22Q60 10 96 22V98Q60 110 24 98Z"/></clipPath></defs>
+<g clip-path="url(#adi)"><g class="hz"><rect x="-40" y="-60" width="200" height="120" fill="#2b8fc4"/><rect x="-40" y="60" width="200" height="120" fill="#7a4e2c"/><path d="M-40 60H160M50 45H70M44 30H76M50 75H70M44 90H76" stroke="#e8eef1" stroke-width="1.2"/></g></g>
+<path d="M30 58h18v5M90 58H72v5M58.5 58.5h3v3h-3z" fill="none" stroke="#ffd21f" stroke-width="2.6"/></svg>
+<span>Loading the A320neo</span></div>
 <nav id="views" aria-label="Views"></nav>
 <nav id="state" aria-label="Aircraft state"></nav>
 <script type="importmap">
@@ -81,7 +89,7 @@ if (/[?&]log\b/.test(location.search)) {
 import('./src/cockpit/main.js').catch((e) => {
   console.error(e); let n = 0; try { n = +(sessionStorage.getItem('a320-load-retry') || 0); } catch (er) { /* no storage */ }
   const fetchFail = /fetch|import|load|network/i.test(String(e && e.message));
-  if (fetchFail && n < 4) { try { sessionStorage.setItem('a320-load-retry', String(n + 1)); } catch (er) { /* no storage */ } document.getElementById('loading').textContent = 'LOADING COCKPIT… (retrying)'; setTimeout(() => location.reload(), 1200 + n * 1500); }
+  if (fetchFail && n < 4) { try { sessionStorage.setItem('a320-load-retry', String(n + 1)); } catch (er) { /* no storage */ } document.querySelector('#loading span').textContent = 'The download was interrupted. Trying again'; setTimeout(() => location.reload(), 1200 + n * 1500); }
 });
 addEventListener('load', () => setTimeout(() => { try { sessionStorage.removeItem('a320-load-retry'); } catch (er) { /* no storage */ } }, 15000));
 </script>

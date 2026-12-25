@@ -5,7 +5,7 @@
 // If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
 import * as THREE from 'three';
 import { CITY_MAP, CITY_SPAN, loadCityRoads } from './cityRoads.js';
-import { ORIGIN, toEN, RUNWAYS, NET, APRONS, STANDS } from './airport.js';
+import { ORIGIN, toEN, RUNWAYS, APT, geoid } from './airport.js';
 import { U, CLOUD_SH_GLSL } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
 import { airfieldMask } from './airfieldMask.js';
@@ -25,19 +25,7 @@ export const photoPrefs = {
   set on(v) { store.set('a320-photo', v ? '1' : '0'); },
 };
 
-// where to press the photo ground flat: our pavement (runway strips, taxiways, aprons), a little wider
-const SPAN = 12000, MS = 2048;
-function flatMask() {
-  const cv = document.createElement('canvas'); cv.width = cv.height = MS; const c = cv.getContext('2d');
-  const X = (e) => ((e + SPAN / 2) / SPAN) * MS, Y = (n) => ((SPAN / 2 - n) / SPAN) * MS, S = MS / SPAN;
-  c.fillStyle = '#000'; c.fillRect(0, 0, MS, MS); c.strokeStyle = c.fillStyle = '#fff'; c.lineCap = 'round'; c.lineJoin = 'round';
-  const line = (pts, w) => { c.lineWidth = w * S; c.beginPath(); pts.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.stroke(); };
-  for (const r of RUNWAYS) line([r.P(-80), r.P(r.len + 80)], r.w + 40);
-  for (const e of NET.edges) if (e.kind !== 'runway') line(e.pts, e.kind === 'stand' ? 46 : 40);
-  for (const poly of APRONS) { c.beginPath(); poly.forEach(([e, n], i) => (i ? c.lineTo(X(e), Y(n)) : c.moveTo(X(e), Y(n)))); c.closePath(); c.fill(); c.lineWidth = 20 * S; c.stroke(); }
-  for (const s of STANDS) { c.beginPath(); c.arc(X(s.stop[0]), Y(s.stop[1]), 40 * S, 0, Math.PI * 2); c.fill(); }   // photo aircraft parked at our gates
-  const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = false; return t;
-}
+const SPAN = 12000;   // the airfield map (airfieldMask.js): where the photo ground is pressed flat under our pavement
 const MASK = { value: null };
 const VERT_HEAD = /* glsl */`
 varying vec3 vTW;
@@ -178,6 +166,9 @@ export class PhotoScenery {
     this.calib = { n: 0, last: -1e9, done: false }; this.loaded = 0; this.listeners = new Set();
     this.ray = new THREE.Raycaster(); this.ray.firstHitOnly = true;
     // ground points on the runways to measure the photo ground's height against ours (y = 0)
+    this.probe(); this.lift = 0;   // lift: metres the photo ground is still to move (eased in flight, so it never jumps)
+  }
+  probe() {
     this.probes = []; for (const r of RUNWAYS) for (const k of [0.2, 0.5, 0.8]) { const [e, n] = r.P(r.len * k); this.probes.push([e, n]); }
   }
   on(fn) { this.listeners.add(fn); fn(this.state, this.msg); }
@@ -218,6 +209,11 @@ export class PhotoScenery {
     const m = new THREE.Matrix4().makeTranslation(e, 0, -n).multiply(new THREE.Matrix4().makeRotationY(gamma)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)).multiply(enu.invert());
     t.group.matrixAutoUpdate = false; t.group.matrix.copy(m); m.decompose(t.group.position, t.group.quaternion, t.group.scale); t.group.matrixAutoUpdate = true; t.group.updateMatrixWorld(true);
     this.at = { lat, lon };
+  }
+  // another airport is home (handover.js): the same Earth, laid under the aircraft in the new frame; the old one's street map goes
+  turn(nav, e, n, dy, from) {
+    this.probe(); CITY_ON.value = 0; cityAsked = true; this.prevP = null; this.vel = null; this.calib.last = performance.now() + 8000; this.lift = 0; if (!this.tiles) return;
+    this.holder.position.y += dy - (geoid(APT) - geoid(from)); this.frameAt(nav.lat, nav.lon, e, n, 0); this.holder.updateMatrixWorld(true);
   }
   follow(nav, e, n) {
     if (!this.tiles || !this.at) return;
@@ -286,7 +282,7 @@ export class PhotoScenery {
       if (u.ahead) {
         const v = this.vel || new THREE.Vector3(), sp = Math.hypot(v.x, v.z);
         const dir = sp > 5 ? Math.atan2(v.x, -v.z) : hdg;   // track over the ground, else heading
-        const d = Math.min(9000, sp * 40); c.position.x += Math.sin(dir) * d; c.position.z -= Math.cos(dir) * d; yaw = dir;
+        const d = Math.min(sp > 400 ? 24000 : 9000, sp * 40); c.position.x += Math.sin(dir) * d; c.position.z -= Math.cos(dir) * d; yaw = dir;
       } else yaw += hdg;
       c.rotation.set(0, 0, 0); c.rotateY(-yaw); c.rotateX((u.pitch * Math.PI) / 180);
       c.updateMatrixWorld(true);
@@ -297,6 +293,7 @@ export class PhotoScenery {
   update(viewW, viewH) {
     if (U.night.value > 0.5 && this.tiles) startCityLights();   // night over the photo city: fetch its streets (once)
     const t = this.tiles; if (!t) return;
+    if (this.lift) { const s = Math.sign(this.lift) * Math.min(Math.abs(this.lift), 0.03); this.holder.position.y += s; this.lift -= s; if (Math.abs(this.lift) < 0.01) this.lift = 0; }
     const k = 1 / Math.max(1, devicePixelRatio || 1);   // CSS pixels: the same detail on a retina screen
     // zoom memory: zooming in loads finer tiles; zooming back out used to drop straight back to the coarse ones (the
     // "melting"). The detail now follows the most zoomed-in view of the last ~30 s, easing back slowly after that, so
@@ -325,7 +322,7 @@ export class PhotoScenery {
     // the photo ground sits 0.3 m below our own runways, taxiways and aprons, so they never fight for the same depth
     // (that flickered: pavement, grass, pavement as you moved)
     hs.sort((a, b) => a - b); const med = hs[hs.length >> 1] + 0.3;
-    if (Math.abs(med) > 0.05) this.holder.position.y -= med;
+    if (Math.abs(med) > 0.05) { if (this.calib.done && cam.y > 40) this.lift = -med; else this.holder.position.y -= med; }
     if (++this.calib.n >= 3 && Math.abs(med) < 0.5) {
       if (!this.calib.done) { this.calib.done = true; clearTimeout(this.watch); this.holder.visible = true; this.world.photoReady(true); this.set('on', 'On'); }
     }

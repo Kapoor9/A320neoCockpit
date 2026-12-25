@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { surface, screenTexture, setPicture } from './lcd.js';
 import { NIGHT_U } from './skyocc.js';
 import { ewd as ewdDraw, sd as sdDraw, selfTest, isisInit } from './ecam.js';
-import { PLACE } from '../world/airport.js';
+import { PLACE, onAirport } from '../world/airport.js';
 import { SPD } from '../world/autopilot.js';
 import { NdLayer, ndSetup, drawNd } from './nd.js';
 
@@ -15,7 +15,7 @@ const FONT = '"B612", "B612 Mono", sans-serif';
 function canvas(n = 512) { const cv = surface(n * 2); const c = cv.getContext('2d'); c.scale(2, 2); c.fillStyle = C.bg; c.fillRect(0, 0, n, n); c.lineCap = 'round'; return [cv, c]; }
 function txt(c, s, x, y, col, px, align = 'center') { c.fillStyle = col; c.font = `600 ${px}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 
-const FIELD_ELEV = PLACE.elev ?? 13;   // ft, the airfield the aircraft starts at
+let FIELD_ELEV; onAirport(() => { FIELD_ELEV = PLACE.elev ?? 13; });   // ft, the airfield the aircraft starts at
 function pfd(side, baro = null, nav = null, sys = null) {
   const [cv, c] = canvas();
   const G = '#4d5258', thin = 1.4;

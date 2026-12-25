@@ -182,12 +182,15 @@ function ribbon(pts, w, y, extra = () => 0) {
   }
   return { pos, tw, idx, len: along };
 }
-function merge(parts, attr = 'tw', n = 3) {
-  const pos = [], at = [], idx = []; let o = 0;
-  for (const p of parts) { pos.push(...p.pos); at.push(...p.tw); idx.push(...p.idx.map((i) => i + o)); o += p.pos.length / 3; }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute(attr, new THREE.Float32BufferAttribute(at, n)); g.setIndex(idx);
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-  g.computeBoundingSphere(); return g;
+// Many strips into one mesh, straight into its final arrays (a generator: it can pause between strips)
+function* mergeSteps(parts) {
+  let nv = 0, ni = 0; for (const p of parts) { nv += p.pos.length; ni += p.idx.length; }
+  const pos = new Float32Array(nv), at = new Float32Array(nv), nor = new Float32Array(nv), idx = nv / 3 > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let v = 0, k = 0, w = 0;
+  yield; for (const p of parts) { pos.set(p.pos, v); at.set(p.tw, v); const o = v / 3, I = p.idx; for (let i = 0; i < I.length; i++) idx[k++] = I[i] + o; v += p.pos.length; if ((w += p.pos.length) > 60000) { w = 0; yield; } }
+  for (let i = 1; i < nv; i += 3) nor[i] = 1; yield;
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < nv; i += 3) { const x = pos[i], z = pos[i + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('tw', new THREE.BufferAttribute(at, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2), nv ? Math.hypot(x1 - x0, z1 - z0) / 2 + 1 : 0); yield; return g;
 }
 
 // Flat layers on the ground: always painted in the same order, right after the ground itself (renderOrder -5), and none of
@@ -200,9 +203,10 @@ function flat(mesh, layer, blend = false) {
 }
 export const TAXI_EDGE = [];   // where the blue edge lights stand: along the outline of the paved area (lights.js)
 
-export function buildPavement() {
-  AF.afMask.value = airfieldMask();
-  const group = new THREE.Group(); group.name = 'pavement';
+export function buildPavement() { AF.afMask.value = airfieldMask(); const g = new THREE.Group(); g.name = 'pavement'; for (const _ of pavementSteps(g)); return g; }
+// the same in small pieces (handover.js takes a few milliseconds of it a frame)
+export function* pavementSteps(group) {
+  TAXI_EDGE.length = 0;
   // ---------------- runways (with 60 m blast pads), one mesh each, markings in the shader
   const atlas = designatorAtlas();
   for (const r of RUNWAYS) {
@@ -220,6 +224,7 @@ export function buildPavement() {
       decl: 'uniform float L, W, dLe, dHe; uniform sampler2D atlas; uniform vec4 cellLe, cellHe;' + PAVE, frag: RUNWAY_FRAG });
     const mesh = new THREE.Mesh(g, m); mesh.name = 'runway ' + r.id; group.add(flat(mesh, 3));
   }
+  yield;
 
   // ---------------- taxiways. Everything flat is laid in a fixed order (see flat() above): paved shoulders, then the
   // asphalt, then the runways, then the paint. Overlapping pieces are the same asphalt in the same order every frame, so
@@ -260,7 +265,7 @@ export function buildPavement() {
     return { pos, tw, idx };
   };
   const runsOf = (pts, ok) => { const out = []; let cur = []; for (const p of pts) { if (ok(p)) cur.push(p); else { if (cur.length > 1) out.push(cur); cur = []; } } if (cur.length > 1) out.push(cur); return out; };
-  lines.forEach((L, li) => {
+  yield; const lay = (L, li) => {
     const lane = /^(Tango|Sierra|Juliet)$/.test(L.name); if (lane) { apronParts.push(ribbon(dense(L.pts, 25), 26, 0.05, () => 1e4)); return; }
     const P = dense(L.pts, L.turn ? 4 : 8);
     for (const run of runsOf(P, (p) => !onApron(p))) { taxiParts.push(ribbon(run, HW * 2, 0.05)); for (const sd of [-1, 1]) shParts.push(strip(run, sd, HW - 0.5, HW + SH)); }
@@ -270,7 +275,8 @@ export function buildPavement() {
       for (let i = 0; i < F.length; i++) { const p = F[i], a = F[Math.max(0, i - 1)], b = F[Math.min(F.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, o = sd * (HW - 0.7), q = [p[0] - ((b[1] - a[1]) / l) * o, p[1] + ((b[0] - a[0]) / l) * o];
         if (onApron(q) || onRunway(q, 6) || inside(q, li, HW - 0.4)) flush(); else { cur.push(q); eg += 3; if (eg >= 45) { eg = 0; const k = (HW + 1.6) / (HW - 0.7), x = [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k]; if (!inside(x, li, HW + 2)) TAXI_EDGE.push(x); } } } flush(); };
     let eg = 20; side(1); eg = 20; side(-1);
-  });
+  };
+  for (let i = 0; i < lines.length; i++) { lay(lines[i], i); if (i % 3 === 2) yield; }
   for (const n of NET.nodes) {   // the middle of a junction
     const k3 = n.edges.filter((e) => isTaxi(NET.edges[e])).length; if (k3 < 3 || onApron(n.p)) continue;
     const pos = [n.p[0], 0.05, -n.p[1]], tw = [0, 99, 0], idx = [], K = 24;
@@ -306,10 +312,11 @@ export function buildPavement() {
     alb = mix(vec3(0.045), vec3(0.78, 0.6, 0.12), y / max(max(y, blk), 0.001)); rough = 0.55; nrm = bump(vW.xz, 0.08);
     if (olOn > 0.5) { float bead = step(0.93, h21(floor(vW.xz * 55.0))) * detailFade(vW.xz, 0.03); emis += ownLight(vec3(1.0, 0.85, 0.4), vec3(0.0, 1.0, 0.0), 0.9, vW) * bead * y * 2.5; }`;
   const tm = (name, frag, o = {}) => worldMaterial({ name, attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, decl: PAVE, frag, ...o });
-  if (shParts.length) group.add(flat(new THREE.Mesh(merge(shParts), tm('taxiway shoulder', SHOULDER_FRAG)), 0));
-  group.add(flat(new THREE.Mesh(merge(taxiParts), tm('taxiway', TAXI_FRAG)), 1));
-  group.add(flat(new THREE.Mesh(merge(paintTaxi), tm('taxi lines', LINE_FRAG)), 4, true));
+  yield; if (shParts.length) group.add(flat(new THREE.Mesh(yield* mergeSteps(shParts), tm('taxiway shoulder', SHOULDER_FRAG)), 0));
+  yield; group.add(flat(new THREE.Mesh(yield* mergeSteps(taxiParts), tm('taxiway', TAXI_FRAG)), 1));
+  yield; group.add(flat(new THREE.Mesh(yield* mergeSteps(paintTaxi), tm('taxi lines', LINE_FRAG)), 4, true));
 
+  yield;
   // ---------------- aprons: concrete slabs with joints, oil stains; floodlit at night
   const apronGeo = [];   // convex outlines (airport.js), drawn as fans
   for (const poly of APRONS) { const pos = [], tw = [], idx = []; poly.forEach(([e, n], i) => { pos.push(e, 0.035, -n); tw.push(0, 0, 0); if (i >= 2) idx.push(0, i - 1, i); }); apronGeo.push({ pos, tw, idx }); }
@@ -338,9 +345,10 @@ export function buildPavement() {
         vec3 st = vec3(0.3, 0.3, 0.31) * (0.75 + 0.35 * gr) * (1.0 + 0.25 * dia);
         col = mix(col, mix(vec3(0.03), st, smoothstep(0.55, 0.9, sd.a)), smoothstep(0.02, 0.4, sd.a)); pvRough = mix(pvRough, mix(0.9, 0.38, dia), sd.a); } }
     alb = col; rough = mix(pvRough, 0.6, yel); nrm = pvN; ao = contactAO(vW); emis = col * vec3(1.0, 0.84, 0.6) * 0.03 * night;   // (the floodlights are real lights now: shade.js floodLight)`;
-  group.add(flat(new THREE.Mesh(merge(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })), 2));
-  if (apronParts.length) group.add(flat(new THREE.Mesh(merge(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })), 2.5));
+  group.add(flat(new THREE.Mesh(yield* mergeSteps(apronGeo), worldMaterial({ name: 'apron', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 1, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })), 2));
+  if (apronParts.length) group.add(flat(new THREE.Mesh(yield* mergeSteps(apronParts), worldMaterial({ name: 'apron lanes', attributes: 'attribute vec3 tw;', varyings: 'varying vec3 vTw;', vert: 'vTw = tw;', polygonOffset: 2, uniforms: { ...AF, sdTex: { value: standDecal() } }, decl: PAVE + AF_GLSL + SD_GLSL, frag: CONCRETE_FRAG })), 2.5));
 
+  yield;
   // ---------------- paint: holding-position markings, stand lead-in lines, stop bars
   const paint = { pos: [], col: [], idx: [] };
   const quad = (a, b, w, color) => {   // a line from a to b (E/N), w wide
@@ -371,6 +379,7 @@ export function buildPavement() {
   pg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(paint.pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   group.add(flat(new THREE.Mesh(pg, worldMaterial({ name: 'paint', attributes: 'attribute vec3 color;', varyings: 'varying vec3 vC;', vert: 'vC = color;', polygonOffset: 4, frag: 'alb = vC * (0.72 + 0.28 * fbm(vW.xz * 1.5)); rough = 0.6;' })), 5));
 
+  yield;
   // ---------------- stand numbers painted on the apron (yellow on black), one texture
   const sn = STANDS.length, cw = 64, ch = 48, cols = 32, rows = Math.ceil(sn / cols), cv = document.createElement('canvas'); cv.width = cw * cols; cv.height = ch * rows; const c = cv.getContext('2d');
   c.fillStyle = '#111'; c.fillRect(0, 0, cv.width, cv.height); c.fillStyle = '#d6a21c'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = "600 34px 'Barlow Semi Condensed', sans-serif";
@@ -387,5 +396,4 @@ export function buildPavement() {
   const ng = new THREE.BufferGeometry(); ng.setAttribute('position', new THREE.Float32BufferAttribute(npos, 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(nuv, 2)); ng.setIndex(nidx);
   ng.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(npos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   group.add(flat(new THREE.Mesh(ng, worldMaterial({ name: 'stand numbers', varyings: 'varying vec2 vUv;', vert: 'vUv = uv;', uniforms: { tex: { value: tex } }, decl: 'uniform sampler2D tex;', polygonOffset: 5, frag: 'alb = texture2D(tex, vUv).rgb;' })), 6));
-  return group;
 }

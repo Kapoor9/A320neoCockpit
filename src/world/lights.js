@@ -66,21 +66,24 @@ export class LightSet {
 }
 export const LIGHT_PX = { value: 800 };
 
-export function buildAirfieldLights() {
+export function buildAirfieldLights() { const g = lightSteps(); let r; do r = g.next(); while (!r.done); return r.value; }
+export function* lightSteps() {
   const L = new LightSet();
   // approach lights run 900 m out from the threshold and can cross taxiways, service roads and other runways. Real
   // ones there are flush inset lights you can roll over; elsewhere they stand on short masts. So: on any pavement an
   // approach light is flush with the surface, and none is put where a taxiway passes (the aircraft would drive
   // through it)
   const segs = []; for (const e of NET.edges) if (e.kind !== 'runway') for (let i = 0; i < e.pts.length - 1; i++) segs.push([e.pts[i], e.pts[i + 1]]);
-  const nearTaxi = (p, d) => segs.some(([a, b]) => { const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy || 1; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / l2)); return Math.hypot(a[0] + vx * t - p[0], a[1] + vy * t - p[1]) < d; });
+  let close = segs; const nearTaxi = (p, d) => close.some(([a, b]) => { const vx = b[0] - a[0], vy = b[1] - a[1], l2 = vx * vx + vy * vy || 1; const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / l2)); return Math.hypot(a[0] + vx * t - p[0], a[1] + vy * t - p[1]) < d; });
   const onRunway = (p) => RUNWAYS.some((r) => { const [rs, rd] = r.S(p); return rs > -5 && rs < r.len + 5 && Math.abs(rd) < r.w / 2 + 1; });
   const als = (p, y, ...rest) => { if (nearTaxi(p, 32)) return; L.add(p[0], p[1], onRunway(p) ? 0.04 : y, ...rest); };
   for (const r of RUNWAYS) {
     const h = r.w / 2 + 1.5;
-    for (const end of [r.le, r.he]) {
+    for (const end of [r.le, r.he]) { yield;
       const E = runwayEnd(end), u = [r.u[0] * E.dir, r.u[1] * E.dir], back = [-u[0], -u[1], 0.03];   // lights face aircraft coming down this direction
       const toStop = (s) => Math.abs(E.sStop - s);
+      { const p0 = E.r.P(E.sThr), p1 = E.r.P(E.sThr - 930 * E.dir), x0 = Math.min(p0[0], p1[0]) - 60, x1 = Math.max(p0[0], p1[0]) + 60, y0 = Math.min(p0[1], p1[1]) - 60, y1 = Math.max(p0[1], p1[1]) + 60;   // the taxiways anywhere near this approach
+        close = segs.filter(([a, b]) => Math.max(a[0], b[0]) > x0 && Math.min(a[0], b[0]) < x1 && Math.max(a[1], b[1]) > y0 && Math.min(a[1], b[1]) < y1); }
       // edge lights (every 60 m; yellow over the last 600 m) and centreline lights (every 15 m)
       for (let s = E.sThr; E.dir > 0 ? s <= r.len : s >= 0; s += 60 * E.dir) for (const sd of [-1, 1]) { const p = r.P(s, sd * h); L.add(p[0], p[1], 0.4, toStop(s) < 600 ? 'yellow' : 'white', 0.55, back, 0.0); }
       for (let s = E.sThr + 7.5 * E.dir; E.dir > 0 ? s <= r.len : s >= 0; s += 15 * E.dir) {
@@ -104,8 +107,8 @@ export function buildAirfieldLights() {
     }
   }
   // taxiway centreline lights (green, every 30 m) along taxiways, not on runways or stands
-  for (const e of NET.edges) {
-    if (e.kind === 'runway' || e.kind === 'stand') continue;
+  let ne = 0; for (const e of NET.edges) {
+    if (e.kind === 'runway' || e.kind === 'stand') continue; if (++ne % 60 === 0) yield;
     let carry = 15;
     for (let i = 0; i < e.pts.length - 1; i++) {
       const a = e.pts[i], b = e.pts[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -117,6 +120,7 @@ export function buildAirfieldLights() {
       carry = ((carry - l) % 30 + 30) % 30;
     }
   }
+  yield;
   // stop bars and runway guard lights at holding points
   for (const h of NET.holds) {
     const t = [-h.dir[1], h.dir[0]];
