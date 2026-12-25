@@ -36,7 +36,8 @@ export class CarLights {
     this.t += dt; const T = this.t;
     // the left-right split of a New York patrol car: one side fires a rapid burst of four, then the other, without a pause
     const HALF = 0.30, c = (T % (HALF * 2)) / HALF, ph = (c % 1) * HALF, on = this.police && ph < 0.27 && ph % 0.07 < 0.042, k = 1 - Math.exp(-dt / 0.010), fade = (v, x) => (x ? 1 : Math.max(0, v * (1 - k) - 0.002));
-    this.fr = fade(this.fr, on && c < 1); this.fb = fade(this.fb, on && c >= 1); POL.a.value = this.fr; POL.b.value = this.fb; POL.cab.value.set(this.fr + this.fb * 0.04, (this.fr + this.fb) * 0.04, this.fb);
+    this.fr = on && c < 1 ? 1 : 0; this.fb = on && c >= 1 ? 1 : 0;   // LEDs: hard on, hard off, never both sides at once
+    POL.a.value = this.fr; POL.b.value = this.fb; POL.cab.value.set(this.fr + this.fb * 0.04, (this.fr + this.fb) * 0.04, this.fb);
     // the bar. q: 0 packed away .. 1 up and running (about two seconds each way)
     const go = this.bar ? 1 : 0; this.q += Math.max(-dt / 2, Math.min(dt / 2, go - this.q)); const q = this.q, e = (a, b) => { const u = Math.max(0, Math.min(1, (q - a) / (b - a))); return u * u * (3 - 2 * u); };
     const LIFT = 0.055, LOW = -0.078, y = q > 0.75 ? LIFT * (1 - e(0.78, 1)) : LOW + (LIFT - LOW) * e(0.2, 0.75);   // closing: it pops up off the roof, then goes down through the hatch
