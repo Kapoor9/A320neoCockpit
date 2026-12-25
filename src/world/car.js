@@ -114,7 +114,7 @@ class Screens {
 }
 
 // ------------------------------------------------------------------ how it sounds: motor, tyres, wind, and the hum an EV
-// has to make at walking pace. Inside it is all quieter and duller; the tyres hiss on a wet road.
+// has to make at walking pace (standing still it is silent). Inside it is all quieter and duller; the tyres hiss on a wet road.
 class EvSound {
   constructor(audio) {
     const c = (this.c = audio.ctx), g = (v) => { const n = c.createGain(); n.gain.value = v; return n; }, f = (t, q, Q = 0.7) => { const n = c.createBiquadFilter(); n.type = t; n.frequency.value = q; n.Q.value = Q; return n; };
@@ -128,14 +128,14 @@ class EvSound {
   set(v, torque, wet, inside, vol) {
     const t = this.c.currentTime, r = (p, x) => p.setTargetAtTime(x, t, 0.06), s = Math.abs(v); r(this.out.gain, vol); r(this.lp.frequency, inside ? 1700 : 7000);
     const w = Math.min(1, s / 1.5), T = 0.25 + 0.75 * Math.abs(torque); for (const m of this.m) { r(m.o.frequency, 20 + s * m.k * 3.4); r(m.q.gain, 0.020 * m.a * w * T * (1 - Math.min(0.6, s / 60)) * (inside ? 1 : 1.3)); }
-    const a = Math.max(0, 1 - s / 8.5) * (inside ? 0.35 : 1); for (const h of this.hum) { r(h.o.frequency, h.hz * (1 + s * 0.035) * (v < -0.1 ? 0.75 : 1)); r(h.q.gain, 0.017 * h.a * a); }
+    const a = Math.min(1, Math.max(0, (s - 0.15) / 1.2)) * Math.max(0, 1 - s / 8.5) * (inside ? 0.35 : 1); for (const h of this.hum) { r(h.o.frequency, h.hz * (1 + s * 0.035) * (v < -0.1 ? 0.75 : 1)); r(h.q.gain, 0.017 * h.a * a); }
     r(this.rlp.frequency, 200 + s * 22); r(this.road.gain, Math.min(0.5, s * s * 0.0011 + s * 0.006)); r(this.wind.gain, Math.min(0.22, s * s * 0.00016)); r(this.hiss.gain, wet * Math.min(0.10, s * 0.006));
   }
 }
 
 export class Car {
   constructor(world, { audio } = {}) {
-    this.world = world; this.audio = audio; this.e = 0; this.n = 0; this.hdg = 0; this.v = 0; this.steer = 0; this.power = 0; this.batt = 0.82; this.gear = 'P'; this.a = 0; this.tilt = [0, 0, 0, 0]; this.spin = 0; this.look = { yaw: 0, pitch: -4 }; this.group = new THREE.Group(); this.M = new THREE.Matrix4(); this.out = false; this.ph = 0; this.beaconOn = true; this.bk = 0;
+    this.world = world; this.audio = audio; this.e = 0; this.n = 0; this.hdg = 0; this.v = 0; this.steer = 0; this.power = 0; this.batt = 0.82; this.gear = 'P'; this.a = 0; this.tilt = [0, 0, 0, 0]; this.spin = 0; this.look = { yaw: 0, pitch: -4 }; this.group = new THREE.Group(); this.M = new THREE.Matrix4(); this.out = false; this.ph = 0; this.beaconOn = false; this.bk = 0;
   }
   load() {
     return (this.loading ??= new GLTFLoader().loadAsync('./assets/models/ioniq5.glb').then((gl) => {
