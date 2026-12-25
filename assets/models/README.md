@@ -13,3 +13,14 @@ The exterior of your own aircraft (seen in the drone view).
 
 To rebuild: `python3 tools/model/repaint_fg.py <A320-family checkout>` then
 `python3 tools/model/import_fg_a320neo.py <A320-family checkout>` (needs `pip install bpy`).
+
+# ioniq5.glb
+
+The airport's car (walk to it with 9, drive it with 0).
+
+This work is based on "2024_hyundai_ioniq_5_n" (https://sketchfab.com/3d-models/2024-hyundai-ioniq-5-n-2e62fa6cd7814178acf49df42bb4ff24)
+by 007 (https://sketchfab.com/tangwang920) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+
+Changes: parts merged by material, hidden parts left out, one wheel kept for all four, vertices quantized, sky shading baked into the
+vertex colours (`tools/model/car`), repainted silver; the beacon, the plates and the screens' pictures are made in `src/world/car.js`.
+Hyundai and Ioniq are Hyundai's names; this is an independent fan project, not affiliated with Hyundai or the Airports Authority of India.
