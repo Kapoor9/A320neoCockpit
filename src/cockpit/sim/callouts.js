@@ -7,6 +7,7 @@
 import { SPD } from '../../world/autopilot.js';
 const HEIGHTS = [2500, 2000, 1000, 500, 400, 300, 200, 100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5];
 const NAMES = ['v1', 'stall', 'cricket', 'speed', 'whoop', 'pull_up', 'priority_right', 'priority_left', 'dual_input', 'hundred_above', 'minimum', 'retard', ...HEIGHTS.map((h) => 'n' + h)];
+const REARM = (h) => (h <= 50 ? 3 : h <= 100 ? 5 : h <= 500 ? 12 : 30);   // how far back above a height arms it again (ft): enough that it is not said twice for a wobble
 const DH0 = 220;   // decision height (ft, radio) used for HUNDRED ABOVE and MINIMUM: a CAT I approach
 
 export class Callouts {
@@ -36,7 +37,7 @@ export class Callouts {
     const tla = Math.max(...(S.tla || [0]));
     if (N.onGround && !this.v1 && !this.flown && tla > 30 && N.ias >= SPD.V1 - 1 && fl > 0) { this.v1 = true; this.say('v1'); }
     if (air && ra > 60) { this.flown = true; this.airT ??= t; } if (N.onGround) this.airT = null;
-    if (air && ra > 50) for (const h of [...this.done]) if (h === 'min' ? ra > DH + 120 : h === 'above' ? ra > DH + 220 : h < ra - 40) this.done.delete(h);   // higher again (go-around, or a new final): armed again
+    if (air) for (const h of [...this.done]) { const H = h === 'min' ? DH : h === 'above' ? DH + 100 : h; if (ra > H + REARM(H)) this.done.delete(h); }   // back above a height, by a go-around, a balloon in the flare or a bounce: it is called again on the way down
     // ---- sidesticks
     const defl = (id) => { const v = this.sim.val(id); return Array.isArray(v) ? Math.hypot(v[0], v[1]) : 0; };
     if (air && defl('sidestick.capt') > 0.035 && defl('sidestick.fo') > 0.035) this.every('dual', 5, () => this.say('dual_input', 2));
@@ -56,7 +57,7 @@ export class Callouts {
     if (cross(DH) && this.flown && !this.done.has('min')) { this.done.add('min'); this.say('minimum', 1.5); }
     for (const h of HEIGHTS) if (cross(h) && this.flown && !this.done.has(h)) { this.done.add(h);
         if (h === 20) { this.ret = 0; this.low = []; this.say('n20', 1.2); }        // then RETARD RETARD ... (below)
-        else if (h <= 10) this.low?.push(h);                                      // TEN and FIVE wait for the levers
+        else if (h <= 10) { if (this.ret != null) this.low?.push(h); else if (tla <= 1.5) this.say('n' + h, 1.2); }                                      // TEN and FIVE wait for the levers
         else this.say('n' + h, h <= 50 ? 1.1 : 1); break; }
     if (ra > 60) this.ret = null;
   }
