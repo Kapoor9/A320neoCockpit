@@ -28,7 +28,7 @@ PRESETS.running = {
   controls: { ...PRESETS.ready.controls, 'engPanel.master1': 1, 'engPanel.master2': 1, 'engPanel.mode': 1, 'airCond.apuBleed': false, 'extLt.nose': 1, 'thrust.lever1': 0, 'thrust.lever2': 0 },
   sys: (s, t) => {
     PRESETS.ready.sys(s, t);
-    s.eng.forEach((e) => Object.assign(e, { running: true, starting: false, t: 61, n1: 19.6, n2: 60.2, egt: 460, ff: 240, oilP: 74, oilT: 75, fadec: true, ign: false, fuel: true, startValve: false, rev: false }));
+    s.eng.forEach((e) => Object.assign(e, { running: true, starting: false, t: 61, n1: 19.6, n2: 60.2, egt: 460, ff: 240, oilP: 74, oilT: 75, fadec: true, ign: false, fuel: true, startValve: false, rev: false, revPos: 0 }));
     s.engStartedT = t - 150; s.engStartedAt = [t - 150, t - 150]; s.hyd = { G: 3000, B: 3000, Y: 3000, ptu: false }; s.resAir = true;
   },
 };

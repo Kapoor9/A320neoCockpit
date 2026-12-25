@@ -4,6 +4,7 @@
 //    tight highlight - reflections only, it never glows
 //  - the aircraft's own lights light up its skin: beacon and strobe flashes, nav lights (see ownLights.js)
 //  - gear that swings up about its real hinge lines
+import { reversers } from './reverser.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { worldMaterial } from './shade.js';
@@ -80,6 +81,9 @@ function shadeFrom(m, lens = false, kind = 0) {   // lens: the clear strobe cove
           float rr = length(vec2(ax - 5.631, q.y - 2.06)); if (rr < 0.262) { float a = atan(vPl.y, vPl.x) / 6.28318 + 0.5, tgt = 0.05 + 0.17 * a, wd = 0.026 * smoothstep(0.0, 0.25, a) * (1.0 - 0.75 * a);
             alb = mix(vec3(0.03), vec3(0.8), 1.0 - smoothstep(-px, px, abs(rr - tgt) - wd)); rough = 0.3; } }
       }` : ''}
+      ${kind === 8 ? `{ // the reverser's cascade: moulded grey vanes, darker the deeper you look between them, worn bright on the edges
+        float rr = length(vec2(abs(vLp.x) - 5.63, vLp.y - 2.066)); alb *= mix(0.10, 1.0, smoothstep(1.07, 1.165, rr)); alb *= 0.9 + 0.2 * n21(vec2(atan(vLp.y - 2.066, abs(vLp.x) - 5.63) * 40.0, vLp.z * 30.0)); alb += 0.10 * smoothstep(1.160, 1.168, rr); ao = mix(0.35, 1.0, smoothstep(1.08, 1.16, rr)); }` : ''}
+      ${kind === 9 ? `{ float rr = length(vec2(abs(vLp.x) - 5.63, vLp.y - 2.066)); float k = mix(0.12, 1.0, smoothstep(1.10, 1.24, rr)); alb *= k; ao = k; }` : ''}
       ${kind === 7 ? `{ // cockpit windows: tinted glass over a dim flight deck (glareshield below, lighter back wall above)
         float h = clamp((vLp.y - 4.62) / 0.6, 0.0, 1.0), side = smoothstep(-3.0, -2.0, vLp.z);
         alb = mix(vec3(0.010, 0.012, 0.014), vec3(0.055, 0.060, 0.066), smoothstep(0.18, 0.75, h) * (0.55 + 0.45 * side)); rough = 0.05; glassy = 1.0;
@@ -281,6 +285,7 @@ export function loadOwnModel(url) {
       }
     };
     root.userData.setFans(0, 0, 0);
+    root.userData.setReversers = reversers(root, shadeFrom);
     root.userData.setSurfaces = surfaces(root); lampUnits(root);
     resolve(root);
   }, reject)));

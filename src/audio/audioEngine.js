@@ -229,7 +229,7 @@ class LeapSound {
     this.synthG = c.createGain(); this.synthG.gain.value = 0;   // the engines' own sound, faded under the start recording
     this.eng._E.forEach((E) => { E.RV.dimG.disconnect(); E.RV.dimG.connect(this.synthG); });
     this.synthG.connect(this.eng.input);
-    this.eng.out.connect(this.a.talk);   // (the level that goes down while you talk on the radio belongs to the audio engine, not to this class)
+    this.far = c.createGain(); this.eng.out.connect(this.far); this.far.connect(this.a.talk);   // (the level that goes down while you talk on the radio belongs to the audio engine, not to this class)
     this.n1 = this.n1Prev = this.n1In; this.last = performance.now();
     this.timer = setInterval(() => this._tick(), 40);
   }
@@ -272,6 +272,7 @@ class LeapSound {
     this.rev += (this.revIn - this.rev) * (1 - Math.exp(-dt / 0.1));
     const rate = (this.n1 - this.n1Prev) / Math.max(dt, 1e-3); this.n1Prev = this.n1;
     const d = globalThis.__a320drone, seat = d?.active ? (d.cab ? 'cabin' : 'outside') : 'cockpit';
+    { const w = globalThis.__a320drone?.foot ? Math.min(1.5, 40 / (10 + (d.engDist?.() ?? 30))) : 1; if (Math.abs(w - (this._w ?? 1)) > 0.01) { this._w = w; this.far.gain.setTargetAtTime(w, this.c.currentTime, 0.15); } }   // on foot: louder close by, fading as you walk away
     if (seat !== this.seat) { this.seat = seat; this.eng.setPosition(seat, this.c.currentTime); }
     this.eng.set(Math.max(0, this.n1), this.c.currentTime, 0.05, rate, dt, this.rev, this.fuel);
   }

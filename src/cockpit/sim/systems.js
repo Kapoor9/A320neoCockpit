@@ -174,7 +174,7 @@ export class Systems {
       if (E.running) {   // thrust lever sets N1 (static, on the ground); reverse below idle
         // thrust reversers: the sleeves only travel with the engine near idle (~1.6 s); reverse thrust only builds once
         // they are fully open (the FADEC holds idle until then). E.rev = sleeves unlocked (REV on the EWD)
-        const tla = S.tla[k], wantRev = tla < -2; E.revPos ??= 0;
+        const tla = S.tla[k], wantRev = tla < -2 && (E.revPos > 0 || S.nav?.onGround !== false); E.revPos ??= 0;   // locked shut in the air
         if (E.n1 < 26) E.revPos = clamp(E.revPos + (wantRev ? 1 : -1) * dt / 1.6, 0, 1);
         E.rev = E.revPos > 0.02;
         let n1t = tla >= 0 ? 19.6 + (tla <= 22 ? tla / 22 * 61 : tla <= 33 ? 80.6 + (tla - 22) / 11 * 6.4 : 87 + (tla - 33) / 12 * 6) : (E.revPos >= 0.99 ? 19.6 + (-tla / 14) * 52 : 19.6);

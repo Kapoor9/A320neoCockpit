@@ -26,6 +26,7 @@ import { World } from '../world/world.js';
 import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
+import { footstep } from '../world/walk.js';
 import { Replay } from './replay.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
@@ -379,16 +380,20 @@ const stick = new Stick(canvas, { onToggle: (on) => document.getElementById('sti
 stick.cam = { look: (dx, dy) => { if (drone.cab) { drone.cab.yaw -= dx * 0.18; drone.cab.pitch = Math.max(-89, Math.min(89, drone.cab.pitch - dy * 0.18)); } else if (drone.mode) { const o = drone.orb; o.yaw += dx * 0.3; o.pitch = Math.max(-25, Math.min(88, o.pitch + dy * 0.25)); } else controls.look(dx, dy); }, zoom: (d) => { if (drone.mode) drone.orb.dist = Math.max(24, Math.min(1500, drone.orb.dist * Math.exp(d * 3))); else controls.zoom(d); } };
 { const t = BUILDINGS ? [...BUILDINGS.tower.c, BUILDINGS.tower.h + 4] : T_TOWER; if (t) drone.tower = { e: t[0], n: t[1], y: t[2] }; }
 drone.groundY = () => own?.groundY || 0; drone.speedOf = () => (own?.fm.info().gs || 0) * 0.5144;
-drone.passPointer = () => stick.on;
+drone.passPointer = () => stick.on; drone.onStep = (v) => footstep(systems?.sound?.audio, v, WU.wet.value);
+drone.engDist = () => { const v = _fl.set(drone.p.e, drone.p.y, -drone.p.n).applyMatrix4(FLEX.inv.value); return Math.hypot(Math.max(0, Math.abs(v.x) - 5.6), v.y - 2, Math.max(0, 6 - v.z, v.z - 12)); };
 { const b = document.createElement('button'); b.id = 'stick-btn'; b.textContent = 'Stick (V)'; b.title = 'Fly with the mouse: the pointer is the sidestick (V or Esc to release)'; b.onclick = () => stick.toggle(); bar.appendChild(b); }
-// the views on keys 1 to 5
+// the views on keys 1 to 9
+const HELP = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit';
 { const V = [['1', 'Cockpit', 'Back to your seat in the cockpit'], ['2', 'L eng', 'Left window, ahead of the engine; drag to look'], ['3', 'L wing', 'Left window, behind the wing; drag to look'], ['4', 'R eng', 'Right window, ahead of the engine; drag to look'], ['5', 'R wing', 'Right window, behind the wing; drag to look'],
-    ['6', 'Follow', 'Outside, following your aircraft: drag to swing round it, wheel for the distance; keep flying'], ['7', 'Fly-by', 'A camera beside your path: you fly past it'], ['8', 'Tower', 'From the control tower; wheel to zoom']];
+    ['6', 'Follow', 'Outside, following your aircraft: drag to swing round it, wheel for the distance; keep flying'], ['7', 'Fly-by', 'A camera beside your path: you fly past it'], ['8', 'Tower', 'From the control tower; wheel to zoom'], ['9', 'Walk', 'On foot round your aircraft and the airport: W A S D to walk, Shift to run, drag to look']];
   const bs = V.map(([k, n, tip], i) => { const b = document.createElement('button'); b.className = 'view-btn'; b.style.cssText = 'padding-left:7px;padding-right:7px;margin-right:-5px'; b.textContent = `${k} ${n}`; b.title = `${tip} (key ${k})`; b.onclick = () => drone.view(i + 1); bar.appendChild(b); return b; });
-  const show = () => bs.forEach((b, i) => b.classList.toggle('sel', i === 0 ? !drone.active : i > 4 ? drone.mode === ['chase', 'flyby', 'tower'][i - 5] : drone.cab?.seat === i - 1)); drone.onView = show; show(); }
+  const show = () => bs.forEach((b, i) => b.classList.toggle('sel', i === 0 ? !drone.active : i === 8 ? !!drone.foot : i > 4 ? drone.mode === ['chase', 'flyby', 'tower'][i - 5] : drone.cab?.seat === i - 1));
+  drone.onView = () => { show(); const h = document.getElementById('drone-help'); if (!h) return; const f = !!drone.foot; h.style.display = drone.active && !drone.cab && !drone.mode ? 'block' : 'none'; h.textContent = f ? 'On foot: W A S D / arrows walk · Shift run · drag to look · 1, C or Esc back to the cockpit' : HELP; document.getElementById('drone-btn')?.classList.toggle('sel', drone.active && !drone.cab && !drone.mode && !f); };
+  show(); }
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
-  h.textContent = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit'; document.body.appendChild(h); }
+  h.textContent = HELP; document.body.appendChild(h); }
 { const b = document.createElement('button'); b.id = 'ckpt-lt-btn'; b.textContent = 'Cockpit lights'; b.title = 'Night lighting: dome, panel floods, integral and console lights (needs aircraft power; again: all off)';
   b.onclick = () => { if (!sim) return; const on = !b.classList.contains('sel'); b.classList.toggle('sel', on);
     if (on) { nightLightsPreset(true); sim.set('signsIntLt.dome', 0); }
@@ -431,7 +436,15 @@ var updTod = () => {};
   const show = () => { const w = wipers?.sel?.[0] || 0; b.textContent = 'Wipers: ' + ['off', 'slow', 'fast'][w]; b.classList.toggle('sel', w > 0); }; show(); setInterval(show, 300);
   b.onclick = () => { if (!sim) return; const v = ((wipers?.sel?.[0] || 0) + 1) % 3; sim.set('callsWiper.wiperL', v); sim.set('wiperR.wiperR', v); if (wipers) wipers.sel = [v, v]; show(); dirty = 3; }; bar.appendChild(b); }
 // the bar wraps onto more rows on a narrow window: whatever sits above it moves up by as much
-new ResizeObserver(() => document.documentElement.style.setProperty('--bh', Math.max(0, bar.offsetHeight - 54) + 'px')).observe(bar);
+// a tab on its top edge (or H, or a pull down) slides it out of sight for a clear view, and back; the browser remembers it
+{ const st = document.createElement('style'); st.textContent = `#views{transition:transform .28s ease}body.bar-down #views{transform:translate(-50%,calc(100% + 20px))}#bar-tab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--barh,54px) + 14px);z-index:6;border:0;border-radius:8px 8px 0 0;background:var(--bar);color:#dfe6ee;font:600 11px system-ui;padding:3px 16px 4px;cursor:pointer;touch-action:none;transition:bottom .28s ease;backdrop-filter:blur(4px)}body.bar-down #bar-tab{bottom:0;opacity:.75}#bar-tab:hover{opacity:1}`; document.head.appendChild(st);
+  const tab = document.createElement('button'); tab.id = 'bar-tab'; document.body.appendChild(tab); let down = false, y0 = null, pulled = false; try { down = localStorage.getItem('a320bar') === '1'; } catch (e) { /* no storage */ }
+  const fit = () => { const R = document.documentElement.style; R.setProperty('--barh', bar.offsetHeight + 'px'); R.setProperty('--bh', (down ? -44 : Math.max(0, bar.offsetHeight - 54) + 12) + 'px'); };
+  const show = () => { document.body.classList.toggle('bar-down', down); tab.textContent = down ? '▲ Controls (H)' : '▼ Hide (H)'; tab.title = down ? 'Bring the control bar back' : 'Slide the control bar down for a clear view'; fit(); };
+  const set = (v) => { down = v; try { localStorage.setItem('a320bar', v ? '1' : '0'); } catch (e) { /* no storage */ } show(); };
+  tab.onpointerdown = (e) => { y0 = e.clientY; pulled = false; tab.setPointerCapture(e.pointerId); }; tab.onpointermove = (e) => { if (y0 !== null && Math.abs(e.clientY - y0) > 18) { pulled = true; const d = e.clientY > y0; y0 = null; if (d !== down) set(d); } }; tab.onpointerup = () => { y0 = null; }; tab.onclick = () => { if (!pulled) set(!down); pulled = false; tab.blur(); };
+  addEventListener('keydown', (e) => { if (e.key.toLowerCase() === 'h' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) set(!down); });
+  new ResizeObserver(fit).observe(bar); show(); }
 const mark = (key) => bar.querySelectorAll('button[data-view]').forEach((b) => b.classList.toggle('sel', b.dataset.view === key));
 mark('cpt');
 
@@ -511,7 +524,7 @@ renderer.setAnimationLoop((shown) => {
     for (const m of refs.gearInd) if (m.emissive.getHex() !== col) { m.emissive.setHex(col); m.color.setHex(col ? 0x101010 : 0x0b0d0e); dirty = Math.max(dirty, 1); }
   }
   world.extState = lighting?.ext || {}; CABIN_LT.value = systems?.s?.elec?.dcEss === false ? 0 : 1;   // dark aircraft: no light in its windows
-  { const E = systems?.s?.eng, f = world.ownModel?.userData.setFans; if (E && f) f(E[0].n1, E[1].n1, dt); if (E) world.enginesRunning = Math.max(E[0].n1 || 0, E[1].n1 || 0) > 12; }   // engine fans turn with N1
+  { const E = systems?.s?.eng, f = world.ownModel?.userData.setFans; if (E && f) { f(E[0].n1, E[1].n1, dt); world.ownModel.userData.setReversers?.(E[0].revPos, E[1].revPos, dt); } if (E) world.enginesRunning = Math.max(E[0].n1 || 0, E[1].n1 || 0) > 12; }   // engine fans turn with N1
   if (own && world.ownModel?.userData.setSurfaces) {   // control surfaces, flaps, slats, spoilers, wheels and wing flex follow the flight model
     const fm = own.fm, I = fm.info();
     world.ownModel.userData.setSurfaces({ da: fm.da, de: fm.de, dr: fm.dr, flaps: fm.flaps, spoil: Math.max(fm.spoil || 0, fm.gndSpl || 0), speed: I.u || 0, onGround: I.onGround, gearUp: (sim.val('gear.lever') ?? 1) === 0 }, dt);
@@ -608,7 +621,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '25-Dec-d';
+{ const BUILD = '25-Dec-e';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

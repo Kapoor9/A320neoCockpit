@@ -191,7 +191,7 @@ export class World {
     { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) { const sd = Math.sign(S.pos[0]); this.winFrame.position.set(1.83 * sd, 4.22, S.win); this.winFrame.rotation.y = (-sd * Math.PI) / 2; this.winFrame.updateMatrix(); this.winFrame.updateMatrixWorld(); WIN_C.value.set(0, 0, -0.095).applyMatrix4(this.winFrame.matrixWorld); } }
     CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { const S = SEATS[this.cabinView.seat] || SEATS[0]; CABIN_CUT.win.value = S.win; CABIN_CUT.side.value = Math.sign(S.pos[0]); }
     let near = this.cabinView ? 0.45 : 1.5;
-    if (this.debugView && this.ownModel) { const d = this.debugView, p = this._np ??= new THREE.Vector3(); p.set(d.e, d.y, -d.n).applyMatrix4(FLEX.inv.value); if (Math.abs(p.x) < 22 && p.y < 16 && p.z > -12 && p.z < 40) near = 0.3; }   // close to the aircraft: don't slice through its skin
+    if (this.debugView && (this.ownModel || this.debugView.near)) { const d = this.debugView, p = this._np ??= new THREE.Vector3(); p.set(d.e, d.y, -d.n).applyMatrix4(FLEX.inv.value); if (Math.abs(p.x) < 22 && p.y < 16 && p.z > -12 && p.z < 40) near = 0.3; if (d.near) near = d.near; }   // close to the aircraft: don't slice through its skin
      if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     const fv = (this.debugView && this.viewFov) || cockpitCam.fov; if (c.fov !== fv || c.aspect !== cockpitCam.aspect) { c.fov = fv; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
     cockpitCam.updateMatrixWorld();

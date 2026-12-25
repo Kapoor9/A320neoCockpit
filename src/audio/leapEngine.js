@@ -159,7 +159,8 @@ function buildEngines(ctx) {
     cabin:   { lp: 2600, body: 6, tone: 1.0, roar: 1.0, sub: 47, all: 1.0 },   // by the wing: the deep rumble comes through the floor and wall
     outside: { lp: 11000, body: 0, tone: 1.2, roar: 1.4, sub: 18, all: 1.1 },
   };
-  const POS_REV = { cockpit: { rush: 0.45, shake: 0.6, mech: 0.25 }, cabin: { rush: 1.0, shake: 1.0, mech: 0.6 }, outside: { rush: 2.0, shake: 0.3, mech: 0.4 } };
+  // (the rushing air heard inside is 50 % louder than first tuned: the owner's choice)
+  const POS_REV = { cockpit: { rush: 0.675, shake: 0.6, mech: 0.25 }, cabin: { rush: 1.5, shake: 1.0, mech: 0.6 }, outside: { rush: 2.0, shake: 0.3, mech: 0.4 } };
   let pos = POS.cabin, posName = 'cabin';
   function setPosition(p, t) { pos = POS[p] || POS.cabin; posName = POS[p] ? p : 'cabin'; [posLP, posLP2].forEach((f) => f.frequency.setTargetAtTime(pos.lp, t, 0.1)); body.gain.setTargetAtTime(pos.body, t, 0.1); out.gain.setTargetAtTime(pos.all, t, 0.1); }
   setPosition('cabin', 0);

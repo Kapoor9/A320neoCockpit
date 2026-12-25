@@ -28,6 +28,7 @@ export const groundName = (g) => (g < 0.04 ? 'dry' : g < 0.33 ? 'damp' : g < 0.4
 const strength = (R) => (R > 0 ? Math.min(3, Math.pow(R / 7, 0.39)) : 0), clamp01 = (x) => Math.min(1, Math.max(0, x));
 // ground 0..1 <-> how dark the surface is (wet) and how much water lies on it (pool)
 const WETTEST = 0.42, toWet = (g) => clamp01(g / WETTEST), toPool = (g) => clamp01((g - 0.36) / 0.64);
+const soakOf = (R) => (R > 0 ? Math.min(1, 0.55 + 0.32 * Math.sqrt(R / 2.5)) : 0), lieOf = (R) => (R > 0 ? clamp01(0.52 * Math.pow(R / 7, 0.33) - 0.13) : 0);
 
 export class Weather {
   constructor(world) {
@@ -45,6 +46,8 @@ export class Weather {
   setGround(g) { this.groundSet = g === null ? null : clamp01(g); }
   get groundNow() { const w = U.wet.value, p = U.pool.value; return Math.max(w * WETTEST, p > 0.05 ? 0.36 + 0.64 * p : 0); }
   get coverNow() { const c = this.cover ?? WX[this.mode].cov; return WX[this.mode].rain ? Math.max(0.8, c) : c; }
+  // at once as this weather would leave it (choosing the conditions of a replay: no waiting for the ground to soak or dry)
+  settle() { const R = this.rateNow; this.I = strength(R); const T = WX[this.mode]; Object.assign(this.cur, { cov: this.coverNow, base: R > 0 ? 640 - 90 * Math.min(2, this.I) : T.base, top: T.top }); if (this.groundSet === null) { U.wet.value = soakOf(R); U.pool.value = lieOf(R); } else { U.wet.value = toWet(this.groundSet); U.pool.value = toPool(this.groundSet); } }
   update(dt, speed = 0, own = null) {
     const T = { ...WX[this.mode], cov: this.coverNow }, R = this.rateNow, I0 = strength(R);
     if (R > 0) { T.vis = Math.min(9, Math.max(0.6, 10.7 * Math.pow(R, -0.63))); T.wkt = 9 + 4.5 * I0; T.gust = 3 + 5 * I0; T.base = 640 - 90 * Math.min(2, I0); }
@@ -66,7 +69,7 @@ export class Weather {
     // than damp); water then stands in the low spots, deeper and wider the harder it rains, and drains when it eases
     if (this.groundSet !== null) { const k2 = 1 - Math.exp(-dt / 0.8); U.wet.value += (toWet(this.groundSet) - U.wet.value) * k2; U.pool.value += (toPool(this.groundSet) - U.pool.value) * k2; }
     else {
-      const soak = R > 0 ? Math.min(1, 0.55 + 0.32 * Math.sqrt(R / 2.5)) : 0, lie = R > 0 ? clamp01(0.52 * Math.pow(R / 7, 0.33) - 0.13) : 0, W = U.wet.value, P = U.pool.value;
+      const soak = soakOf(R), lie = lieOf(R), W = U.wet.value, P = U.pool.value;
       if (W < soak) U.wet.value = Math.min(soak, W + dt / Math.min(400, 60 * Math.pow(7 / R, 0.7))); else if (P < 0.06) U.wet.value = Math.max(soak, W - dt / 420);
       const k2 = P < lie ? (W > 0.6 ? 1 - Math.exp(-dt / Math.min(300, 75 * Math.pow(7 / R, 0.6))) : 0) : 1 - Math.exp(-dt / 110); U.pool.value = P + (lie - P) * k2; if (U.pool.value < 0.004) U.pool.value = 0;
     }
