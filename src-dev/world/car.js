@@ -13,7 +13,7 @@ import { surface, screenTexture, setPicture } from '../cockpit/lcd.js';
 
 const D = Math.PI / 180, L = 2.985, HUB = [0.79, 0.363, 1.483], EYE = [0.375, 1.095, 0.01], ROOF = [0, 1.431, -0.55], STEER_AT = [0.375, 0.841, 0.476], STEER_AX = new THREE.Vector3(0, -0.474, 0.88).normalize();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), FONT = '"B612", system-ui, sans-serif';
-const S = { on: { value: 0 }, brake: { value: 0 }, inside: { value: 0 }, beam: { value: 0 }, camL: { value: new THREE.Vector3() } };
+const S = { on: { value: 0 }, bcn: { value: 1 }, brake: { value: 0 }, inside: { value: 0 }, beam: { value: 0 }, camL: { value: new THREE.Vector3() } };
 
 // one shader for the whole car; what a part is made of comes from its material's name
 function material(m, group) {
@@ -64,7 +64,7 @@ function plate(w, h) {
 function beacon() {
   const g = new THREE.Group(), base = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.092, 0.035, 32), worldMaterial({ name: 'car-bbase', frag: 'alb = vec3(0.02); rough = 0.5;' })); base.position.y = 0.017;
   const pts = [[0.074, 0], [0.074, 0.075], [0.070, 0.095], [0.056, 0.112], [0.030, 0.121], [0, 0.123]].map(([x, y]) => new THREE.Vector2(x, y));
-  const dome = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), worldMaterial({ name: 'car-beacon', varyings: 'varying vec3 vP;', vert: 'vP = position;', uniforms: { beam: S.beam, onK: S.on, camL: S.camL }, decl: 'uniform float beam, onK; uniform vec3 camL;', frag: `
+  const dome = new THREE.Mesh(new THREE.LatheGeometry(pts, 40), worldMaterial({ name: 'car-beacon', varyings: 'varying vec3 vP;', vert: 'vP = position;', uniforms: { beam: S.beam, onK: S.bcn, camL: S.camL }, decl: 'uniform float beam, onK; uniform vec3 camL;', frag: `
     vec3 vv = normalize(camPos - vW); float rib = 0.75 + 0.25 * cos(atan(vP.z, vP.x) * 40.0), nv = max(dot(nrm, vv), 0.0);
     float toCam = max(0.0, cos(atan(camL.x, camL.z) - beam)), here = max(0.0, cos(atan(vP.x, vP.z) - beam));
     alb = vec3(0.85, 0.26, 0.01) * rib; rough = 0.12; emis += alb * 0.10; emis += vec3(1.0, 0.36, 0.02) * onK * (0.35 * rib + pow(here, 10.0) * 5.0 + pow(toCam, 40.0) * 30.0 * pow(nv, 1.5));` })); dome.position.y = 0.034;
@@ -135,7 +135,7 @@ class EvSound {
 
 export class Car {
   constructor(world, { audio } = {}) {
-    this.world = world; this.audio = audio; this.e = 0; this.n = 0; this.hdg = 0; this.v = 0; this.steer = 0; this.power = 0; this.batt = 0.82; this.gear = 'P'; this.a = 0; this.tilt = [0, 0, 0, 0]; this.spin = 0; this.look = { yaw: 0, pitch: -4 }; this.group = new THREE.Group(); this.M = new THREE.Matrix4(); this.out = false; this.ph = 0;
+    this.world = world; this.audio = audio; this.e = 0; this.n = 0; this.hdg = 0; this.v = 0; this.steer = 0; this.power = 0; this.batt = 0.82; this.gear = 'P'; this.a = 0; this.tilt = [0, 0, 0, 0]; this.spin = 0; this.look = { yaw: 0, pitch: -4 }; this.group = new THREE.Group(); this.M = new THREE.Matrix4(); this.out = false; this.ph = 0; this.beaconOn = true; this.bk = 0;
   }
   load() {
     return (this.loading ??= new GLTFLoader().loadAsync('./assets/models/ioniq5.glb').then((gl) => {
@@ -183,7 +183,7 @@ export class Car {
     if (this.bump) { const c = a.ctx, b = c.createBufferSource(), n = c.createBuffer(1, c.sampleRate * 0.3, c.sampleRate), q = n.getChannelData(0); for (let i = 0; i < q.length; i++) q[i] = (Math.random() * 2 - 1) * Math.exp(-i / (c.sampleRate * 0.05)); b.buffer = n; const f = c.createBiquadFilter(), g = c.createGain(); f.type = 'lowpass'; f.frequency.value = 260; g.gain.value = 0.5 * this.bump; b.connect(f).connect(g).connect(a.talk || c.destination); b.start(); this.bump = 0; }
   }
   pose(dt, driving = false) {   // put everything where it is; the camera when you sit in it
-    if (!this.ready) return; const G = this.group, B = this.body, on = driving || this.watching ? 1 : 0; S.on.value += (on - S.on.value) * Math.min(1, dt * 4 + 0.02); this.ph = (this.ph + dt * 10.7) % (Math.PI * 2); S.beam.value = this.ph;
+    if (!this.ready) return; const G = this.group, B = this.body, on = driving || this.watching ? 1 : 0; S.on.value += (on - S.on.value) * Math.min(1, dt * 4 + 0.02); this.bk += ((this.beaconOn ? S.on.value : 0) - this.bk) * Math.min(1, dt * 9); S.bcn.value = this.bk; this.ph = (this.ph + dt * 10.7) % (Math.PI * 2); S.beam.value = this.ph;
     G.position.set(this.e, 0.02, -this.n); G.rotation.set(0, Math.PI - this.hdg * D, 0); B.rotation.set(-this.tilt[0], 0, -this.tilt[1]); for (const W of this.wheels) { W.p.rotation.y = W.front ? -this.steer * D : 0; W.w.rotation.x = W.r ? -this.spin : this.spin; } G.updateMatrixWorld(true); MAT.value.copy(B.matrixWorld).invert();
     this.bc.getWorldPosition(S.camL.value); S.camL.value.subVectors(U.camPos.value, S.camL.value).transformDirection(MAT.value); const ins = driving && !this.out; if (ins !== this._in) { this._in = ins; S.inside.value = ins ? 1 : 0; G.traverse((o) => { if (o.isMesh) { if (ins) { o.layers.enable(2); o.layers.disable(0); } else { o.layers.enable(0); o.layers.disable(2); } } }); } this.world.carIn = ins;
   }
@@ -196,6 +196,6 @@ export class Car {
   lights(free) {
     if (!this.ready || S.on.value < 0.05) return; const M = this.body.matrixWorld, k = S.on.value; if (Math.hypot(U.camPos.value.x - this.e, U.camPos.value.z + this.n) > 900) return; U.olOn.value = 1;
     if (free.spot) for (const [i, s] of [[4, 1], [5, -1]]) { U.spPos.value[i].set(s * 0.72, 0.62, 2.45).applyMatrix4(M); U.spDir.value[i].set(s * 0.02, -0.055, 1).normalize().transformDirection(M); U.spCol.value[i].set(1, 0.97, 0.92).multiplyScalar(750 * k); U.spCone.value[i].set(Math.cos(7 * D), Math.cos(26 * D)); }
-    if (free.wing) { U.olPos.value[8].set(ROOF[0] + Math.sin(this.ph) * 1.3, ROOF[1] + 0.12, ROOF[2] + Math.cos(this.ph) * 1.3).applyMatrix4(M); U.olCol.value[8].set(1, 0.34, 0.02).multiplyScalar(11 * k); U.olPos.value[9].set(0, 0.6, -2.6).applyMatrix4(M); U.olCol.value[9].set(1, 0.03, 0.02).multiplyScalar((0.5 + 3 * S.brake.value) * k); }
+    if (free.wing) { U.olPos.value[8].set(ROOF[0] + Math.sin(this.ph) * 1.3, ROOF[1] + 0.12, ROOF[2] + Math.cos(this.ph) * 1.3).applyMatrix4(M); U.olCol.value[8].set(1, 0.34, 0.02).multiplyScalar(11 * this.bk); U.olPos.value[9].set(0, 0.6, -2.6).applyMatrix4(M); U.olCol.value[9].set(1, 0.03, 0.02).multiplyScalar((0.5 + 3 * S.brake.value) * k); }
   }
 }

@@ -21,6 +21,7 @@ export class Drone {
       if (!this.active) return;
       if (k === 'escape') { this.toggle(false); return; }
       if (k === 'e' && (this.foot || this.ride)) { if (!e.repeat) { if (this.ride) this.walk(this.car.door()); else if (this.car?.near(this.p)) this.drive(); } e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if (k === 'b' && !e.shiftKey && (this.foot || this.ride)) { if (!e.repeat && this.car?.ready && (this.ride || this.car.near(this.p))) { this.car.beaconOn = !this.car.beaconOn; this.onView?.(); } e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (k === 'x' && this.ride) { if (!e.repeat) { this.car.out = !this.car.out; this.onView?.(); } e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (this.cab || this.mode) return;   // at a window the flying keys (thrust, flaps, arrows...) go to the aircraft
       if (['w', 'a', 's', 'd', 'r', 'f', 'e', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift'].includes(k)) { this.keys.add(k); e.preventDefault(); e.stopImmediatePropagation(); }
