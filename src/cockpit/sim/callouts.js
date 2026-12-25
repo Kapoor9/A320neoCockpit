@@ -27,13 +27,16 @@ export class Callouts {
   every(key, sec, f) { const t = this.a.ctx.currentTime; if (t < (this.next[key] || 0)) return; if (f()) this.next[key] = t + sec; }
   update(S) {
     const N = S.nav, DH = S.fms?.dh ?? DH0; this.retard(S); if (!N || !S.elec.dcEss) return;
-    const air = !N.onGround, ra = N.ra, fl = Math.round(N.flaps ?? 0), was = this.ra, t = this.a.ctx.currentTime; this.ra = ra;
+    const air = !N.onGround, ra = N.ra, fl = Math.round(N.flaps ?? 0), t = this.a.ctx.currentTime; let was = this.ra;
+    // set down somewhere else (Start on final, a replay wound back): nothing has been said yet on this approach
+    if (Math.abs(ra - was) > 100 + Math.abs(N.vs) / 60) { this.done.clear(); this.ret = null; this.low = []; this.v1 = false; this.flown = air && ra > 60; was = ra; }
+    this.ra = ra;
     // ---- take-off
     if (N.onGround && N.gs < 60) { this.v1 = false; this.done.clear(); this.flown = false; }
     const tla = Math.max(...(S.tla || [0]));
     if (N.onGround && !this.v1 && !this.flown && tla > 30 && N.ias >= SPD.V1 - 1 && fl > 0) { this.v1 = true; this.say('v1'); }
     if (air && ra > 60) { this.flown = true; this.airT ??= t; } if (N.onGround) this.airT = null;
-    if (air && N.vs > 300 && ra > 50) for (const h of [...this.done]) if (h === 'min' ? ra > DH + 120 : h === 'above' ? ra > DH + 220 : h < ra - 40) this.done.delete(h);   // climbing away (go-around): armed again
+    if (air && ra > 50) for (const h of [...this.done]) if (h === 'min' ? ra > DH + 120 : h === 'above' ? ra > DH + 220 : h < ra - 40) this.done.delete(h);   // higher again (go-around, or a new final): armed again
     // ---- sidesticks
     const defl = (id) => { const v = this.sim.val(id); return Array.isArray(v) ? Math.hypot(v[0], v[1]) : 0; };
     if (air && defl('sidestick.capt') > 0.035 && defl('sidestick.fo') > 0.035) this.every('dual', 5, () => this.say('dual_input', 2));
@@ -59,7 +62,7 @@ export class Callouts {
   }
   // from 20 ft: RETARD at least twice, and again and again until the thrust levers are at idle; only then TEN and FIVE
   retard(S) {
-    const N = S.nav, t = this.a.ctx.currentTime, tla = Math.max(...(S.tla || [0])); if (this.ret == null || !N || t < this.until) return;
+    const N = S.nav, t = this.a.ctx.currentTime, tla = Math.max(...(S.tla || [0])); if (this.ret == null || !N || t < this.until) return; if (N.ra > 80) { this.ret = null; return; }
     if (tla > 38 || (N.onGround && N.gs < 60)) { this.ret = null; return; }        // go-around, or slowed down
     if (this.ret < 2 || tla > 1.5) { if (this.say('retard', 1.2)) this.ret++; return; }
     if (N.onGround || !this.low.length) { if (N.onGround) this.ret = null; return; }
