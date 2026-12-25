@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { worldMaterial, U } from './shade.js';
 
-export const POL = { red: { value: 0 }, blue: { value: 0 }, cab: { value: new THREE.Vector3() } }, AMB = { a: { value: 0 }, b: { value: 0 } };
+export const POL = { a: { value: 0 }, b: { value: 0 }, cab: { value: new THREE.Vector3() } }, AMB = { a: { value: 0 }, b: { value: 0 } };
 const roofY = (x) => 1.546 - 0.116 * x * x;   // the roof skin, as measured on the model
 const black = (name) => worldMaterial({ name: 'car-in-' + name, defines: { NO_OWNLIGHT: 1 }, frag: 'alb = vec3(0.012); rough = 0.5; ao = 0.6;', side: THREE.DoubleSide });
 // a row of n LEDs, each in its own cup behind clear glass: dark when off; when it fires every chip is a hard white-hot
@@ -19,11 +19,11 @@ export class CarLights {
     this.police = false; this.bar = false; this.q = 0; this.t = 0; this.fr = this.fb = 0;
     const R = [1, 0.02, 0.015], B = [0.02, 0.10, 1], mBox = black('box');
     const unit = (w, h, n, col, on, x, y, z, ry, dep = 0.022) => { const g = new THREE.Group(), box = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, h + 0.012, dep), mBox), f = new THREE.Mesh(new THREE.PlaneGeometry(w, h), led(n, col, on, n * h / w)); box.position.z = -dep / 2 - 0.0015; g.add(box, f); g.position.set(x, y, z); g.rotation.y = ry; body.add(g); return g; };
-    for (const [s, c, on] of [[1, R, POL.red], [-1, B, POL.blue]]) {
+    for (const [s, c, on, low] of [[1, R, POL.a, POL.b], [-1, B, POL.b, POL.a]]) {   // grille and mirrors fire against the windscreens
       unit(0.34, 0.026, 12, c, on, s * 0.35, 1.335, 0.585, s * 0.25);                      // behind the top of the windscreen, either side of the mirror
       unit(0.34, 0.030, 12, c, on, s * 0.29, 1.300, -1.660, Math.PI - s * 0.20);           // the same behind the rear window
-      unit(0.15, 0.034, 5, c, on, s * 0.150, 0.400, 2.205, s * 0.03);                      // inside the lower grille
-      unit(0.075, 0.020, 4, c, on, s * 0.985, 1.062, 0.760, s * 0.52, 0.012);              // on the face of the door mirror
+      unit(0.15, 0.034, 5, c, low, s * 0.150, 0.400, 2.205, s * 0.03);                      // inside the lower grille
+      unit(0.075, 0.020, 4, c, low, s * 0.985, 1.062, 0.760, s * 0.52, 0.012);              // on the face of the door mirror
     }
     // the light bar: a slim base, a clear amber lens with eight modules facing forward and eight aft
     const W = 0.88, H = 0.046, Dp = 0.15, bar = (this.barG = new THREE.Group()); const base = new THREE.Mesh(new THREE.BoxGeometry(W, 0.014, Dp), mBox); base.position.y = 0.007; bar.add(base);
@@ -34,9 +34,9 @@ export class CarLights {
   }
   step(dt) {
     this.t += dt; const T = this.t;
-    // three quick red flashes, three blue, turn about: 75 rounds a minute
-    const c = (T % 0.8) / 0.4, ph = (c % 1) * 0.4, on = this.police && (ph < 0.055 || (ph > 0.095 && ph < 0.15) || (ph > 0.19 && ph < 0.245)) ? 1 : 0, k = 1 - Math.exp(-dt / 0.012), fade = (v, x) => (x ? 1 : Math.max(0, v * (1 - k) - 0.002));
-    this.fr = fade(this.fr, on && c < 1); this.fb = fade(this.fb, on && c >= 1); POL.red.value = this.fr; POL.blue.value = this.fb; POL.cab.value.set(this.fr + this.fb * 0.04, (this.fr + this.fb) * 0.04, this.fb);
+    // the left-right split of a New York patrol car: one side fires a rapid burst of four, then the other, without a pause
+    const HALF = 0.30, c = (T % (HALF * 2)) / HALF, ph = (c % 1) * HALF, on = this.police && ph < 0.27 && ph % 0.07 < 0.042, k = 1 - Math.exp(-dt / 0.010), fade = (v, x) => (x ? 1 : Math.max(0, v * (1 - k) - 0.002));
+    this.fr = fade(this.fr, on && c < 1); this.fb = fade(this.fb, on && c >= 1); POL.a.value = this.fr; POL.b.value = this.fb; POL.cab.value.set(this.fr + this.fb * 0.04, (this.fr + this.fb) * 0.04, this.fb);
     // the bar. q: 0 packed away .. 1 up and running (about two seconds each way)
     const go = this.bar ? 1 : 0; this.q += Math.max(-dt / 2, Math.min(dt / 2, go - this.q)); const q = this.q, e = (a, b) => { const u = Math.max(0, Math.min(1, (q - a) / (b - a))); return u * u * (3 - 2 * u); };
     const LIFT = 0.055, LOW = -0.078, y = q > 0.75 ? LIFT * (1 - e(0.78, 1)) : LOW + (LIFT - LOW) * e(0.2, 0.75);   // closing: it pops up off the roof, then goes down through the hatch
@@ -45,7 +45,7 @@ export class CarLights {
   }
   // what they throw on the ground and everything round the car: two of the lamp places in ownLights.js
   light(M) {
-    const am = (AMB.a.value + AMB.b.value) * 15, r = this.fr, b = this.fb, k = 20, side = r >= b ? 1 : -1; if (am + r + b < 0.01) return false;
+    const am = (AMB.a.value + AMB.b.value) * 15, r = this.fb, b = this.fr, k = 20, side = r >= b ? 1 : -1; if (am + r + b < 0.01) return false;
     U.olPos.value[8].set(side * 0.55 * Math.min(1, r + b), 0.75, 3.0).applyMatrix4(M); U.olCol.value[8].set(r * k + b * k * 0.02 + am, r * k * 0.02 + b * k * 0.12 + am * 0.32, b * k * 1.15 + am * 0.01); return true;
   }
   light2(M, brake, k) { const am = (AMB.a.value + AMB.b.value) * 15, r = this.fr * 14, b = this.fb * 14; U.olPos.value[9].set(0, 0.9, -2.9).applyMatrix4(M); U.olCol.value[9].set(r + b * 0.02 + am + brake * k, r * 0.02 + b * 0.12 + am * 0.32 + brake * k * 0.03, b * 1.15 + brake * k * 0.02); }
