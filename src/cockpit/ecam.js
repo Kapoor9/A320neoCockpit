@@ -1,10 +1,11 @@
 // ECAM drawings: Engine / Warning Display (upper) and the System Display pages (lower), drawn from the systems
 // state. Layouts follow the A320 page structure (titles, symbols, colours); engines stopped = amber XX.
 // Colour code: green = normal / available, amber = caution / not available, white = titles, cyan = units.
+import { surface } from './lcd.js';
 const C = { bg: '#04060a', w: '#f2f2f2', g: '#2ee86a', a: '#ff9a1e', c: '#22d3f2', m: '#ff4fd8', y: '#ffe23a', r: '#ff2a2a', grey: '#8a9096' };
 const FONT = '"B612", "B612 Mono", sans-serif';
 
-export function canvas(n = 512) { const cv = document.createElement('canvas'); cv.width = cv.height = n * 2; const c = cv.getContext('2d'); c.scale(2, 2); c.fillStyle = C.bg; c.fillRect(0, 0, n, n); c.lineCap = 'round'; c.lineJoin = 'round'; return [cv, c]; }
+export function canvas(n = 512) { const cv = surface(n * 2); const c = cv.getContext('2d'); c.scale(2, 2); c.fillStyle = C.bg; c.fillRect(0, 0, n, n); c.lineCap = 'round'; c.lineJoin = 'round'; return [cv, c]; }
 function txt(c, s, x, y, col, px, align = 'center', weight = 600) { c.fillStyle = col; c.font = `${weight} ${px}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 const line = (c, pts, col, w = 2.5) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); };
 const box = (c, x, y, w, h, col, lw = 2) => { c.strokeStyle = col; c.lineWidth = lw; c.strokeRect(x, y, w, h); };

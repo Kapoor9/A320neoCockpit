@@ -487,8 +487,10 @@ setQuality(true);
   if (photoPrefs.on) world.photo.start(renderer, qName); }
 let tPrev = performance.now(), sysAcc = 0, frameMs = 16;
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
-renderer.setAnimationLoop(() => {
-  const now = performance.now(), dt = Math.min(0.1, (now - tPrev) / 1000); tPrev = now;
+renderer.setAnimationLoop((shown) => {
+  // time is counted from picture to picture on the screen, not from when this code got its turn: that comes a little
+  // early or late each time, and at flying speed the ground then moves in uneven steps
+  const now = performance.now(), at = shown > now - 250 && shown <= now ? shown : now, dt = Math.max(0, Math.min(0.1, (at - tPrev) / 1000)); tPrev = at;
   // a slow computer: the contact-shadow pass (the costliest) is dropped so the world keeps moving smoothly
   frameMs = frameMs * 0.97 + dt * 1000 * 0.03;
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
@@ -500,6 +502,7 @@ renderer.setAnimationLoop(() => {
     else if (frameMs < 17.6 && dynScale < 1 && now - dynUp > 6000) { if (now > dynCapT) dynCap = 1; want = Math.min(dynCap, dynScale + 0.05); if (want < dynScale + 0.03) want = dynScale; dynUp = now; }
     if (want !== dynScale) { dynScale = want; if (world.clouds) world.clouds.grow = 1 / dynScale; setQuality(true); } }
   if (systems) { sysAcc += dt; while (sysAcc >= 0.1) { try { systems.tick(0.1); if (replay?.on) replay.setState(); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
+  try { screens?.paint?.(); } catch (e) { if (!window._scErr) { window._scErr = true; console.error('screens', e); } }
   if (sim && sim.update(dt)) { contentChanged(); AO.moved = true; } if (stick.on || stick.x || stick.y) AO.moved = true;
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
   if (own && refs.gearInd) {   // LDG GEAR lights: green down & locked, red in transit, off up & locked (needs DC power)
@@ -605,7 +608,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '25-Dec-c';
+{ const BUILD = '25-Dec-d';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

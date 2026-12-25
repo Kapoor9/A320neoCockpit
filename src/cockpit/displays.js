@@ -1,6 +1,7 @@
 // Static display content (aircraft parked, systems powered): PFD, ND, E/WD, SD (DOOR/OXY), ISIS, MCDU.
 // Drawn on canvases and applied as emissive screen textures. Phase 2 will animate these.
 import * as THREE from 'three';
+import { surface, screenTexture, setPicture } from './lcd.js';
 import { NIGHT_U } from './skyocc.js';
 import { ewd as ewdDraw, sd as sdDraw, selfTest, isisInit } from './ecam.js';
 import { PLACE } from '../world/airport.js';
@@ -11,7 +12,7 @@ const C = { bg: '#04060a', w: '#f2f2f2', g: '#2ee86a', a: '#ff9a1e', c: '#22d3f2
 const FONT = '"B612", "B612 Mono", sans-serif';
 
 // drawn at 2x (1024 px for a main display) so symbology stays sharp up close; drawing code works in 512 units
-function canvas(n = 512) { const cv = document.createElement('canvas'); cv.width = cv.height = n * 2; const c = cv.getContext('2d'); c.scale(2, 2); c.fillStyle = C.bg; c.fillRect(0, 0, n, n); c.lineCap = 'round'; return [cv, c]; }
+function canvas(n = 512) { const cv = surface(n * 2); const c = cv.getContext('2d'); c.scale(2, 2); c.fillStyle = C.bg; c.fillRect(0, 0, n, n); c.lineCap = 'round'; return [cv, c]; }
 function txt(c, s, x, y, col, px, align = 'center') { c.fillStyle = col; c.font = `600 ${px}px ${FONT}`; c.textAlign = align; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 
 const FIELD_ELEV = PLACE.elev ?? 13;   // ft, the airfield the aircraft starts at
@@ -168,7 +169,7 @@ function isis() {
 }
 
 function seg(text, w, h, col = '#ffb02e', bg = '#0a0f0c') {   // segmented-display window texture
-  const cv = document.createElement('canvas'); cv.width = Math.round(w * 6000); cv.height = Math.round(h * 6000); const c = cv.getContext('2d');
+  const cv = surface(Math.round(w * 6000), Math.round(h * 6000)); const c = cv.getContext('2d');
   c.fillStyle = bg; c.fillRect(0, 0, cv.width, cv.height); let fs = cv.height * 0.72; c.font = `600 ${fs}px "B612 Mono", monospace`;
   while (c.measureText(text).width > cv.width * 0.92 && fs > 6) { fs -= 1; c.font = `600 ${fs}px "B612 Mono", monospace`; }
   c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, cv.width / 2, cv.height * 0.54); return cv;
@@ -183,10 +184,9 @@ function dcdu() {
 export function paintDisplays(scene, refs) {
   const offMat = new THREE.MeshPhysicalMaterial({ color: 0x050607, roughness: 0.4, specularIntensity: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.12, envMapIntensity: 0.3 });
   const make = (mesh, cv, bright = 1.0) => {
-    if (!mesh) return null; const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
+    if (!mesh) return null; const px = cv.width, tx = screenTexture(cv);
     const m = new THREE.MeshPhysicalMaterial({ color: 0x050607, map: tx, emissiveMap: tx, emissive: 0xffffff, emissiveIntensity: bright * 1.35, roughness: 0.4, specularIntensity: 0.3, clearcoat: 0.1, clearcoatRoughness: 0.12, envMapIntensity: 0.3 });   // anti-glare coated glass: soft reflections, no hot spot
     // LCD: faint RGB sub-pixel stripes and pixel grid visible up close, slightly lifted blacks, a touch of edge falloff
-    const px = cv.width;
     m.onBeforeCompile = (sh) => {
       sh.uniforms.uNightK = NIGHT_U; if (!/uNightK;/.test(sh.fragmentShader)) sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n#ifndef NIGHT_K\n#define NIGHT_K\nuniform float uNightK;\n#endif');
       // anti-glare coating: a lamp behind you leaves only a faint sheen on the glass, never a hot spot over the figures
@@ -201,18 +201,18 @@ export function paintDisplays(scene, refs) {
           float near = 1.0 - smoothstep(0.25, 0.6, max(fwidth(q.x), fwidth(q.y)));   // pixel structure only when it is larger than a screen pixel (no moire)
           totalEmissiveRadiance *= mix(vec3(1.0), sub * 2.2, 0.18 * near) * mix(1.0, mix(0.82, 1.0, grid), near);
           vec2 e = abs(vEmissiveMapUv - 0.5) * 2.0; totalEmissiveRadiance *= 1.0 - 0.12 * pow(max(e.x, e.y), 4.0);
-          totalEmissiveRadiance += vec3(0.004, 0.005, 0.007) + vec3(${mesh.name === 'dcduScreen' ? '0.004, 0.003, 0.003' : '0.013, 0.019, 0.037'}) * emissive.r * (0.85 + 0.3 * vEmissiveMapUv.y) * uNightK; }`);
+          totalEmissiveRadiance += vec3(0.004, 0.005, 0.007) + vec3(${mesh.name === 'dcduScreen' ? '0.004, 0.003, 0.003' : '0.013, 0.019, 0.037'}) * emissive.r * (0.85 + 0.3 * ${tx.repeat.y < 0 ? '(1.0 - vEmissiveMapUv.y)' : 'vEmissiveMapUv.y'}) * uNightK; }`);
     };
     m.customProgramCacheKey = () => 'lcd2-' + px + (mesh.name === 'dcduScreen' ? 'd' : '');
     mesh.material = m; return { mesh, mat: m, tex: tx, bright, last: null };
   };
   const S = refs.screens || {};
-  const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg), Math.round(sys.nav.gs), Math.round((sys.nav.pitch ?? 0) * 2), Math.round(sys.nav.roll ?? 0), Math.round(sys.nav.ias ?? 0), Math.round((sys.nav.alt ?? 0) / 10), Math.round((sys.nav.vs ?? 0) / 100), JSON.stringify([sys.nav.fma?.athr, sys.nav.fma?.vert, sys.nav.fma?.lat, sys.nav.fma?.armed, sys.nav.fma?.ap, sys.nav.fma?.fd, sys.nav.fma?.lvrClb && Math.floor(Date.now() / 500) % 2, Math.round((sys.nav.fma?.fdP ?? 99) * 3), Math.round((sys.nav.fma?.fdR ?? 99) * 1.5), Math.round((sys.nav.fma?.acc ?? 0) * 5), sys.nav.fma?.spdM, sys.nav.fma?.spdT, sys.nav.fma?.altT]), sys.nav.fma?.ils ? [Math.round(sys.nav.fma.ils.locDots * 10), Math.round(sys.nav.fma.ils.gsDots * 10)] : 0, Math.round((sys.nav.ra ?? 0) / 10)] : null);   // the aircraft's movement
+  const navKey = (sys) => (sys.nav ? [Math.round(sys.nav.hdg * 4), Math.round(sys.nav.gs), Math.round((sys.nav.pitch ?? 0) * 8), Math.round((sys.nav.roll ?? 0) * 4), Math.round((sys.nav.ias ?? 0) * 3), Math.round((sys.nav.alt ?? 0) / 3), Math.round((sys.nav.vs ?? 0) / 50), JSON.stringify([sys.nav.fma?.athr, sys.nav.fma?.vert, sys.nav.fma?.lat, sys.nav.fma?.armed, sys.nav.fma?.ap, sys.nav.fma?.fd, sys.nav.fma?.lvrClb && Math.floor(Date.now() / 500) % 2, Math.round((sys.nav.fma?.fdP ?? 99) * 3), Math.round((sys.nav.fma?.fdR ?? 99) * 1.5), Math.round((sys.nav.fma?.acc ?? 0) * 5), sys.nav.fma?.spdM, sys.nav.fma?.spdT, sys.nav.fma?.altT]), sys.nav.fma?.ils ? [Math.round(sys.nav.fma.ils.locDots * 10), Math.round(sys.nav.fma.ils.gsDots * 10)] : 0, Math.round((sys.nav.ra ?? 0) / 10)] : null);   // the aircraft's movement
   const ir = (sys, i) => (sys.att ? sys.att[i] : sys.adirs[i].aligned);
   // the ND's own reasons to be drawn again: its knobs, the plan, and the sweep (four times a second while it paints)
   const ndKey = (sys, i) => { const own = sys.ownRef; if (!own) return 0; const v = (k) => own.sim.val(k), E = 'EFIS' + (i + 1), side = i ? 1 : -1;
     return [['ndMode', 'ndRange', 'CSTR', 'WPT', 'VOR.D', 'NDB', 'ARPT', 'nav1', 'nav2'].map((k) => v(`${E}.${k}`)), sys.fcuS.hdgSel || sys.fcuS.prevHdg > sys.t ? sys.fcuS.hdg : -1, own.nav.leg, own.nav.plan?.dest.icao, own.nav.plan?.rw?.id, !!own.nav.airports, sys.chrono?.[i], ['wxTilt', 'wxGain', 'wxMode', 'wxSys'].map((k) => v('wxRadar.' + k)),
-      (v(`terr${side}.terrOnNd${side}`) || v('wxRadar.wxSys') !== 1) && v(E + '.ndMode') !== 4 ? Math.floor(performance.now() / 250) : 0]; };
+      (v(`terr${side}.terrOnNd${side}`) || v('wxRadar.wxSys') !== 1) && v(E + '.ndMode') !== 4 ? Math.floor(performance.now() / 120) : 0]; };
   const units = {
     PFD1: [make(S.PFD1, pfd(-1)), (sys) => [ir(sys, 0), baroOf(sys, 0), navKey(sys), sys.law, sys.air?.[0], sys.metric, sys.fcuS.trk], (sys) => flags(pfd(-1, baroOf(sys, 0), sys.nav, sys), 'pfd', ir(sys, 0))],
     PFD2: [make(S.PFD2, pfd(1)), (sys) => [ir(sys, 1), baroOf(sys, 1), navKey(sys), sys.law, sys.air?.[1], sys.metric, sys.fcuS.trk], (sys) => flags(pfd(1, baroOf(sys, 1), sys.nav, sys), 'pfd', ir(sys, 1))],
@@ -234,16 +234,31 @@ export function paintDisplays(scene, refs) {
     if (o.name === 'fcuDisplay' || o.name === 'baroWin') (small.fcu = small.fcu || []).push(o);
   });
   if (refs.clock) refs.clock.traverse((m) => { if (m.name === 'clkWin1') make(m, seg('09:27 28', 0.045, 0.013, '#e8f0f4', '#081224'), 0.75); else if (m.name === 'clkWin0' || m.name === 'clkWin2') make(m, seg('', 0.034, 0.0104, '#e8f0f4', '#0a1a3a'), 0.5); });
+  // Which screen is drawn when. Each frame draws at most one of them, the one that has waited longest for its turn, so
+  // the cost is spread evenly and no frame is held up; the captain's flight display moves the most and comes round first.
+  const EVERY = { PFD1: 66, PFD2: 110, ND1: 125, ND2: 200, EWD: 170, SD: 220, MCDU1: 120, MCDU2: 180, ISIS: 250, DCDU1: 500, DCDU2: 500 };
   const mgr = { onChange: () => {} };
-  const show = (u, key, draw) => { if (u.last !== key) { u.last = key; u.tex.image = draw(); u.tex.needsUpdate = true; mgr.onChange(); } };
+  const show = (u, key, draw) => { if (u.last !== key) { u.last = key; setPicture(u.tex, draw()); mgr.onChange(); } };
   const segTxt = (u, str, w, h) => { if (!u) return; show(u, 'seg:' + str, () => seg(str, w, h)); };
   return Object.assign(mgr, {
     set(name, st) {
       const e = units[name]; if (!e || !e[0]) return; const src = st.show && st.show !== name && units[st.show] ? units[st.show] : e, u = e[0], keyFn = src === e ? e[1] : (s) => [st.show, src[1](s)], draw = src[2];
-      if (!st.on) { if (u.mesh.material !== offMat) { u.mesh.material = offMat; u.last = null; mgr.onChange(); } return; }
-      const ei = u.bright * 1.35 * (0.25 + 0.75 * st.brt); if (u.mesh.material !== u.mat || u.mat.emissiveIntensity !== ei) { u.mesh.material = u.mat; u.mat.emissiveIntensity = ei; mgr.onChange(); }
-      if (st.test > 0) show(u, name === 'ISIS' ? 'init' + Math.ceil(st.test) : 'test', () => (name === 'ISIS' ? isisInit(st.test) : selfTest(name.startsWith('DCDU') ? 256 : 512)));
-      else { const k = JSON.stringify(keyFn(st.sys)); const now = performance.now(); if (u.last !== k && !(u.drawnAt && now - u.drawnAt < 250 && u.last && !u.last.startsWith('test') && u.last !== 'init')) { u.last = k; u.drawnAt = now; u.tex.image = draw(st.sys); u.tex.needsUpdate = true; mgr.onChange(); } }
+      if (!st.on) { u.job = null; if (u.mesh.material !== offMat) { u.mesh.material = offMat; u.last = null; mgr.onChange(); } return; }
+      const ei = u.bright * 1.35 * (0.25 + 0.75 * st.brt); if (u.mat.emissiveIntensity !== ei) { u.mat.emissiveIntensity = ei; mgr.onChange(); }
+      u.every = EVERY[name] || 250;
+      if (st.test > 0) { const k = name === 'ISIS' ? 'init' + Math.ceil(st.test) : 'test', left = st.test; u.job = { key: () => k, draw: () => (name === 'ISIS' ? isisInit(left) : selfTest(name.startsWith('DCDU') ? 256 : 512)) }; }
+      else u.job = { key: () => JSON.stringify(keyFn(st.sys)), draw: () => draw(st.sys) };
+    },
+    // once a frame
+    paint() {
+      const now = performance.now();
+      for (let tries = 0; tries < 3; tries++) {
+        let best = null, most = 1; for (const n in units) { const u = units[n][0]; if (!u?.job) continue; const w = u.last === null ? 1e9 : (now - (u.seen ?? 0)) / u.every; if (w > most) { most = w; best = u; } }
+        if (!best) return; const u = best; u.seen = now;
+        if (u.mesh.material === u.mat && u.tex.userData.waiting) continue;   // nobody has looked at the last one yet
+        const k = u.job.key(); if (u.last === k) continue;
+        u.last = k; setPicture(u.tex, u.job.draw()); if (u.mesh.material !== u.mat) u.mesh.material = u.mat; mgr.onChange(); return;
+      }
     },
     small(st) {
       const S2 = st.sys; const pw = (u, on) => { if (!u) return; const m = on ? u.mat : offMat; if (u.mesh.material !== m) { u.mesh.material = m; mgr.onChange(); } };
