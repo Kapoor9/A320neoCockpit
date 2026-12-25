@@ -30,8 +30,8 @@ export class Obstacles {
     if (this.model !== W.ownModel && W.ownModel) { this.model = W.ownModel; W.own.updateWorldMatrix(true, true); this.own = plan([W.ownModel], 0.2, new THREE.Matrix4().copy(W.own.matrixWorld).invert()); }
     this.inv = this.m.copy(W.own.matrixWorld).invert();
   }
-  at(e, n) {   // is something solid here?
-    const W = this.w; if (this.site?.hit(e, -n)) return true; if (W.gse?.visible && this.stand?.hit(e, -n)) return true;
+  at(e, n, noCar = false) {   // is something solid here?
+    const W = this.w; if (!noCar && W.car?.solid(e, n)) return true; if (this.site?.hit(e, -n)) return true; if (W.gse?.visible && this.stand?.hit(e, -n)) return true;
     const v = this.v.set(e, W.own.position.y, -n).applyMatrix4(this.inv); if (Math.abs(v.x) < 20 && v.z > -8 && v.z < 36 && this.own?.hit(v.x, v.z)) return true;
     for (const a of W.traffic?.sim?.ac || []) { if (a.alt > 3 || !a.m) continue; const dx = e - a.m[0], dy = n - a.m[1]; if (dx * dx + dy * dy > 3600) continue; const h = (a.hdg * Math.PI) / 180, l = dx * Math.sin(h) + dy * Math.cos(h), t = dx * Math.cos(h) - dy * Math.sin(h);   // others: their wheels and engines
       if (Math.hypot(l, Math.abs(t) - 3.8) < 1 || Math.hypot(l - 12.6, t) < 0.6 || (Math.abs(Math.abs(t) - 5.8) < 1.15 && l > 1 && l < 6)) return true; }
@@ -41,7 +41,7 @@ export class Obstacles {
 }
 
 export class Walker {
-  constructor(world) { this.world = world; this.obs = new Obstacles(world); this.v = [0, 0]; this.ph = 0; this.step = 0; this.eye = EYE; }
+  constructor(world, obs) { this.world = world; this.obs = obs || new Obstacles(world); this.v = [0, 0]; this.ph = 0; this.step = 0; this.eye = EYE; }
   // where you step out: ahead of the right wing (the jet bridge is on the left), looking at the aircraft
   start(p) {
     this.obs.ready(); const P = this.world.pose, h = (P.hdg * Math.PI) / 180, W = (r, f) => [P.e + Math.cos(h) * r + Math.sin(h) * f, P.n - Math.sin(h) * r + Math.cos(h) * f]; let at = null;

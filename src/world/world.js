@@ -190,7 +190,7 @@ export class World {
     this.ownLights.update(this.extState, t); this.cabin.visible = false;   // window views: just the window you sit by and the view out
     { const v = this.cabinView, S = v && (SEATS[v.seat] || SEATS[0]); this.winFrame.visible = !!S; if (S) { const sd = Math.sign(S.pos[0]); this.winFrame.position.set(1.83 * sd, 4.22, S.win); this.winFrame.rotation.y = (-sd * Math.PI) / 2; this.winFrame.updateMatrix(); this.winFrame.updateMatrixWorld(); WIN_C.value.set(0, 0, -0.095).applyMatrix4(this.winFrame.matrixWorld); } }
     CABIN_CUT.on.value = this.cabinView ? 1 : 0; if (this.cabinView) { const S = SEATS[this.cabinView.seat] || SEATS[0]; CABIN_CUT.win.value = S.win; CABIN_CUT.side.value = Math.sign(S.pos[0]); }
-    let near = this.cabinView ? 0.45 : 1.5;
+    let near = this.cabinView ? 0.45 : this.carIn ? 0.9 : 1.5;
     if (this.debugView && (this.ownModel || this.debugView.near)) { const d = this.debugView, p = this._np ??= new THREE.Vector3(); p.set(d.e, d.y, -d.n).applyMatrix4(FLEX.inv.value); if (Math.abs(p.x) < 22 && p.y < 16 && p.z > -12 && p.z < 40) near = 0.3; if (d.near) near = d.near; }   // close to the aircraft: don't slice through its skin
      if (c.near !== near) { c.near = near; c.updateProjectionMatrix(); }   // the cabin wall is inches away
     const fv = (this.debugView && this.viewFov) || cockpitCam.fov; if (c.fov !== fv || c.aspect !== cockpitCam.aspect) { c.fov = fv; c.aspect = cockpitCam.aspect; c.updateProjectionMatrix(); }
@@ -209,7 +209,7 @@ export class World {
       c.matrix.copy(this.own.matrixWorld).multiply(new THREE.Matrix4().compose(new THREE.Vector3(S.pos[0] + cl(k[0] * g), S.pos[1] + cl(k[1] * g), S.pos[2] + cl(k[2] * g)),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(((v._p + k[3] * g + sw[1]) * Math.PI) / 180, ((v._y + sw[0]) * Math.PI) / 180, (-k[4] * g * Math.PI) / 180, 'YXZ')), new THREE.Vector3(1, 1, 1)));
     } else if (this.debugView) {   // a free camera for checking the scenery: { e, n, y, yaw (deg true), pitch (deg) }
-      const d = this.debugView; c.matrix.compose(new THREE.Vector3(d.e, d.y, -d.n), new THREE.Quaternion().setFromEuler(new THREE.Euler((d.pitch * Math.PI) / 180, (-d.yaw * Math.PI) / 180, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
+      const d = this.debugView; if (d.matrix) c.matrix.copy(d.matrix); else c.matrix.compose(new THREE.Vector3(d.e, d.y, -d.n), new THREE.Quaternion().setFromEuler(new THREE.Euler((d.pitch * Math.PI) / 180, (-d.yaw * Math.PI) / 180, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
     } else c.matrix.copy(this.cockpitToWorld()).multiply(cockpitCam.matrixWorld);
     c.updateMatrixWorld(true);
     c.matrixWorldInverse.copy(c.matrixWorld).invert();

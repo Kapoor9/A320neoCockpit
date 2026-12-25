@@ -114,7 +114,7 @@ export class Replay {
     const tl = (this.tl = b.querySelector('.tl')), at = (e) => { const r = tl.getBoundingClientRect(); this.seek(this.t0 + ((e.clientX - r.left) / r.width) * (this.end - this.t0)); }; tl.addEventListener('pointerdown', (e) => { tl.setPointerCapture(e.pointerId); this.drag = true; at(e); }); tl.addEventListener('pointermove', (e) => { if (this.drag) at(e); }); for (const t of ['pointerup', 'pointercancel']) tl.addEventListener(t, () => { this.drag = false; });
     addEventListener('keydown', (e) => {
       if (!this.on || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.metaKey || e.ctrlKey || (this.drone.active && !this.drone.mode && !this.drone.cab && /^Arrow/.test(e.key))) return;
-      const f = { ' ': act.play, ArrowLeft: act.back, ArrowRight: act.fwd, Escape: act.exit }[e.key]; if (f) { f(); } else if (/^[1-9cCdDmMiIhH]$/.test(e.key) || (this.drone.active && !this.drone.mode && !this.drone.cab)) return; e.preventDefault(); e.stopImmediatePropagation();
+      const f = { ' ': act.play, ArrowLeft: act.back, ArrowRight: act.fwd, Escape: act.exit }[e.key]; if (f) { f(); } else if (/^[0-9cCdDmMiIhH]$/.test(e.key) || (this.drone.active && !this.drone.mode && !this.drone.cab)) return; e.preventDefault(); e.stopImmediatePropagation();
     }, { capture: true });
   }
   said() { this.cr.querySelector('[data-a=rec]').classList.toggle('sel', !this.my.time && !this.my.wx); }

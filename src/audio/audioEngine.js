@@ -272,7 +272,7 @@ class LeapSound {
     this.rev += (this.revIn - this.rev) * (1 - Math.exp(-dt / 0.1));
     const rate = (this.n1 - this.n1Prev) / Math.max(dt, 1e-3); this.n1Prev = this.n1;
     const d = globalThis.__a320drone, seat = d?.active ? (d.cab ? 'cabin' : 'outside') : 'cockpit';
-    { const w = globalThis.__a320drone?.foot ? Math.min(1.5, 40 / (10 + (d.engDist?.() ?? 30))) : 1; if (Math.abs(w - (this._w ?? 1)) > 0.01) { this._w = w; this.far.gain.setTargetAtTime(w, this.c.currentTime, 0.15); } }   // on foot: louder close by, fading as you walk away
+    { const q = globalThis.__a320drone, w = q?.foot || q?.ride ? Math.min(1.5, 40 / (10 + (q.engDist?.() ?? 30))) * (q.ride && !q.car.out ? 0.35 : 1) : 1; if (Math.abs(w - (this._w ?? 1)) > 0.01) { this._w = w; this.far.gain.setTargetAtTime(w, this.c.currentTime, 0.15); } }   // on foot: louder close by, fading as you walk away
     if (seat !== this.seat) { this.seat = seat; this.eng.setPosition(seat, this.c.currentTime); }
     this.eng.set(Math.max(0, this.n1), this.c.currentTime, 0.05, rate, dt, this.rev, this.fuel);
   }

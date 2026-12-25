@@ -27,6 +27,7 @@ import { photoPrefs } from '../world/photo.js';
 import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { footstep } from '../world/walk.js';
+import { Car } from '../world/car.js';
 import { Replay } from './replay.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
@@ -160,7 +161,7 @@ if (!LITE) {
       RAIN_GLASS.gRes.value.set(read.width, read.height); q.material.uniforms.t.value = read.texture; r.setRenderTarget(rt2); q.render(r); r.setRenderTarget(read); };   // (the cockpit pass clears the depth of whatever is bound: hand it back the picture)
     composer.addPass(vp); }
   // the cabin window frame, in its own depth range (world.nearCam): drawn over the view out, never fighting it
-  { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView) return; r.setRenderTarget(np.renderToScreen ? null : read);
+  { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView && !world.carIn) return; r.setRenderTarget(np.renderToScreen ? null : read);
       const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(world.scene, world.nearCam); r.autoClear = ac; world.scene.background = bg; };
     composer.addPass(np); }
   { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; if (DEPTH) { const d = cp.render.bind(cp); cp.render = (r, w, read, ...a) => { AO.depth = read.depthTexture; d(r, w, read, ...a); }; } composer.addPass(cp); }
@@ -386,10 +387,16 @@ drone.engDist = () => { const v = _fl.set(drone.p.e, drone.p.y, -drone.p.n).appl
 // the views on keys 1 to 9
 const HELP = 'Drone: W A S D / arrows move · R / F up, down · drag to look · wheel speed · Shift fast · C or Esc back to the cockpit';
 { const V = [['1', 'Cockpit', 'Back to your seat in the cockpit'], ['2', 'L eng', 'Left window, ahead of the engine; drag to look'], ['3', 'L wing', 'Left window, behind the wing; drag to look'], ['4', 'R eng', 'Right window, ahead of the engine; drag to look'], ['5', 'R wing', 'Right window, behind the wing; drag to look'],
-    ['6', 'Follow', 'Outside, following your aircraft: drag to swing round it, wheel for the distance; keep flying'], ['7', 'Fly-by', 'A camera beside your path: you fly past it'], ['8', 'Tower', 'From the control tower; wheel to zoom'], ['9', 'Walk', 'On foot round your aircraft and the airport: W A S D to walk, Shift to run, drag to look']];
-  const bs = V.map(([k, n, tip], i) => { const b = document.createElement('button'); b.className = 'view-btn'; b.style.cssText = 'padding-left:7px;padding-right:7px;margin-right:-5px'; b.textContent = `${k} ${n}`; b.title = `${tip} (key ${k})`; b.onclick = () => drone.view(i + 1); bar.appendChild(b); return b; });
-  const show = () => bs.forEach((b, i) => b.classList.toggle('sel', i === 0 ? !drone.active : i === 8 ? !!drone.foot : i > 4 ? drone.mode === ['chase', 'flyby', 'tower'][i - 5] : drone.cab?.seat === i - 1));
-  drone.onView = () => { show(); const h = document.getElementById('drone-help'); if (!h) return; const f = !!drone.foot; h.style.display = drone.active && !drone.cab && !drone.mode ? 'block' : 'none'; h.textContent = f ? 'On foot: W A S D / arrows walk · Shift run · drag to look · 1, C or Esc back to the cockpit' : HELP; document.getElementById('drone-btn')?.classList.toggle('sel', drone.active && !drone.cab && !drone.mode && !f); };
+    ['6', 'Follow', 'Outside, following your aircraft: drag to swing round it, wheel for the distance; keep flying'], ['7', 'Fly-by', 'A camera beside your path: you fly past it'], ['8', 'Tower', 'From the control tower; wheel to zoom'], ['9', 'Walk', 'On foot round your aircraft and the airport: W A S D to walk, Shift to run, drag to look'], ['0', 'Drive', 'The airport car: W A S D to drive, X inside / behind, E to get out, wheel zooms its map']];
+  const bs = V.map(([k, n, tip], i) => { const b = document.createElement('button'); b.className = 'view-btn'; b.style.cssText = 'padding-left:7px;padding-right:7px;margin-right:-5px'; b.textContent = `${k} ${n}`; b.title = `${tip} (key ${k})`; b.onclick = () => drone.view((i + 1) % 10); bar.appendChild(b); return b; });
+  const show = () => bs.forEach((b, i) => b.classList.toggle('sel', i === 0 ? !drone.active : i === 8 ? !!drone.foot : i === 9 ? !!drone.ride : i > 4 ? drone.mode === ['chase', 'flyby', 'tower'][i - 5] : drone.cab?.seat === i - 1));
+  drone.onView = () => { show(); const h = document.getElementById('drone-help'); if (!h) return; const f = !!drone.foot, r = !!drone.ride; h.style.display = drone.active && !drone.cab && !drone.mode ? 'block' : 'none'; h.textContent = r ? 'Car: W go · S brake / reverse · A D steer · drag to look · X inside / behind · wheel: map zoom · B beacon · E get out' : f ? 'On foot: W A S D / arrows walk · Shift run · drag to look · E gets into the silver car (0: straight to it) · 1 or Esc cockpit' : HELP; document.getElementById('drone-btn')?.classList.toggle('sel', drone.active && !drone.cab && !drone.mode && !f && !r); };
+  // on foot or driving there is nothing on the screen but two small buttons: back to the plane (and the bar), and the car's beacon
+  { const st = document.createElement('style'); st.textContent = `body.in-person :is(#views,#bar-tab,#state,#gnd-hud,#fp-tab,#fp,#fma-strip,#atc-hud,#cl-card,#map-p){display:none!important}#ip{position:fixed;right:14px;bottom:14px;z-index:9;display:none;gap:8px}body.in-person #ip{display:flex}#ip button{font:600 13px system-ui;color:#eef3f8;background:rgba(20,26,33,.62);border:1px solid rgba(255,255,255,.22);border-radius:18px;padding:8px 14px;cursor:pointer;backdrop-filter:blur(5px)}#ip button:hover{background:rgba(40,50,62,.8)}#ip .bc.on{border-color:#ff9a2a;color:#ffc27a}#drone-help{transition:opacity .8s}`; document.head.appendChild(st);
+    const ip = document.createElement('div'); ip.id = 'ip'; const back = document.createElement('button'), bc = document.createElement('button'); back.textContent = '✈ Back to plane'; back.title = 'Back to your seat (1 or Esc)'; bc.className = 'bc'; bc.title = 'The amber beacon on the car (B)'; ip.append(bc, back); document.body.appendChild(ip); back.onclick = () => { back.blur(); drone.view(1); }; bc.onclick = () => { bc.blur(); drone.car.beaconOn = !drone.car.beaconOn; };
+    let was = '', hid = 0; setInterval(() => { const f = !!drone.foot, r = !!drone.ride, now = r ? 'r' : f ? 'f' : '', C = drone.car; document.body.classList.toggle('in-person', !!now); bc.style.display = r || (f && C?.near(drone.p)) ? '' : 'none'; bc.classList.toggle('on', !!C?.beaconOn); bc.textContent = 'Beacon: ' + (C?.beaconOn ? 'on' : 'off');
+      const h = document.getElementById('drone-help'); if (now !== was) { was = now; clearTimeout(hid); if (h) h.style.opacity = '1'; if (now && h) hid = setTimeout(() => { h.style.opacity = '0'; }, 9000); } }, 120); }
+  drone.car = new Car(world, { audio: () => systems?.sound?.audio }); drone.onNote = (t) => { const h = document.getElementById('drone-help'); if (h) { h.style.display = 'block'; h.textContent = t; } };
   show(); }
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
@@ -560,7 +567,7 @@ renderer.setAnimationLoop((shown) => {
   if (diag?.shadows && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);   // shadows join the staged start as one of its steps
   seeThrough(renderer, composer ? composer.renderTarget1 : null);
   if (composer) composer.render();
-  else { renderer.clear(); renderer.render(world.scene, world.camera); if (world.cabinView) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
+  else { renderer.clear(); renderer.render(world.scene, world.camera); if (world.cabinView || world.carIn) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
   dirty = Math.max(0, dirty - 1);
 });
 document.getElementById('loading')?.remove();
@@ -621,7 +628,7 @@ Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => a
   const r = document.createElement('button'); r.textContent = 'Ready for start'; r.title = 'APU running, IRS aligned'; r.onclick = () => { applyPreset(sim, systems, 'ready'); renderer.shadowMap.needsUpdate = true; }; st.appendChild(r); st.appendChild(er); }
 
 // build label + live scenery readout (press I): shows exactly what the scenery loader is doing in THIS browser
-{ const BUILD = '25-Dec-e';
+{ const BUILD = '25-Dec-f';
   const box = document.createElement('div'); box.id = 'scn-info';
   box.style.cssText = 'position:fixed;left:8px;bottom:calc(58px + var(--bh,0px));z-index:50;font:11px/1.35 ui-monospace,Menlo,monospace;color:#cfe3d0;background:rgba(10,14,18,.72);padding:4px 7px;border-radius:5px;pointer-events:none;white-space:pre';
   document.body.appendChild(box);

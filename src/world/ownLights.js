@@ -172,6 +172,6 @@ export class OwnLights {
     const fwd = lnd(0) || lnd(1) || nose === 'to' ? 1 : nose === 'taxi' || toff ? 0.25 : 0;
     const gl = this.ground, gv = agl < (fwd ? 450 : 120);   // always on: the shader scales it with the dusk
     if (gv) { const L = 140 + fwd * 900, o = this.v.set(0, 0, 70 - L / 2).applyMatrix4(M); gl.position.set(o.x, 0.07, o.z); gl.rotation.order = 'YXZ'; gl.rotation.set(-Math.PI / 2, hdg, 0); gl.scale.set(140 + fwd * 260, L, 1); }
-    gl.visible = false; this.pools.flash.visible = false; U.olOn.value = gv ? 1 : 0;   // the lamps light the real surfaces now (the old additive ground sheet stays off)
+    gl.visible = false; this.pools.flash.visible = false; U.olOn.value = gv ? 1 : 0; W.car?.lights({ spot: !toff, wing: !ext.wing });   // the lamps light the real surfaces now (the old additive ground sheet stays off)
   }
 }
