@@ -11,7 +11,7 @@ import { NET, RUNWAYS, APRONS, STANDS, BUILDINGS, BOUNDARY, OWN_STAND } from './
 import { POLYS } from './terminals.js';
 import { surface, screenTexture, setPicture } from '../cockpit/lcd.js';
 
-const D = Math.PI / 180, L = 2.985, HUB = [0.79, 0.363, 1.483], EYE = [0.375, 1.115, -0.02], ROOF = [0, 1.431, -0.55], STEER_AT = [0.375, 0.841, 0.476], STEER_AX = new THREE.Vector3(0, -0.474, 0.88).normalize();
+const D = Math.PI / 180, L = 2.985, HUB = [0.79, 0.363, 1.483], EYE = [0.375, 1.095, 0.01], ROOF = [0, 1.431, -0.55], STEER_AT = [0.375, 0.841, 0.476], STEER_AX = new THREE.Vector3(0, -0.474, 0.88).normalize();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), FONT = '"B612", system-ui, sans-serif';
 const S = { on: { value: 0 }, brake: { value: 0 }, inside: { value: 0 }, beam: { value: 0 }, camL: { value: new THREE.Vector3() } };
 
@@ -22,7 +22,7 @@ function material(m, group) {
   const mat = worldMaterial({
     name: 'car-' + group + '-' + n, varyings: 'varying vec2 vUv; varying float vAo; varying vec3 vP;', attributes: 'attribute vec4 color; uniform mat4 carInv;', vert: 'vUv = uv; vAo = color.r; vP = (carInv * w).xyz;',
     uniforms: { map: { value: map || null }, nmap: { value: nm || null }, col: { value: col }, metal: { value: m.metalness ?? 0 }, rgh: { value: m.roughness ?? 0.6 }, carInv: MAT, onK: S.on, brakeK: S.brake, insideK: S.inside },
-    decl: 'uniform sampler2D map, nmap; uniform vec3 col; uniform float metal, rgh, onK, brakeK, insideK;', defines: { SH_OFF: 1.6, ...(map ? { MAP: 1 } : {}), ...(nm ? { NMAP: 1 } : {}) }, side: glass || red || inn ? THREE.DoubleSide : THREE.FrontSide, transparent: glass || red || badge,
+    decl: 'uniform sampler2D map, nmap; uniform vec3 col; uniform float metal, rgh, onK, brakeK, insideK;', defines: { SH_OFF: 1.6, NO_OWNLIGHT: 1, ...(map ? { MAP: 1 } : {}), ...(nm ? { NMAP: 1 } : {}) }, side: glass || red || inn ? THREE.DoubleSide : THREE.FrontSide, transparent: glass || red || badge,
     frag: `
       vec4 tx = vec4(1.0);
       #ifdef MAP
@@ -41,7 +41,7 @@ function material(m, group) {
         bool ins = insideK > 0.5; alb = vec3(0.01); ao = 1.0; rough = 0.05; float sh = sunShadow(vW, nrm); emis += envc * (ins ? 0.02 : 0.05 + fres * 0.85) * dayk; vec3 hs = normalize(sunDir + vv); if (!ins) emis += sunCol * pow(max(dot(nrm, hs), 0.0), 1400.0) * 4.0 * sh * (1.0 - night); alpha = ins ? 0.06 : clamp(0.42 + fres * 0.5, 0.0, 1.0); }`
       : red ? 'alb = vec3(0.16, 0.004, 0.004); rough = 0.08; emis += envc * fres * 0.6 * dayk; emis += vec3(1.0, 0.02, 0.01) * (onK * (0.12 + 0.5 * dusk) + brakeK * 3.2); alpha = 0.92;'
       : lamp ? `rough = 0.12; emis += envc * (fres * 0.6 + 0.04) * dayk; { float lum = max(tx.r, max(tx.g, tx.b)); if (vP.z > 1.7) emis += vec3(1.0, 0.98, 0.94) * tx.rgb * smoothstep(0.35, 0.9, lum) * onK * (0.5 + 3.5 * dusk); else if (vP.z < -1.6) emis += vec3(1.0, 0.03, 0.015) * smoothstep(0.25, 0.8, tx.r) * (onK * (0.10 + 0.8 * dusk) + brakeK * 2.6); }`
-      : inn ? `ao = pow(vAo, 0.60) * 0.92 + 0.03; rough = max(rgh, 0.55); emis += envc * fres * 0.10 * vAo * dayk;
+      : inn ? `ao = pow(vAo, 0.45) * 0.80 + 0.20; rough = max(rgh, 0.55); alb = alb * 1.35 + 0.012; emis += alb * mix(fogCol, gndCol, 0.4) * 0.22 * dayk * (0.4 + 0.6 * pow(vAo, 0.4));   // light bouncing about in the cabin emis += envc * fres * 0.10 * vAo * dayk;
         emis += alb * vec3(0.55, 0.75, 1.0) * onK * dusk * 0.045 * (0.35 + smoothstep(-0.6, 0.6, vP.z));   // the screens' glow on the dashboard at night`
       : `emis += envc * mix(vec3(fres * 0.35), alb * 0.55 + fres * 0.3, metal * (1.0 - rough)) * dayk * ao;`}
       ${badge ? 'alpha = tx.a; if (alpha < 0.05) discard;' : ''}`,
@@ -135,7 +135,7 @@ class EvSound {
 
 export class Car {
   constructor(world, { audio } = {}) {
-    this.world = world; this.audio = audio; this.e = 0; this.n = 0; this.hdg = 0; this.v = 0; this.steer = 0; this.power = 0; this.batt = 0.82; this.gear = 'P'; this.a = 0; this.tilt = [0, 0, 0, 0]; this.spin = 0; this.look = { yaw: 0, pitch: -4 }; this.group = new THREE.Group(); this.group.visible = false; world.scene.add(this.group); this.M = new THREE.Matrix4(); this.out = false; this.ph = 0;
+    this.world = world; this.audio = audio; this.e = 0; this.n = 0; this.hdg = 0; this.v = 0; this.steer = 0; this.power = 0; this.batt = 0.82; this.gear = 'P'; this.a = 0; this.tilt = [0, 0, 0, 0]; this.spin = 0; this.look = { yaw: 0, pitch: -4 }; this.group = new THREE.Group(); this.M = new THREE.Matrix4(); this.out = false; this.ph = 0;
   }
   load() {
     return (this.loading ??= new GLTFLoader().loadAsync('./assets/models/ioniq5.glb').then((gl) => {
@@ -148,7 +148,7 @@ export class Car {
       scr(0.335, 0.102, 0.036, 0.985, this.scr.map); scr(0.311, 0.102, 0.398, 0.985, this.scr.dash);
       const pf = plate(0.50, 0.12), pr = plate(0.42, 0.13); pf.position.set(0, 0.538 - 0.114, 2.366); pf.rotation.x = -0.10; pr.position.set(0, 0.553 - 0.114, -2.288); pr.rotation.y = Math.PI; pr.rotation.order = 'YXZ'; pr.rotation.x = -0.45; body.add(pf, pr); this.bc = beacon(); this.bc.position.set(...ROOF); body.add(this.bc);
       this.group.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; const n = o.material.name; if (!o.material.transparent && !/^car-(in|steer|screen|plate)/.test(n)) o.layers.enable(1); });
-      this.park(); this.ready = true; this.group.visible = true; this.pose(0); return this;
+      this.park(); this.ready = true; this.world.scene.add(this.group); this.pose(0); return this;
     }).catch((e) => { console.warn('car', e); this.loading = null; }));
   }
   // left standing beside your aircraft, clear of everything
@@ -196,6 +196,6 @@ export class Car {
   lights(free) {
     if (!this.ready || S.on.value < 0.05) return; const M = this.body.matrixWorld, k = S.on.value; if (Math.hypot(U.camPos.value.x - this.e, U.camPos.value.z + this.n) > 900) return; U.olOn.value = 1;
     if (free.spot) for (const [i, s] of [[4, 1], [5, -1]]) { U.spPos.value[i].set(s * 0.72, 0.62, 2.45).applyMatrix4(M); U.spDir.value[i].set(s * 0.02, -0.055, 1).normalize().transformDirection(M); U.spCol.value[i].set(1, 0.97, 0.92).multiplyScalar(750 * k); U.spCone.value[i].set(Math.cos(7 * D), Math.cos(26 * D)); }
-    if (free.wing) { U.olPos.value[8].set(ROOF[0] + Math.sin(this.ph) * 1.3, ROOF[1] + 0.12, ROOF[2] + Math.cos(this.ph) * 1.3).applyMatrix4(M); U.olCol.value[8].set(1, 0.34, 0.02).multiplyScalar(26 * k); U.olPos.value[9].set(0, 0.6, -2.6).applyMatrix4(M); U.olCol.value[9].set(1, 0.03, 0.02).multiplyScalar((0.5 + 3 * S.brake.value) * k); }
+    if (free.wing) { U.olPos.value[8].set(ROOF[0] + Math.sin(this.ph) * 1.3, ROOF[1] + 0.12, ROOF[2] + Math.cos(this.ph) * 1.3).applyMatrix4(M); U.olCol.value[8].set(1, 0.34, 0.02).multiplyScalar(11 * k); U.olPos.value[9].set(0, 0.6, -2.6).applyMatrix4(M); U.olCol.value[9].set(1, 0.03, 0.02).multiplyScalar((0.5 + 3 * S.brake.value) * k); }
   }
 }
