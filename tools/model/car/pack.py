@@ -1,6 +1,6 @@
 from load import *
 import subprocess,struct,os
-G0=.114   # the tyres' contact with the ground
+G0=0.0   # the tyres stand on y = 0
 drop={'EngineA','ManufacturerPlateA'}
 parts={}   # (group, material) -> list of (v,n,uv,f)
 def add(g,m,v,n,uv,f):
@@ -48,7 +48,7 @@ for (g,mi),(v,n,uv,f) in M.items():
         if 'normalTexture' in src and short(mi) not in('EngineA',): q['normalTexture']=dict(index=texture(src['normalTexture']['index']))
         if src.get('alphaMode'): q['alphaMode']=src['alphaMode']
         mats.append(q); mm[key]=len(mats)-1
-    piv=np.array([0,G0,0]) if g in('body','in') else C if g=='steer' else np.array([.79,.477,1.483]); 
+    piv=np.array([0,G0,0]) if g in('body','in') else C if g=='steer' else np.array([.79,.3635,1.483]); 
     w=v-piv; lo,hi=w.min(0),w.max(0); c0=(lo+hi)/2; h=(hi-lo).max()/2; pq=np.zeros((len(v),4),np.int16); pq[:,:3]=np.round((w-c0)/h*32767); nq=np.zeros((len(v),4),np.int8); nq[:,:3]=np.round(n*127); cq=np.full((len(v),4),255,np.uint8); cq[:,:3]=np.round(a*255)[:,None]
     A2=[]
     for arr,ct,ty,nr in((pq[:,:4],5122,'VEC3',True),(nq,5120,'VEC3',True),(uv.astype(np.float32),5126,'VEC2',False),(cq,5121,'VEC4',True)):

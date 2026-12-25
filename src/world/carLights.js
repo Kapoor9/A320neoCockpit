@@ -1,5 +1,5 @@
 // The undercover car's hidden lights. Red (driver's side) and blue (passenger's side) lightheads (small smoked LED modules) you
-// only notice when they fire: behind both windscreens, in the lower grille and on the faces of the door mirrors. And the airport's
+// only notice when they fire: behind both windscreens, in the grille and on the faces of the door mirrors. And the airport's
 // amber light bar: switched off, it lifts off the roof, a hatch opens under it, it sinks in and the hatch closes over it.
 import * as THREE from 'three';
 import { worldMaterial, U } from './shade.js';
@@ -20,9 +20,9 @@ export class CarLights {
     const R = [1, 0.02, 0.015], B = [0.02, 0.10, 1], mBox = black('box');
     const unit = (w, h, n, col, on, x, y, z, ry, dep = 0.022) => { const g = new THREE.Group(), box = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, h + 0.012, dep), mBox), f = new THREE.Mesh(new THREE.PlaneGeometry(w, h), led(n, col, on, n * h / w)); box.position.z = -dep / 2 - 0.0015; g.add(box, f); g.position.set(x, y, z); g.rotation.y = ry; body.add(g); return g; };
     for (const [s, c, on, low] of [[1, R, POL.a, POL.b], [-1, B, POL.b, POL.a]]) {   // grille and mirrors fire against the windscreens
-      unit(0.128, 0.036, 6, c, on, s * 0.300, 1.322, 0.590, s * 0.22);                     // single six-LED heads, as unmarked cars have: high behind the windscreen,
+      unit(0.128, 0.036, 6, c, on, s * 0.300, 1.376, 0.478, s * 0.22);                     // single six-LED heads, as unmarked cars have: high behind the windscreen,
       unit(0.128, 0.036, 6, c, on, s * 0.360, 1.290, -1.655, Math.PI - s * 0.20);          // behind the rear window,
-      unit(0.128, 0.036, 6, c, low, s * 0.150, 0.400, 2.205, s * 0.03);                      // inside the lower grille
+      unit(0.128, 0.036, 6, c, low, s * 0.300, 0.682, 2.273, s * 0.04, 0.014);               // on the black grille panel
       unit(0.084, 0.024, 4, c, low, s * 0.985, 1.062, 0.760, s * 0.52, 0.012);              // on the face of the door mirror
     }
     // the light bar: a slim base, a clear amber lens with eight modules facing forward and eight aft
