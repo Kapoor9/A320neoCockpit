@@ -44,7 +44,7 @@ function material(m, group) {
       : red ? 'alb = vec3(0.16, 0.004, 0.004); rough = 0.08; emis += envc * fres * 0.6 * dayk; emis += vec3(1.0, 0.02, 0.01) * (onK * (0.12 + 0.5 * dusk) + brakeK * 3.2); alpha = 0.92;'
       : lamp ? `rough = 0.12; emis += envc * (fres * 0.6 + 0.04) * dayk; { float lum = max(tx.r, max(tx.g, tx.b)); if (vP.z > 1.7) emis += vec3(1.0, 0.98, 0.94) * tx.rgb * smoothstep(0.35, 0.9, lum) * onK * (0.5 + 3.5 * dusk); else if (vP.z < -1.6) emis += vec3(1.0, 0.03, 0.015) * smoothstep(0.25, 0.8, tx.r) * (onK * (0.10 + 0.8 * dusk) + brakeK * 2.6); }`
       : inn ? `ao = pow(vAo, 0.45) * 0.80 + 0.20; rough = max(rgh, 0.55); alb = alb * 1.35 + 0.012; emis += alb * mix(fogCol, gndCol, 0.4) * 0.22 * dayk * (0.4 + 0.6 * pow(vAo, 0.4));   // light bouncing about in the cabin emis += envc * fres * 0.10 * vAo * dayk;
-        emis += (alb + 0.004) * polK * (0.25 + 1.1 * smoothstep(0.0, 1.0, vP.z)) * mix(0.6, 1.0, dusk);   // the flashes catch the dashboard
+        emis += (alb + 0.002) * polK * 0.22 * (0.25 + 1.1 * smoothstep(0.0, 1.0, vP.z)) * mix(0.6, 1.0, dusk);   // the flashes catch the dashboard
         emis += alb * vec3(0.55, 0.75, 1.0) * onK * dusk * 0.045 * (0.35 + smoothstep(-0.6, 0.6, vP.z));   // the screens' glow on the dashboard at night`
       : `emis += envc * mix(vec3(fres * 0.35), alb * 0.55 + fres * 0.3, metal * (1.0 - rough)) * dayk * ao;`}
       ${badge ? 'alpha = tx.a; if (alpha < 0.05) discard;' : ''}`,
@@ -130,7 +130,7 @@ export class Car {
     this.world = world; this.audio = audio; this.e = 0; this.n = 0; this.hdg = 0; this.v = 0; this.steer = 0; this.power = 0; this.batt = 0.82; this.gear = 'P'; this.a = 0; this.tilt = [0, 0, 0, 0]; this.spin = 0; this.look = { yaw: 0, pitch: -4 }; this.group = new THREE.Group(); this.M = new THREE.Matrix4(); this.out = false; this.siren = null;
   }
   load() {
-    return (this.loading ??= new GLTFLoader().loadAsync('./assets/models/ioniq5.glb').then((gl) => {
+    return (this.loading ??= new GLTFLoader().loadAsync('./assets/models/ioniq5.glb?v=2').then((gl) => {
       const body = (this.body = new THREE.Group()), mats = new Map(); this.group.add(body); this.wheels = []; const wheel = new THREE.Group(); this.sw = new THREE.Group(); this.sw.position.set(...STEER_AT); body.add(this.sw);
       gl.scene.updateMatrixWorld(true); for (const o of [...gl.scene.children]) {
         const g = o.name.split(/[:_]/)[0].match(/^(body|in|steer|wheel)/)?.[0] || 'body', k = g + o.material.name; if (!mats.has(k)) mats.set(k, material(o.material, g)); o.material = mats.get(k); o.frustumCulled = false; o.userData.g = g; if (o.material.transparent) o.renderOrder = 22;

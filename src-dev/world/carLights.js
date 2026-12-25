@@ -45,8 +45,8 @@ export class CarLights {
   }
   // what they throw on the ground and everything round the car: two of the lamp places in ownLights.js
   light(M) {
-    const am = (AMB.a.value + AMB.b.value) * 15, r = this.fr, b = this.fb, k = 60, side = r >= b ? 1 : -1; if (am + r + b < 0.01) return false;
+    const am = (AMB.a.value + AMB.b.value) * 15, r = this.fr, b = this.fb, k = 20, side = r >= b ? 1 : -1; if (am + r + b < 0.01) return false;
     U.olPos.value[8].set(side * 0.55 * Math.min(1, r + b), 0.75, 3.0).applyMatrix4(M); U.olCol.value[8].set(r * k + b * k * 0.02 + am, r * k * 0.02 + b * k * 0.12 + am * 0.32, b * k * 1.15 + am * 0.01); return true;
   }
-  light2(M, brake, k) { const am = (AMB.a.value + AMB.b.value) * 15, r = this.fr * 48, b = this.fb * 48; U.olPos.value[9].set(0, 0.9, -2.9).applyMatrix4(M); U.olCol.value[9].set(r + b * 0.02 + am + brake * k, r * 0.02 + b * 0.12 + am * 0.32 + brake * k * 0.03, b * 1.15 + brake * k * 0.02); }
+  light2(M, brake, k) { const am = (AMB.a.value + AMB.b.value) * 15, r = this.fr * 14, b = this.fb * 14; U.olPos.value[9].set(0, 0.9, -2.9).applyMatrix4(M); U.olCol.value[9].set(r + b * 0.02 + am + brake * k, r * 0.02 + b * 0.12 + am * 0.32 + brake * k * 0.03, b * 1.15 + brake * k * 0.02); }
 }
