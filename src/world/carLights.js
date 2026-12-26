@@ -15,7 +15,8 @@ const led = (n, col, on, asp) => worldMaterial({ name: 'car-led', varyings: 'var
   emis += on * (0.25 + 0.75 * face) * mix(col * 16.0, col * (cup * 9.0 + 1.2) + (col * 0.5 + 0.5) * chip * 42.0, near);` });
 
 export class CarLights {
-  constructor(body) {
+  constructor(body, K = { POL, AMB }) {
+    const { POL, AMB } = (this.K = K);
     this.police = false; this.bar = false; this.q = 0; this.t = 0; this.fr = this.fb = 0;
     const R = [1, 0.02, 0.015], B = [0.02, 0.10, 1], mBox = black('box');
     const unit = (w, h, n, col, on, x, y, z, ry, dep = 0.022) => { const g = new THREE.Group(), box = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, h + 0.012, dep), mBox), f = new THREE.Mesh(new THREE.PlaneGeometry(w, h), led(n, col, on, n * h / w)); box.position.z = -dep / 2 - 0.0015; g.add(box, f); g.position.set(x, y, z); g.rotation.y = ry; body.add(g); return g; };
@@ -33,7 +34,7 @@ export class CarLights {
     { const P = [], n = 16, w = 0.47, d = 0.092; for (let i = 0; i < n; i++) { const a = -w + 2 * w * i / n, b = -w + 2 * w * (i + 1) / n, y = (x) => roofY(x) + 0.0028; P.push(a, y(a), d, b, y(b), d, b, y(b), -d, a, y(a), d, b, y(b), -d, a, y(a), -d); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); this.hatch = new THREE.Mesh(g, worldMaterial({ name: 'car-in-hatch', defines: { NO_OWNLIGHT: 1 }, frag: 'alb = vec3(0.004); ao = 0.2; rough = 0.9;', side: THREE.DoubleSide, polygonOffset: 2 })); this.hatch.position.z = -0.5; this.hatch.visible = false; body.add(this.hatch); }
   }
   step(dt) {
-    this.t += dt; const T = this.t;
+    const { POL, AMB } = this.K; this.t += dt; const T = this.t;
     // the left-right split of a New York patrol car: one side fires a rapid burst of four, then the other, without a pause
     const HALF = 0.30, c = (T % (HALF * 2)) / HALF, ph = (c % 1) * HALF, on = this.police && ph < 0.27 && ph % 0.07 < 0.042, k = 1 - Math.exp(-dt / 0.010), fade = (v, x) => (x ? 1 : Math.max(0, v * (1 - k) - 0.002));
     this.fr = on && c < 1 ? 1 : 0; this.fb = on && c >= 1 ? 1 : 0;   // LEDs: hard on, hard off, never both sides at once

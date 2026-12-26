@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { TERMINALS } from './apt/terminals.js';
 import { STANDS, OWN_STAND, APT, TERMINAL, onAirport } from './airport.js';
 import { worldMaterial } from './shade.js';
+import { buildStation } from './station.js';
 
 let T = null; const H0 = 11.4, H1 = 20.5;   // m: roof of the gate level, roof of the halls
 export let POLYS = [], LAND = null, OURS = null, TOWER_AT = null;
@@ -206,5 +207,5 @@ export function buildTerminals(grp) {
 // the same in pieces, each a few milliseconds (handover.js builds the airport ahead one piece a frame)
 export function terminalSteps(grp) {
   if (!T) return []; const add = (f) => () => { const m = f(); if (m) grp.add(m); };
-  return [add(() => LAND && landside()), add(() => { const w = new THREE.Mesh(wallGeometry(), wallMaterial()); w.name = 'terminals'; w.frustumCulled = false; return w; }), add(roofPlant), add(carParks), add(() => LAND && landTrees()), add(() => { const tw = tower(); grp.userData.tower = tw.userData.top; return tw; })];
+  return [...(APT === 'KJFK' ? [add(buildStation)] : []), add(() => LAND && landside()), add(() => { const w = new THREE.Mesh(wallGeometry(), wallMaterial()); w.name = 'terminals'; w.frustumCulled = false; return w; }), add(roofPlant), add(carParks), add(() => LAND && landTrees()), add(() => { const tw = tower(); grp.userData.tower = tw.userData.top; return tw; })];
 }

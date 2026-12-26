@@ -6,6 +6,7 @@
 // lets you fly past, 8: from the tower.
 // keys are paused meanwhile (so nothing in the cockpit is clicked by accident).
 import { Walker, Obstacles } from './walk.js';
+import { APT } from './airport.js';
 export class Drone {
   constructor(world, canvas, { onToggle } = {}) {
     this.world = world; this.canvas = canvas; this.onToggle = onToggle; this.active = false; globalThis.__a320drone = this;   // the engine sound reads the view from it (cockpit / window seat / outside)
@@ -54,7 +55,7 @@ export class Drone {
   // two on the right; drag to look
   view(n) { if (this.ride && (n === 1 || n === 2)) this.seat(n === 2); else if (n === 9) this.walk(this.ride ? this.car.door() : null); else if (n === 0) this.drive(); else if (n === 1) { if (this.active) this.toggle(false); } else if (n > 5) this.watch(['chase', 'flyby', 'tower'][n - 6]); else this.sit(n - 2); }
   get obs() { return (this._obs ??= new Obstacles(this.world)); }
-  getCar() { const c = this.car; if (c?.away && c.ready) { c.away = false; c.group.visible = true; c.park(); c.pose(0); } if (c && !c.loading) { c.obs = this.obs; this.world.car = c; c.load(); } return c; }
+  getCar() { const c = this.car; if (c?.away && c.ready) { c.away = false; c.group.visible = true; c.park(); c.pose(0); } if (c && !c.loading) { c.obs = this.obs; this.world.car = c; this.world.convoy = this.convoy; c.load(); } return c; }
   drive() {   // at the wheel (car.js)
     if (this.ride || !this.car) return; const c = this.getCar(); if (!c.ready) { this.onNote?.('Bringing the car round...'); c.loading?.then(() => { if (c.ready) this.drive(); }); return; }
     if (this.mode) { this.mode = null; this.world.viewFov = 0; } this.cab = null; this.world.cabinView = null; this.foot = false; const was = this.active; this.active = true; this.p = { ...this.p, pitch: 0 }; delete this.p.near; c.look = { yaw: 0, pitch: -4 }; c.out = false; this.ride = true; this.world.debugView = this.p; if (!was) this.onToggle?.(true); this.keys.clear(); this.drag = null; c.pose(0, true); c.camera(this.p, 0); this.onView?.();
@@ -63,7 +64,7 @@ export class Drone {
   leave() { if (!this.ride) return; this.ride = false; this.car.pose(0, false); delete this.p.matrix; delete this.p.near; this.p.pitch = 0; }   // out of the car, whatever comes next
   walk(at = null) {   // on foot (walk.js)
     this.getCar(); if (this.foot) return; this.leave(); if (this.mode) { this.mode = null; this.world.viewFov = 0; } this.cab = null; this.world.cabinView = null; const was = this.active; this.active = true; this.p = { ...this.p };
-    this.walker ??= Object.assign(new Walker(this.world, this.obs), { onStep: (v) => this.onStep?.(v) }); this.walker.start(this.p); if (at) { this.p.e = at[0]; this.p.n = at[1]; this.p.yaw = (Math.atan2(this.car.e - at[0], this.car.n - at[1]) * 180) / Math.PI; this.p.pitch = -6; } this.p.near = 0.3; this.foot = true; this.world.debugView = this.p; if (!was) this.onToggle?.(true); this.keys.clear(); this.drag = null; this.walker.move(0, this.p, this.keys, this.groundY?.() || 0); this.onView?.();
+    this.walker ??= Object.assign(new Walker(this.world, this.obs), { onStep: (v) => this.onStep?.(v) }); this.walker.start(this.p); if (!at && APT === 'KJFK' && this.car?.ready && Math.hypot(this.car.e - this.p.e, this.car.n - this.p.n) > 60) { this.car.park(); this.car.pose(0); } if (at) { this.p.e = at[0]; this.p.n = at[1]; this.p.yaw = (Math.atan2(this.car.e - at[0], this.car.n - at[1]) * 180) / Math.PI; this.p.pitch = -6; } this.p.near = 0.3; this.foot = true; this.world.debugView = this.p; if (!was) this.onToggle?.(true); this.keys.clear(); this.drag = null; this.walker.move(0, this.p, this.keys, this.groundY?.() || 0); this.onView?.();
   }
   watch(mode) {
     this.leave();     this.foot = false; delete this.p.near;
@@ -103,7 +104,7 @@ export class Drone {
     } else { const T = this.tower || { e: 0, n: 0, y: 70 }, q = Math.hypot(T.e - c[0], T.n + c[2]); look(T.e, T.y + gy, T.n); W.viewFov = Math.max(1.2, Math.min(60, 2 * Math.atan(46 / Math.max(60, q)) / D * (this.orb.dist / 62))); }
   }
   step(dt) {
-    const c = this.car; if (c?.ready) { c.watching = this.active && !this.cab; c.drive(dt, this.ride ? this.keys : null); c.pose(dt, this.ride); if (this.ride) c.camera(this.p, dt); }
+    const c = this.car; if (c?.ready) { c.watching = this.active && !this.cab; c.drive(dt, this.ride ? this.keys : null); c.pose(dt, this.ride); this.convoy?.step(dt, !!this.ride); if (this.ride) c.camera(this.p, dt); }
     if (this.ride) return;
     if (!this.active || this.cab || this.mode) return;
     if (this.foot) { this.walker.move(dt, this.p, this.keys, this.groundY?.() || 0); return; }

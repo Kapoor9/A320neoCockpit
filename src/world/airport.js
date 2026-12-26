@@ -5,6 +5,7 @@
 // edges between, holding points), stands / gates, the session's runway flow and the radio names and frequencies.
 // Units: metres. Planar frame: E (east), N (north) from the airport reference point. In three.js: x = E, z = -N, y = up.
 import KJFK from './apt/kjfk-data.js';
+import { STATION } from './apt/jfk-station.js';
 import WSSS from './apt/wsss-data.js';
 // which airport: ?apt=WSSS in the address, else the last one picked in the Airport menu (kept in this browser), else JFK
 // key, name, state / country, roughly how far the geoid lies above the ellipsoid there (m; the photo scenery's heights)
@@ -215,7 +216,7 @@ function kennedy() {
   const PLACE = { icao: 'KJFK', name: 'Kennedy', city: 'New York', elev: 13, style: 'us', gate: 'gate', ground: 'Kennedy Ground', tower: 'Kennedy Tower', departure: 'New York Departure',
     freq: { ground: '121.9', tower: '119.1', departure: '135.9' }, voices: 'us', sid: 'Kennedy', hello: 'good day', fixes: ['MERIT', 'BETTE', 'COATE', 'DEEZZ', 'GREKI', 'HAPIE', 'SKORR', 'RNGRR', 'WAVEY', 'DIXIE', 'BDR', 'GAYEL'],
     flows: { west: { wind: [280, 330], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [100, 150], atis: ['Papa', 'Quebec', 'Romeo'] } } };
-  return fromFlightGear(KJFK, { PLACE, dep: { west: '31L', east: '13R' }, arr: { west: '31R', east: '13L' }, own: (s) => s.term === 'T5' && s.num === '17', ownTerm: 'T5' });
+  return fromFlightGear(KJFK, { PLACE, dep: { west: '31L', east: '13R' }, arr: { west: '31R', east: '13L' }, own: (s) => s.term === 'T5' && s.num === '17', ownTerm: 'T5', pave: STATION.pave });
 }
 
 // ================================================================== Singapore Changi (WSSS / SIN)
@@ -280,6 +281,7 @@ function fromFlightGear(D, cfg) {
     }
   }
   const own = STANDS.find(cfg.own) || STANDS.find((s) => s.term === cfg.ownTerm) || STANDS[0];
+  if (cfg.pave) APRONS.push(...cfg.pave);   // the ground station's yard and road
   return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3: null, OWN_STAND: own.id, NET, TAXI_RULES: { west: { dep: null, arr: null }, east: { dep: null, arr: null } }, EW: new Set(),
     BOUNDARY: D.fence, ROADS: [], BUILDINGS: null, PLACE, APRONS, holdNear: 700, TERMINAL: cfg.terminal || null };
 }

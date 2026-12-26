@@ -2,6 +2,8 @@
 // You can't walk through things. What stands between knee and head height is drawn once into a plan, cell by cell:
 // your own aircraft in its own frame (it moves), the vehicles and the jet bridge at the stand, and the buildings.
 import * as THREE from 'three';
+import { APT } from './airport.js';
+import { STATION } from './apt/jfk-station.js';
 
 const EYE = 1.72, LOW = 0.35, HIGH = 1.62, BODY = 0.32;
 const key = (x, z) => (x + 32768) * 65536 + (z + 32768);
@@ -31,10 +33,16 @@ export class Obstacles {
     this.inv = this.m.copy(W.own.matrixWorld).invert();
   }
   at(e, n, noCar = false) {   // is something solid here?
-    const W = this.w; if (!noCar && W.car?.solid(e, n)) return true; if (this.site?.hit(e, -n)) return true; if (W.gse?.visible && this.stand?.hit(e, -n)) return true;
+    const W = this.w; if (!noCar && W.car?.solid(e, n)) return true; if (W.convoy?.solid(e, n)) return true; if (this.site?.hit(e, -n)) return true; if (W.gse?.visible && this.stand?.hit(e, -n)) return true;
     const v = this.v.set(e, W.own.position.y, -n).applyMatrix4(this.inv); if (Math.abs(v.x) < 20 && v.z > -8 && v.z < 36 && this.own?.hit(v.x, v.z)) return true;
     for (const a of W.traffic?.sim?.ac || []) { if (a.alt > 3 || !a.m) continue; const dx = e - a.m[0], dy = n - a.m[1]; if (dx * dx + dy * dy > 3600) continue; const h = (a.hdg * Math.PI) / 180, l = dx * Math.sin(h) + dy * Math.cos(h), t = dx * Math.cos(h) - dy * Math.sin(h);   // others: their wheels and engines
       if (Math.hypot(l, Math.abs(t) - 3.8) < 1 || Math.hypot(l - 12.6, t) < 0.6 || (Math.abs(Math.abs(t) - 5.8) < 1.15 && l > 1 && l < 6)) return true; }
+    return false;
+  }
+  // an aircraft here? (for the escort's drivers: wings pass over a car, wheels, engines and fuselage don't)
+  moving(e, n) {
+    const W = this.w, v = this.v.set(e, W.own.position.y, -n).applyMatrix4(this.inv); if (Math.abs(v.x) < 20 && v.z > -8 && v.z < 36 && this.own?.hit(v.x, v.z)) return true;
+    for (const a of W.traffic?.sim?.ac || []) { if (a.alt > 12 || !a.m) continue; const dx = e - a.m[0], dy = n - a.m[1]; if (dx * dx + dy * dy > 2500) continue; const h = (a.hdg * Math.PI) / 180, l = dx * Math.sin(h) + dy * Math.cos(h), t = Math.abs(dx * Math.cos(h) - dy * Math.sin(h)); if ((t < 3.2 && Math.abs(l) < 24) || (t < 8 && l > -3 && l < 8)) return true; }
     return false;
   }
   round(e, n, r) { for (let k = 0; k < 8; k++) if (this.at(e + Math.cos(k * 0.7854) * r, n + Math.sin(k * 0.7854) * r)) return true; return false; }
@@ -44,6 +52,7 @@ export class Walker {
   constructor(world, obs) { this.world = world; this.obs = obs || new Obstacles(world); this.v = [0, 0]; this.ph = 0; this.step = 0; this.eye = EYE; }
   // where you step out: ahead of the right wing (the jet bridge is on the left), looking at the aircraft
   start(p) {
+    if (APT === 'KJFK') { const { p: a, look: l } = STATION.start; this.obs.ready(); p.e = a[0]; p.n = a[1]; p.yaw = (Math.atan2(l[0] - a[0], l[1] - a[1]) * 180) / Math.PI; p.pitch = -3; this.v = [0, 0]; return; }   // at JFK: at the ground station
     this.obs.ready(); const P = this.world.pose, h = (P.hdg * Math.PI) / 180, W = (r, f) => [P.e + Math.cos(h) * r + Math.sin(h) * f, P.n - Math.sin(h) * r + Math.cos(h) * f]; let at = null;
     for (let k = 0; k < 40 && !at; k++) { const q = W(12 + (k % 8) * 0.9, 8 - Math.floor(k / 8) * 3); if (!this.obs.round(q[0], q[1], 0.6)) at = q; } at ??= W(13, 12);
     p.e = at[0]; p.n = at[1]; const t = W(0, -12); p.yaw = (Math.atan2(t[0] - p.e, t[1] - p.n) * 180) / Math.PI; p.pitch = 4; this.v = [0, 0];

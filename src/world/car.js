@@ -7,24 +7,26 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { worldMaterial, U } from './shade.js';
-import { NET, RUNWAYS, APRONS, STANDS, BUILDINGS, BOUNDARY, OWN_STAND } from './airport.js';
+import { NET, RUNWAYS, APRONS, STANDS, BUILDINGS, BOUNDARY, OWN_STAND, APT } from './airport.js';
 import { POLYS } from './terminals.js';
+import { STATION } from './apt/jfk-station.js';
 import { Siren } from '../audio/siren.js';
 import { CarLights, POL } from './carLights.js';
 import { surface, screenTexture, setPicture } from '../cockpit/lcd.js';
 
 const D = Math.PI / 180, L = 2.999, HUB = [0.79, 0.3635, 1.483], EYE = [0.375, 1.209, 0.01], STEER_AT = [0.375, 0.955, 0.476], STEER_AX = new THREE.Vector3(0, -0.474, 0.88).normalize();
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), FONT = '"B612", system-ui, sans-serif';
-const S = { on: { value: 0 }, brake: { value: 0 }, inside: { value: 0 }, };
+const S = { on: { value: 0 }, brake: { value: 0 }, inside: { value: 0 }, }, MAT = { value: new THREE.Matrix4() };
+const OWN = { S, MAT, POL, paint: [0.60, 0.615, 0.63], tint: 0 };   // what belongs to one car: its lamps, its place, its colour (the escorts have their own: escort.js)
 
 // one shader for the whole car; what a part is made of comes from its material's name
-function material(m, group) {
-  const n = m.name, map = m.map, nm = m.normalMap, glass = n === 'Window', red = n === 'red_glass', paint = n === 'Paint', inn = group === 'in' || group === 'steer', lamp = n === 'LightA', col = paint ? new THREE.Color(0.60, 0.615, 0.63) : n === 'red_paint' ? new THREE.Color(0.32, 0.01, 0.01) : (m.color || new THREE.Color(1, 1, 1)).clone();
+export function material(m, group, K = OWN) {
+  const n = m.name, map = m.map, nm = m.normalMap, glass = n === 'Window', red = n === 'red_glass', paint = n === 'Paint', inn = group === 'in' || group === 'steer', lamp = n === 'LightA', col = paint ? new THREE.Color(...K.paint) : n === 'red_paint' ? new THREE.Color(0.32, 0.01, 0.01) : (m.color || new THREE.Color(1, 1, 1)).clone();
   if (map) { map.anisotropy = 8; } const badge = n === 'BadgeA' || /CalliperBad/.test(n);
   const mat = worldMaterial({
     name: 'car-' + group + '-' + n, varyings: 'varying vec2 vUv; varying float vAo; varying vec3 vP;', attributes: 'attribute vec4 color; uniform mat4 carInv;', vert: 'vUv = uv; vAo = color.r; vP = (carInv * w).xyz;',
-    uniforms: { map: { value: map || null }, nmap: { value: nm || null }, col: { value: col }, metal: { value: m.metalness ?? 0 }, rgh: { value: m.roughness ?? 0.6 }, carInv: MAT, onK: S.on, brakeK: S.brake, insideK: S.inside, polK: POL.cab },
-    decl: 'uniform sampler2D map, nmap; uniform vec3 col; uniform float metal, rgh, onK, brakeK, insideK; uniform vec3 polK;', defines: { SH_OFF: 1.6, NO_OWNLIGHT: 1, ...(map ? { MAP: 1 } : {}), ...(nm ? { NMAP: 1 } : {}) }, side: glass || red || inn ? THREE.DoubleSide : THREE.FrontSide, transparent: glass || red || badge,
+    uniforms: { map: { value: map || null }, nmap: { value: nm || null }, col: { value: col }, metal: { value: m.metalness ?? 0 }, rgh: { value: m.roughness ?? 0.6 }, carInv: K.MAT, onK: K.S.on, brakeK: K.S.brake, insideK: K.S.inside, polK: K.POL.cab },
+    decl: 'uniform sampler2D map, nmap; uniform vec3 col; uniform float metal, rgh, onK, brakeK, insideK; uniform vec3 polK;', defines: { SH_OFF: 1.6, NO_OWNLIGHT: 1, ...(K.tint ? { TINT: 1 } : {}), ...(map ? { MAP: 1 } : {}), ...(nm ? { NMAP: 1 } : {}) }, side: glass || red || inn ? THREE.DoubleSide : THREE.FrontSide, transparent: glass || red || badge,
     frag: `
       vec4 tx = vec4(1.0);
       #ifdef MAP
@@ -40,7 +42,11 @@ function material(m, group) {
         alb = col * mix(0.42, 0.72, pow(nv, 0.8)); rough = 0.32; float sh = sunShadow(vW, nrm);
         emis += envc * (0.30 * col + fres * 0.75) * dayk * mix(0.45, 1.0, ao); vec3 hs = normalize(sunDir + vv); float nh = max(dot(nrm, hs), 0.0); emis += sunCol * (pow(nh, 900.0) * 3.0 + pow(nh, 40.0) * 0.10) * sh * cloudSh * (1.0 - night); alb *= 1.0 - fres * 0.8; }`
       : glass ? `{ // tinted glass: from outside a dark mirror of the sky, from inside almost nothing
-        bool ins = insideK > 0.5; alb = vec3(0.01); ao = 1.0; rough = 0.05; float sh = sunShadow(vW, nrm); emis += envc * (ins ? 0.02 : 0.05 + fres * 0.85) * dayk; vec3 hs = normalize(sunDir + vv); if (!ins) emis += sunCol * pow(max(dot(nrm, hs), 0.0), 1400.0) * 4.0 * sh * (1.0 - night); alpha = ins ? 0.06 : clamp(0.42 + fres * 0.5, 0.0, 1.0); }`
+        bool ins = insideK > 0.5; alb = vec3(0.01); ao = 1.0; rough = 0.05; float sh = sunShadow(vW, nrm); emis += envc * (ins ? 0.02 : 0.05 + fres * 0.85) * dayk; vec3 hs = normalize(sunDir + vv); if (!ins) emis += sunCol * pow(max(dot(nrm, hs), 0.0), 1400.0) * 4.0 * sh * (1.0 - night); alpha = ins ? 0.06 : clamp(0.42 + fres * 0.5, 0.0, 1.0);
+        #ifdef TINT
+          alpha = 0.985;
+        #endif
+      }`
       : red ? 'alb = vec3(0.16, 0.004, 0.004); rough = 0.08; emis += envc * fres * 0.6 * dayk; emis += vec3(1.0, 0.02, 0.01) * (onK * (0.12 + 0.5 * dusk) + brakeK * 3.2); alpha = 0.92;'
       : lamp ? `rough = 0.12; emis += envc * (fres * 0.6 + 0.04) * dayk; { float lum = max(tx.r, max(tx.g, tx.b)); if (vP.z > 1.7) emis += vec3(1.0, 0.98, 0.94) * tx.rgb * smoothstep(0.35, 0.9, lum) * onK * (0.5 + 3.5 * dusk); else if (vP.z < -1.6) emis += vec3(1.0, 0.03, 0.015) * smoothstep(0.25, 0.8, tx.r) * (onK * (0.10 + 0.8 * dusk) + brakeK * 2.6); }`
       : inn ? `ao = pow(vAo, 0.45) * 0.80 + 0.20; rough = max(rgh, 0.55); alb = alb * 1.35 + 0.012; emis += alb * mix(fogCol, gndCol, 0.4) * 0.22 * dayk * (0.4 + 0.6 * pow(vAo, 0.4));   // light bouncing about in the cabin emis += envc * fres * 0.10 * vAo * dayk;
@@ -51,7 +57,6 @@ function material(m, group) {
   });
   if (glass || red || badge) mat.depthWrite = false; return mat;
 }
-const MAT = { value: new THREE.Matrix4() };
 
 function screenMaterial(tx, k = 1) {   // an LCD behind glass: its own light, a little of the sky on it
   return worldMaterial({ name: 'car-screen', varyings: 'varying vec2 vUv;', vert: `vUv = vec2(uv.x, ${tx.flipY ? 'uv.y' : '1.0 - uv.y'});`, uniforms: { map: { value: tx }, onK: S.on, sk: { value: k } }, decl: 'uniform sampler2D map; uniform float onK, sk;', defines: { NO_OWNLIGHT: 1 }, frag: 'alb = vec3(0.012); rough = 0.15; ao = 0.2; emis = texture2D(map, vUv).rgb * onK * sk * mix(0.95, 0.30, night) + skyRad(vec3(0.0, 1.0, 0.0)) * 0.006 * (1.0 - night);' });
@@ -70,10 +75,10 @@ class Screens {
   // the airport's outlines, once (again at another airport)
   plan() { const ln = (P, pts, close) => { pts.forEach((p, i) => (i ? P.lineTo(p[0], -p[1]) : P.moveTo(p[0], -p[1]))); if (close) P.closePath(); };
     this.fence = new Path2D(); if (BOUNDARY?.length) ln(this.fence, BOUNDARY, true); this.apr = new Path2D(); for (const a of APRONS || []) ln(this.apr, a, true); this.taxi = new Path2D(); this.lane = new Path2D(); for (const e of NET.edges) { if (e.kind !== 'runway') ln(e.kind === 'stand' ? this.lane : this.taxi, e.pts); }
-    this.bld = new Path2D(); for (const p of POLYS) if (!p.lv) ln(this.bld, p.p, true); const box = (c, w, d) => ln(this.bld, [[c[0] - w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] + d / 2], [c[0] - w / 2, c[1] + d / 2]], true); if (BUILDINGS) { for (const k of ['T3', 'T1']) if (BUILDINGS[k]) box(BUILDINGS[k].c, BUILDINGS[k].w, BUILDINGS[k].d); for (const h of [...(BUILDINGS.hangars || []), ...(BUILDINGS.cargo || [])]) box(h, h[2], h[3]); }
+    this.bld = new Path2D(); if (APT === 'KJFK') ln(this.bld, STATION.building, true); for (const p of POLYS) if (!p.lv) ln(this.bld, p.p, true); const box = (c, w, d) => ln(this.bld, [[c[0] - w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] + d / 2], [c[0] - w / 2, c[1] + d / 2]], true); if (BUILDINGS) { for (const k of ['T3', 'T1']) if (BUILDINGS[k]) box(BUILDINGS[k].c, BUILDINGS[k].w, BUILDINGS[k].d); for (const h of [...(BUILDINGS.hangars || []), ...(BUILDINGS.cargo || [])]) box(h, h[2], h[3]); }
   }
   // the taxiway or runway you are on
-  where(e, n) { for (const r of RUNWAYS) { const dx = e - r.a[0], dy = n - r.a[1], l = dx * r.u[0] + dy * r.u[1], t = dx * r.n[0] + dy * r.n[1]; if (l > -60 && l < r.len + 60 && Math.abs(t) < r.w / 2 + 8) return ['RUNWAY ' + r.id, true]; }
+  where(e, n) { if (APT === 'KJFK' && STATION.has(e, n)) return ['GROUND STATION', false]; for (const r of RUNWAYS) { const dx = e - r.a[0], dy = n - r.a[1], l = dx * r.u[0] + dy * r.u[1], t = dx * r.n[0] + dy * r.n[1]; if (l > -60 && l < r.len + 60 && Math.abs(t) < r.w / 2 + 8) return ['RUNWAY ' + r.id, true]; }
     let best = 34, nm = null; for (const E of NET.edges) { if (E.kind === 'stand' || E.kind === 'runway' || !E.name) continue; for (let i = 1; i < E.pts.length; i++) { const a = E.pts[i - 1], b = E.pts[i], ux = b[0] - a[0], uy = b[1] - a[1], q = clamp(((e - a[0]) * ux + (n - a[1]) * uy) / (ux * ux + uy * uy || 1), 0, 1), d = Math.hypot(e - a[0] - ux * q, n - a[1] - uy * q); if (d < best) { best = d; nm = E.name; } } }
     for (const s of STANDS) if (Math.hypot(s.stop[0] - e, s.stop[1] - n) < 32) return ['STAND ' + (s.num || s.id), false]; return [nm ? 'TAXIWAY ' + nm : 'APRON', false]; }
   draw() {
@@ -109,7 +114,8 @@ class Screens {
 
 // ------------------------------------------------------------------ how it sounds: motor, tyres, wind, and the hum an EV
 // has to make at walking pace (standing still it is silent). Inside it is all quieter and duller; the tyres hiss on a wet road.
-class EvSound {
+export const SRC = new WeakMap();   // the model's own material for each piece (the escorts are made from them)
+export class EvSound {
   constructor(audio) {
     const c = (this.c = audio.ctx), g = (v) => { const n = c.createGain(); n.gain.value = v; return n; }, f = (t, q, Q = 0.7) => { const n = c.createBiquadFilter(); n.type = t; n.frequency.value = q; n.Q.value = Q; return n; };
     this.out = g(0); this.lp = f('lowpass', 1800, 0.5); this.lp.connect(this.out); this.out.connect(audio.talk || c.destination);
@@ -135,18 +141,19 @@ export class Car {
     return (this.loading ??= new GLTFLoader().loadAsync('./assets/models/ioniq5.glb?v=2').then((gl) => {
       const body = (this.body = new THREE.Group()), mats = new Map(); this.group.add(body); this.wheels = []; const wheel = new THREE.Group(); this.sw = new THREE.Group(); this.sw.position.set(...STEER_AT); body.add(this.sw);
       gl.scene.updateMatrixWorld(true); for (const o of [...gl.scene.children]) {
-        const g = o.name.split(/[:_]/)[0].match(/^(body|in|steer|wheel)/)?.[0] || 'body', k = g + o.material.name; if (!mats.has(k)) mats.set(k, material(o.material, g)); o.material = mats.get(k); o.frustumCulled = false; o.userData.g = g; if (o.material.transparent) o.renderOrder = 22;
+        const g = o.name.split(/[:_]/)[0].match(/^(body|in|steer|wheel)/)?.[0] || 'body', k = g + o.material.name; SRC.set(o.geometry, o.material); if (!mats.has(k)) mats.set(k, material(o.material, g)); o.material = mats.get(k); o.frustumCulled = false; o.userData.g = g; if (o.material.transparent) o.renderOrder = 22;
         (g === 'wheel' ? wheel : g === 'steer' ? this.sw : body).add(o); }
       for (const [s, z, r] of [[1, HUB[2], 0], [-1, HUB[2], 1], [1, -1.516, 0], [-1, -1.516, 1]]) { const p = new THREE.Group(), q = new THREE.Group(), w = wheel.clone(); w.traverse((o) => { o.frustumCulled = false; }); p.position.set(s * (HUB[0] + (z < 0 ? 0.016 : 0)), HUB[1], z); if (r) q.rotation.y = Math.PI; q.add(w); p.add(q); this.group.add(p); this.wheels.push({ p, w, front: z > 0, r }); }
       this.scr = new Screens(this); const scr = (w, h, x, y, tx) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), screenMaterial(tx, 1.15)); m.position.set(x, y, 0.699 + (y - 0.935) * 0.158 - 0.0035); m.rotation.set(0, Math.PI, 0); m.rotation.order = 'YXZ'; m.rotation.x = 0.157; body.add(m); return m; };
       scr(0.335, 0.102, 0.036, 0.985, this.scr.map); scr(0.311, 0.102, 0.398, 0.985, this.scr.dash);
-      const pf = plate(0.50, 0.12), pr = plate(0.42, 0.13); pf.position.set(0, 0.538, 2.366); pf.rotation.x = -0.10; pr.position.set(0, 0.553, -2.288); pr.rotation.y = Math.PI; pr.rotation.order = 'YXZ'; pr.rotation.x = -0.45; body.add(pf, pr); this.lt = new CarLights(body);
+      const pf = (this.pf = plate(0.50, 0.12)), pr = (this.pr = plate(0.42, 0.13)); pf.position.set(0, 0.538, 2.366); pf.rotation.x = -0.10; pr.position.set(0, 0.553, -2.288); pr.rotation.y = Math.PI; pr.rotation.order = 'YXZ'; pr.rotation.x = -0.45; body.add(pf, pr); this.lt = new CarLights(body);
       this.group.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; const n = o.material.name; if (!o.material.transparent && !/^car-(in|steer|screen|plate|led|lens)/.test(n)) o.layers.enable(1); });
       this.park(); this.ready = true; this.world.scene.add(this.group); this.pose(0); return this;
     }).catch((e) => { console.warn('car', e); this.loading = null; }));
   }
-  // left standing beside your aircraft, clear of everything
+  // left standing at the ground station (JFK), or beside your aircraft, clear of everything
   park() {
+    if (APT === 'KJFK') { const s = STATION.line[0]; this.obs?.ready(); this.e = s.p[0]; this.n = s.p[1]; this.hdg = s.hdg; this.v = this.steer = 0; this.world.convoy?.place(); return; }
     const P = this.world.pose, h = P.hdg * D, O = this.obs; O?.ready(); this.hdg = (P.hdg + 180) % 360; for (let k = 0; k < 60; k++) { const r = 20 + (k % 6) * 2.2, f = 6 - Math.floor(k / 6) * 3.2; this.e = P.e + Math.cos(h) * r + Math.sin(h) * f; this.n = P.n - Math.sin(h) * r + Math.cos(h) * f; if (!O || (!O.round(this.e, this.n, 3) && !this.hits(this.e, this.n, this.hdg))) break; } this.v = 0;
   }
   hits(e, n, hdg) { if (!this.obs) return false; const h = hdg * D, s = Math.sin(h), c = Math.cos(h); for (const f of [-2.35, -1.2, 0, 1.2, 2.35]) for (const r of [-0.97, 0, 0.97]) if ((r || Math.abs(f) > 2) && this.obs.at(e + s * f + c * r, n + c * f - s * r, true)) return true; return false; }

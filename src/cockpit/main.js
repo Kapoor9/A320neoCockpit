@@ -28,6 +28,7 @@ import { Ownship } from '../world/ownship.js';
 import { Drone } from '../world/drone.js';
 import { footstep } from '../world/walk.js';
 import { Car } from '../world/car.js';
+import { Convoy } from '../world/escort.js';
 import { Replay } from './replay.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
@@ -400,7 +401,7 @@ const HELP = 'Drone: W A S D / arrows move · R / F up, down · drag to look · 
     const ip = document.createElement('div'); ip.id = 'ip'; const back = document.createElement('button'), bc = document.createElement('button'); back.textContent = '✈ Back to plane'; back.title = 'Back to your seat (Esc)'; bc.className = 'bc'; bc.title = 'The airport\'s orange light bar: comes up out of the roof, or sinks back in and disappears (B)'; const mk = (t, tip, f) => { const b = document.createElement('button'); b.textContent = t; b.title = tip; b.onclick = () => { b.blur(); f(); }; ip.appendChild(b); return b; }, vi = mk('1 Inside', 'From the driver\'s seat (1)', () => drone.view(1)), vo = mk('2 Outside', 'Follow the car from behind (2)', () => drone.view(2)), go = mk('Get in (E)', 'Sit in the car (E)', () => drone.drive()), ot = mk('Get out (E)', 'Step out beside the car (E or 9)', () => drone.view(9)); const tone = (s) => { drone.car.siren = drone.car.siren === s ? null : s; }, pl = mk('Police lights', 'Hidden red and blue lights: windscreens, grille and mirrors (P)', () => { const l = drone.car.lt; if (l) l.police = !l.police; }), s1 = mk('Siren: Wail', 'Police siren, long rise and fall (N)', () => tone('wail')), s2 = mk('Siren: Yelp', 'Police siren, quick yelp with the deep Rumbler (M)', () => tone('rumb')); ip.append(bc, back); document.body.appendChild(ip); back.onclick = () => { back.blur(); drone.toggle(false); }; bc.onclick = () => { bc.blur(); const l = drone.car.lt; if (l) l.bar = !l.bar; };
     let was = '', hid = 0; setInterval(() => { const f = !!drone.foot, r = !!drone.ride, now = r ? 'r' : f ? 'f' : '', C = drone.car; document.body.classList.toggle('in-person', !!now); { const by = f && C?.near(drone.p), S = (b, v) => { b.style.display = v ? '' : 'none'; }; S(bc, r || by); S(pl, r || by); pl.classList.toggle('on', !!C?.lt?.police); S(s1, r || by); S(s2, r || by); s1.classList.toggle('on', C?.siren === 'wail'); s2.classList.toggle('on', C?.siren === 'rumb'); S(vi, r); S(vo, r); S(ot, r); S(go, by); vi.classList.toggle('on', !C?.out); vo.classList.toggle('on', !!C?.out); } bc.classList.toggle('on', !!C?.lt?.bar); bc.textContent = 'Airport light bar';
       const h = document.getElementById('drone-help'); if (now !== was) { was = now; clearTimeout(hid); if (h) h.style.opacity = '1'; if (now && h) hid = setTimeout(() => { h.style.opacity = '0'; }, 9000); } }, 120); }
-  drone.car = new Car(world, { audio: () => systems?.sound?.audio }); drone.onNote = (t) => { const h = document.getElementById('drone-help'); if (h) { h.style.display = 'block'; h.textContent = t; } };
+  drone.convoy = new Convoy(world, () => drone.car, () => systems?.sound?.audio); drone.car = new Car(world, { audio: () => systems?.sound?.audio }); drone.onNote = (t) => { const h = document.getElementById('drone-help'); if (h) { h.style.display = 'block'; h.textContent = t; } };
   show(); }
 { const b = document.createElement('button'); b.id = 'drone-btn'; b.textContent = 'Drone (C)'; b.title = 'Fly a free camera round the airport'; b.onclick = () => drone.toggle(); bar.appendChild(b);
   const h = document.createElement('div'); h.id = 'drone-help'; h.style.cssText = 'display:none;position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:6;background:rgba(14,18,24,.78);color:#dfe6ee;font:12px system-ui;padding:6px 12px;border-radius:8px;pointer-events:none';
@@ -614,7 +615,7 @@ stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; s
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
-const BUILD = '26-Dec-c';
+const BUILD = '26-Dec-d';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
