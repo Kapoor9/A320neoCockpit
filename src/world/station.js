@@ -92,6 +92,7 @@ export function buildStation() {
   for (const [f, r, n] of [[0.9, -23.9, 4], [0.9, -23.1, 3], [0.9, -22.3, 4]]) for (let i = 0; i < n; i++) S.tube(f, r, 0.08 + i * 0.27, 0.32 + i * 0.27, 0.36, [0.03, 0.03, 0.032], 1, 18);
   // ---- the operations room: a glass front with an open doorway, desks, screens
   const D0 = 10.8, D1 = 13.4, GH = 3.5; B(DIV + 0.3, F1, R1 - 0.3, R1, GH, H, WHITE, 3); for (const [a, b] of [[DIV + 0.3, D0], [D1, F1 - 0.2]]) { B(a, b, R1 - 0.22, R1 - 0.06, 0, 0.4, DARK); const n = Math.round((b - a) / 1.7); for (let i = 0; i <= n; i++) { const f = a + ((b - a) * i) / n; B(f - 0.04, f + 0.04, R1 - 0.2, R1 - 0.08, 0.4, GH, DARK); } }
+  B(DIV + 0.6, F1 - 0.6, R1, R1 + 0.06, 3.98, 5.26, DARK);   // the band the name stands on
   B(D0 - 0.9, D1 + 0.9, R1, R1 + 1.7, GH - 0.45, GH - 0.28, DARK); for (const f of [D0 + 0.4, (D0 + D1) / 2, D1 - 0.4]) B(f - 0.1, f + 0.1, R1 + 0.7, R1 + 0.9, GH - 0.47, GH - 0.45, [1, 0.95, 0.85], 2);   // a canopy over the door
   for (const r of [-23, -19.6, -16.2, -12.8]) for (const f of [5, 9, 13, 17, 20.2]) B(f - 0.6, f + 0.6, r - 0.3, r + 0.3, H - 0.68, H - 0.63, [1, 0.98, 0.94], 2);
   for (const [f, r] of [[6.2, -20.4], [9.4, -20.4], [15, -20.4], [18.2, -20.4], [6.2, -17], [18.2, -17]]) { B(f - 0.8, f + 0.8, r - 0.38, r + 0.38, 0.71, 0.75, [0.52, 0.42, 0.30], 1); for (const s of [-0.74, 0.7]) B(f + s, f + s + 0.04, r - 0.35, r + 0.35, 0.07, 0.71, [0.12, 0.13, 0.14], 1);
@@ -108,8 +109,8 @@ export function buildStation() {
   const P = []; for (const [a, b] of [[DIV + 0.3, D0], [D1, F1 - 0.2]]) P.push(R1 - 0.14, 0.4, -a, R1 - 0.14, 0.4, -b, R1 - 0.14, GH, -b, R1 - 0.14, 0.4, -a, R1 - 0.14, GH, -b, R1 - 0.14, GH, -a); const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); gg.computeVertexNormals();
   const gm = worldMaterial({ name: 'station glass', transparent: true, side: THREE.DoubleSide, frag: 'vec3 vv = normalize(camPos - vW), rv = reflect(-vv, nrm); float F = 0.05 + 0.75 * pow(1.0 - max(dot(nrm, vv), 0.0), 4.0); alb = vec3(0.01); rough = 0.06; emis = (rv.y > 0.0 ? skyRad(rv) : gndCol * 0.4) * F * (1.0 - 0.85 * night); alpha = clamp(0.14 + F, 0.0, 0.9);' }); gm.depthWrite = false; const glass = new THREE.Mesh(gg, gm); glass.renderOrder = 21; glass.name = 'station glass'; g.add(glass);
   // ---- the signs and the wall map
-  const E = Math.PI / 2, sign = (w, s, px, col = '#f3f6f8') => picture(Math.round(w * 110), 132, (c, W, h) => { c.fillStyle = col; c.font = `700 ${px}px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, 6, h / 2 + 4); }, 1.7);
-  g.add(panel(16.5, 1.2, sign(16.5, 'JFK Ground Station', 128), 11.4, R1 + 0.03, 4.62, E)); BAY.forEach((f, i) => g.add(panel(0.9, 0.9, picture(128, 128, (c) => { c.fillStyle = '#e2aa1e'; c.font = `700 104px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 64, 70); }, 0.8), f, R1 + 0.03, 5.02, E)));
+  const E = Math.PI / 2, sign = (w, s, px, col = '#f3f6f8') => picture(Math.round(w * 110), 132, (c, W, h) => { c.fillStyle = col; c.font = `700 ${px}px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, 6, h / 2 + 4); }, 1.9, 0.35);
+  g.add(panel(16.5, 1.2, sign(16.5, 'JFK Ground Station', 104), 11.4, R1 + 0.08, 4.62, E)); BAY.forEach((f, i) => g.add(panel(0.9, 0.9, picture(128, 128, (c) => { c.fillStyle = '#e2aa1e'; c.font = `700 104px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 64, 70); }, 0.8), f, R1 + 0.03, 5.02, E)));
   g.add(panel(7.6, 3.1, picture(1240, 506, wallMap, 0.95, 0.6), 12, IN + 0.05, 2.75, E)); g.add(yardPaint(), roadPaint(), pools());
   g.traverse((o) => { if (o.isMesh) o.frustumCulled = true; }); return g;
 }

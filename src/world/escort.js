@@ -14,6 +14,11 @@ import { CarLights } from './carLights.js';
 
 const D = Math.PI / 180, L = 2.999, LEN = 4.75, STEP = 0.25, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), wrap = (a) => ((a % 360) + 540) % 360 - 180;
 
+// do two cars touch t seconds from now, each going on as it goes? (separating axes of the two boxes)
+const box = (c, t) => { const w = (c.v / L) * Math.tan((c.steer * (c.own ? -1 : 1)) * D), h = c.hdg * D + w * t, m = c.hdg * D + (w * t) / 2; return [c.e + Math.sin(m) * c.v * t, c.n + Math.cos(m) * c.v * t, Math.sin(h), Math.cos(h)]; };
+function touch(a, b, t) { const A = box(a, t), B = box(b, t), dx = B[0] - A[0], dy = B[1] - A[1], c = Math.abs(A[2] * B[2] + A[3] * B[3]), s = Math.abs(A[2] * B[3] - A[3] * B[2]), HL = 2.42, HW = 1.05;
+  for (const q of [A, B]) if (Math.abs(dx * q[2] + dy * q[3]) > HL + HL * c + HW * s || Math.abs(dx * q[3] - dy * q[2]) > HW + HW * c + HL * s) return false; return true; }
+
 // the tracks a car leaves: a point every 25 cm, with the distance along; reversing takes them back
 class Track {
   constructor() { this.P = []; this.cut = 0; }
@@ -37,11 +42,11 @@ class Escort {
     for (const o of [car.pf, car.pr]) { const m = new THREE.Mesh(o.geometry, o.material); m.position.copy(o.position); m.rotation.copy(o.rotation); body.add(m); }
     this.lt = new CarLights(body, K); this.lt.bar = true; this.lt.q = 1; this.lt.t = this.i * 0.31; this.glow = glow(this.S, K); this.group.add(this.glow); body.traverse((o) => { o.frustumCulled = false; });
   }
-  set(p, hdg) { this.e = p[0]; this.n = p[1]; this.hdg = hdg; this.v = this.a = this.steer = 0; this.tilt = [0, 0, 0, 0]; this.q = 0; const h = hdg * D; this.track.start([...Array(48)].map((_, k) => [p[0] - Math.sin(h) * (47 - k) * STEP, p[1] - Math.cos(h) * (47 - k) * STEP])); }
+  set(p, hdg) { this.e = p[0]; this.n = p[1]; this.hdg = hdg; this.v = this.a = this.steer = 0; this.tilt = [0, 0, 0, 0]; this.q = 0; this.cut = 0; const h = hdg * D; this.track.start([...Array(48)].map((_, k) => [p[0] - Math.sin(h) * (47 - k) * STEP, p[1] - Math.cos(h) * (47 - k) * STEP])); }
   drive(dt, P, others, obs, active, wet) {   // P: the car ahead
     const T = P.track.P, h = this.hdg * D, sn = Math.sin(h), cs = Math.cos(h), v = this.v, s = Math.abs(v), grip = 1 - 0.3 * wet; if (!T.length) return;
     // where it is on those tracks
-    let q = clamp(this.q, 0, T.length - 1); const d2 = (i) => (T[i][0] - this.e) ** 2 + (T[i][1] - this.n) ** 2; { let best = d2(q), w = q; for (let i = Math.max(0, q - 12); i <= Math.min(T.length - 1, q + 48); i++) { const x = d2(i); if (x < best) { best = x; w = i; } } q = w; this.q = q; this.lost = best > 64 ? (this.lost || 0) + dt : 0; }
+    if (P.track.cut !== this.cut) { this.q -= Math.max(0, P.track.cut - this.cut); this.cut = P.track.cut; } let q = clamp(this.q, 0, T.length - 1); const d2 = (i) => (T[i][0] - this.e) ** 2 + (T[i][1] - this.n) ** 2; { let best = d2(q), w = q; for (let i = Math.max(0, q - 12); i <= Math.min(T.length - 1, q + 48); i++) { const x = d2(i); if (x < best) { best = x; w = i; } } q = w; this.q = q; this.lost = best > 64 ? (this.lost || 0) + dt : 0; }
     if (this.lost > 2.5 && T.length > 60) { const k = Math.max(4, Math.min(q, T.length - 60)), a = T[k], b = T[k - 4]; this.set([a[0], a[1]], ((Math.atan2(a[0] - b[0], a[1] - b[1]) / D) + 360) % 360); this.q = k; this.lost = 0; return; }   // knocked off the road: back onto it
     const end = T[T.length - 1], ph = P.hdg * D, gap = end[2] - T[q][2] + Math.max(0, (P.e - end[0]) * Math.sin(ph) + (P.n - end[1]) * Math.cos(ph)) - LEN;
     const point = (m) => { const i = Math.round(q + m / STEP); if (i < T.length) return T[i]; const over = (i - T.length + 1) * STEP; return [end[0] + Math.sin(ph) * over, end[1] + Math.cos(ph) * over]; };
@@ -53,6 +58,8 @@ class Escort {
       { const b = Math.min(0.5 + s * 1.1, 45), p0 = point(b * 0.45), p1 = point(b), p2 = point(b * 1.6), a1 = Math.atan2(p1[0] - p0[0], p1[1] - p0[1]), a2 = Math.atan2(p2[0] - p1[0], p2[1] - p1[1]), bend = Math.abs(wrap((a2 - a1) / D)) * D / Math.max(1, b * 0.58), lim = Math.sqrt((5.6 * grip) / Math.max(1e-4, bend)); if (s > 4 && v > lim) a = Math.min(a, (lim - v) * 1.8); }   // slows for the bend it sees coming
       // anything right in front: another car, or an aircraft on the road
       for (const o of others) { if (o === this) continue; const dx = o.e - this.e, dy = o.n - this.n, y = dx * sn + dy * cs, x = dx * cs - dy * sn; if (y < 1 || y > 6 + (v * v) / 9 + s * 0.4 || Math.abs(x) > 1.95) continue; const g = y - (Math.abs(wrap(o.hdg - this.hdg)) > 50 && Math.abs(wrap(o.hdg - this.hdg)) < 130 ? 3.4 : LEN), dv = v - o.v * Math.cos((o.hdg - this.hdg) * D); if (g < 1.3) a = Math.min(a, v > 0.05 ? -8 : 0); else if (dv > 0) a = Math.min(a, -(dv * dv) / (2 * Math.max(0.3, g - 1.3))); }
+      // and nobody clips anybody: where will the two cars be in a third and two thirds of a second?
+      if (v > 0.1) for (const o of others) { if (o === this || Math.abs(o.e - this.e) + Math.abs(o.n - this.n) > 14 || touch(this, o, 0)) continue; if (touch(this, o, 0.33) || touch(this, o, 0.66)) a = Math.min(a, -8.5); }
       if (obs && s + gap > 4) for (const m of [4.2, 5.5 + (v * v) / 10 + s * 0.3]) { if (m > gap + 2) break; const p = point(m); if (obs.moving(p[0], p[1])) { a = Math.min(a, v > 0.1 ? -(v * v) / (2 * Math.max(0.4, m - 3.6)) - 0.5 : 0); break; } }
       if (s < 0.06 && gap < 3.6 && V < 0.4) a = Math.min(a, 0);   // standing: it moves off once there is room, not inch by inch
     }
