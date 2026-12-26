@@ -56,12 +56,12 @@ class Escort {
     else {
       const want = 2.6 + Math.max(0, v * 0.85 + (v * (v - V)) / (2 * Math.sqrt(3.4 * 4.5))); a = 4.3 * grip * (1 - (Math.max(0, v) / 61) ** 4 - (want / Math.max(0.4, gap)) ** 2);
       {   // the bend it is in and the ones it sees coming: no faster than they allow, and power only once it is through
-        const b = Math.max(4, Math.min(s * 1.5, 50)), Q = [0, 0.3, 0.65, 1].map((k) => point(b * k)), dir = (i) => Math.atan2(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]) / D; let bend = Math.tan(Math.min(33, Math.abs(this.need || 0)) * D) / L; for (const i of [0, 1]) bend = Math.max(bend, (Math.abs(wrap(dir(i + 1) - dir(i))) * D) / (b * 0.34));
-        const lim = Math.sqrt((5.4 * grip) / Math.max(1e-4, bend)); if (v > lim) a = Math.min(a, (lim - v) * 2.6); else if (s > 3) a = Math.min(a, (lim - v) * 1.4); }
+        const b = Math.max(4, Math.min(s * 1.5, 50)), Q = [0, 0.3, 0.65, 1].map((k) => point(b * k)), dir = (i) => Math.atan2(Q[i + 1][0] - Q[i][0], Q[i + 1][1] - Q[i][1]) / D; let bend = Math.tan(Math.max(0, Math.min(33, Math.abs(this.need || 0)) - 2.2) * D) / L; for (const i of [0, 1]) bend = Math.max(bend, (Math.max(0, Math.abs(wrap(dir(i + 1) - dir(i))) - 2.5) * D) / (b * 0.34));
+        const lim = Math.sqrt((5.8 * grip) / Math.max(1e-4, bend)); if (v > lim) a = Math.min(a, (lim - v) * 2.6); else if (s > 3) a = Math.min(a, (lim - v) * 1.4); }
       // anything right in front: another car, or an aircraft on the road
       for (const o of others) { if (o === this) continue; const dx = o.e - this.e, dy = o.n - this.n, y = dx * sn + dy * cs, x = dx * cs - dy * sn; if (y < 1 || y > 6 + (v * v) / 9 + s * 0.4 || Math.abs(x) > 1.95) continue; const g = y - (Math.abs(wrap(o.hdg - this.hdg)) > 50 && Math.abs(wrap(o.hdg - this.hdg)) < 130 ? 3.4 : LEN), dv = v - o.v * Math.cos((o.hdg - this.hdg) * D); if (g < 1.3) a = Math.min(a, v > 0.05 ? -8 : 0); else if (dv > 0) a = Math.min(a, -(dv * dv) / (2 * Math.max(0.3, g - 1.3))); }
       // and nobody clips anybody: where will the two cars be in a third and two thirds of a second?
-      if (v > 0.1) for (const o of others) { if (o === this || Math.abs(o.e - this.e) + Math.abs(o.n - this.n) > 14 || touch(this, o, 0)) continue; if (touch(this, o, 0.33) || touch(this, o, 0.66)) a = Math.min(a, -8.5); }
+      if (v > 0.1) for (const o of others) { if (o === this || Math.abs(o.e - this.e) + Math.abs(o.n - this.n) > 14 ) continue; if (touch(this, o, 0) ? (o.e - this.e) * sn + (o.n - this.n) * cs > 0 : touch(this, o, 0.33) || touch(this, o, 0.66) || touch(this, o, 0.95)) a = Math.min(a, -8.5); }
       if (obs && s + gap > 4) for (const m of [4.2, 5.5 + (v * v) / 10 + s * 0.3]) { if (m > gap + 2) break; const p = point(m); if (obs.moving(p[0], p[1])) { a = Math.min(a, v > 0.1 ? -(v * v) / (2 * Math.max(0.4, m - 3.6)) - 0.5 : 0); break; } }
       if (s < 0.06 && gap < 3.6 && V < 0.4) a = Math.min(a, 0);   // standing: it moves off once there is room, not inch by inch
     }
