@@ -435,17 +435,10 @@ function buildMainPanel(M, refs) {
   on(MP.blankPocket(M), -0.15, 0.598, 0.0);
   on(MP.terrPanel(M, A, -1), -0.223, 0.641, 0.0); on(MP.terrPanel(M, A, 1, 0.036, 0.046), 0.219, 0.698, 0.0);
   refs.dcdu = []; for (const x of [-0.183, 0.178]) { const u = MP.dcduUnit(M, A); on(u, x, 0.499, 0.0); refs.dcdu.push(u); }
-  on(MP.gearBrakePlate(M, A), 0.177, 0.779, 0.0);
+  { const g = MP.gearBrakePlate(M, A); on(g, 0.177, 0.779, 0.0); refs.gearInd = g.userData.gear; refs.gearIndMeshes = g.userData.gear.meshes; }
   { const clk = MP.clock(M, A); on(clk, 0.153, 0.691, 0.0); refs.clock = clk; }
   on(MP.gearLeverPanel(M, A), 0.145, 0.596, 0.0);
-  { const lever = MP.gearLever(M); on(lever, 0.1354, 0.618, 0.002); refs.gearLever = lever; }
-  // LDG GEAR indicator: three triangles (left main, nose, right main) - green when down and locked, red in transit,
-  // dark when up and locked (set each frame from the gear position, main.js)
-  { const g = new THREE.Group(), plate = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.024, 0.004), new THREE.MeshStandardMaterial({ color: 0x1b1e22, roughness: 0.7 })); g.add(plate);
-    const tri = new THREE.Shape(); tri.moveTo(-0.0065, 0.004); tri.lineTo(0.0065, 0.004); tri.lineTo(0, -0.0065); tri.closePath();
-    refs.gearIndMeshes = [-0.018, 0, 0.018].map((x) => { const m = new THREE.Mesh(new THREE.ShapeGeometry(tri), new THREE.MeshStandardMaterial({ color: 0x0b0d0e, emissive: 0x000000, emissiveIntensity: 1.6, roughness: 0.4 })); m.position.set(x, 0, 0.0025); g.add(m); return m; });
-    refs.gearInd = refs.gearIndMeshes.map((m) => m.material);
-    on(g, 0.098, 0.605, 0.003); }
+  { const lever = MP.gearLever(M); on(lever, 0.1354, 0.5845, 0.002); refs.gearLever = lever; }
   on(MP.brakeIndicator(M, A), 0.208, 0.572, 0.0);
   // outboard lighting / loudspeaker panels
   on(MP.lightingPanel(M, refs.atlas, -1), -0.737, 0.75, 0.0); on(MP.lightingPanel(M, refs.atlas, 1), 0.737, 0.75, 0.0);

@@ -58,7 +58,7 @@ export function registerPhysical(sim, refs) {
     drag: { end: (s, c) => s.set(c, c.value ? 0 : 1) }, wheel: (s, c, dir) => s.set(c, dir < 0 ? 1 : 0) });
   // ---- landing gear lever (on the ground the gear stays down whatever the lever says: the LGCIUs inhibit retraction)
   const gl = refs.gearLever;
-  R('gear.lever', gl, steps('LANDING GEAR', ['UP', 'DOWN'], 1, (c, s, now) => s.animate(gl.position, 'y', (gl.userData.y0 ?? (gl.userData.y0 = gl.position.y)) + (c.value ? 0 : 0.045), now, 10), { px: 18, sign: -1, click: (s, c) => s.set(c, c.value ? 0 : 1) }));
+  R('gear.lever', gl, steps('LANDING GEAR', ['UP', 'DOWN'], 1, (c, s, now) => s.animate(gl.userData.swing.rotation, 'x', c.value ? 0.66 : -0.66, now, 6.5), { px: 18, sign: -1, click: (s, c) => s.set(c, c.value ? 0 : 1) }));
   // ---- engine master switches: lift and move OFF / ON
   (refs.engPanel?.userData.masters || []).forEach((lv, i) => R(`engPanel.master${i + 1}`, lv, { kind: 'lever', name: `ENG MASTER ${i + 1}`, value: 0, status: (v) => (v ? 'ON' : 'OFF'),
     apply: (c, s, now) => s.animate(lv.rotation, 'x', c.value ? -0.3 : 0.3, now, 14), drag: { start: (s, c) => (c.d0 = c.value), move: (s, c, dR, dU) => { const v = dU > 10 ? 1 : dU < -10 ? 0 : c.d0; if (v !== c.value) s.set(c, v); }, end: (s, c) => { if (c.value === c.d0) s.set(c, c.value ? 0 : 1); } },

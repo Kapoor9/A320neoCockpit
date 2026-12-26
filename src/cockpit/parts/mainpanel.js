@@ -103,12 +103,15 @@ export function gearBrakePlate(M, A) {
   ];
   for (const o of items) if (o.t === 'line') { o.pts = o.pts; delete o.px; delete o.py; }
   const p = buildPanel({ w: 0.121, h: 0.086, name: 'gearBrake', items }, M, A);
-  // indicator housing: three lit green down-lock triangles in a black strip
+  // the only gear lights in the cockpit, one window per leg (left, nose, right): a green triangle when it is down and
+  // locked, red UNLK above it while it isn't locked where the lever says, dark when up and locked (main.js)
   const [hx, hy] = L(1690, 170);
-  const hs = RB(0.062, 0.02, 0.004, 0.0015, M.bezel); hs.position.set(hx, hy, 0.002); p.add(hs);
-  const tri = canvasMat(0.018, 0.013, (c, W, H) => { c.fillStyle = '#041008'; c.fillRect(0, 0, W, H); c.strokeStyle = '#5dff7a'; c.lineWidth = H * 0.12; c.lineJoin = 'round'; c.beginPath(); c.moveTo(W * 0.22, H * 0.22); c.lineTo(W * 0.78, H * 0.22); c.lineTo(W * 0.5, H * 0.8); c.closePath(); c.stroke(); }, { emissive: 1.3, rough: 0.25 });
-  p.userData.gearLights = [];
-  for (const px of [1612, 1690, 1770]) { const [x] = L(px, 0); const l = new THREE.Mesh(new THREE.PlaneGeometry(0.017, 0.0125), tri); l.position.set(x, hy, 0.0042); p.add(l); p.userData.gearLights.push(l); }
+  const hs = RB(0.064, 0.024, 0.004, 0.0015, M.bezel); hs.position.set(hx, hy, 0.002); p.add(hs);
+  const lens = (w, h, draw) => { const m = canvasMat(w, h, (c, W, H) => { c.fillStyle = '#040606'; c.fillRect(0, 0, W, H); draw(c, W, H); }, { emissive: 1.5, rough: 0.25 }); m.emissiveIntensity = 0; m.color.setScalar(0.10); return m; };
+  const tri = lens(0.017, 0.0115, (c, W, H) => { c.strokeStyle = '#46ff6e'; c.lineWidth = H * 0.13; c.lineJoin = 'round'; c.beginPath(); c.moveTo(W * 0.24, H * 0.14); c.lineTo(W * 0.76, H * 0.14); c.lineTo(W * 0.5, H * 0.86); c.closePath(); c.stroke(); });
+  const unlk = lens(0.017, 0.0072, (c, W, H) => { c.fillStyle = '#ff3b28'; c.font = `700 ${H * 0.86}px "Panel", Arial, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('UNLK', W / 2, H * 0.54); });
+  p.userData.gear = { tri, unlk, meshes: [] };
+  for (const px of [1612, 1690, 1768]) { const [x] = L(px, 0); for (const [m, h, dy] of [[unlk, 0.0072, 0.0068], [tri, 0.0115, -0.0036]]) { const l = new THREE.Mesh(new THREE.PlaneGeometry(0.017, h), m); l.position.set(x, hy + dy, 0.0042); p.add(l); p.userData.gear.meshes.push(l); } }
   return p;
 }
 // digital clock (CHR / UTC / ET) on its chamfered plate
@@ -144,11 +147,12 @@ export function gearLeverPanel(M, A) {
   return p;
 }
 export function gearLever(M) {
-  // pivot at the top of the slot; DOWN: the arm hangs to the bottom of the slot and the wheel stands proud of the panel
+  // hinged behind the panel, in the middle of its slot: the arm sticks out at you and swings through an arc, 38 degrees
+  // down (gear DOWN) or up (UP), with the wheel-shaped knob on its end (the swing: physical.js)
   const blk = new THREE.MeshStandardMaterial({ color: 0x0e1012, roughness: 0.35 });
-  const lever = new THREE.Group();
-  const arm = RB(0.0075, 0.058, 0.007, 0.0025, blk); arm.position.set(0, -0.029, 0.009); arm.rotation.x = -0.32; lever.add(arm);
-  const hub = new THREE.Group(); hub.position.set(0, -0.056, 0.024); lever.add(hub);
+  const lever = new THREE.Group(), sw = new THREE.Group(); lever.add(sw); lever.userData.swing = sw; sw.position.z = -0.012; sw.rotation.x = 0.66;
+  const arm = RB(0.0075, 0.0085, 0.056, 0.0025, blk); arm.position.set(0, 0, 0.030); sw.add(arm);
+  const hub = new THREE.Group(); hub.position.set(0, 0, 0.062); sw.add(hub);
   for (const dx of [-0.0042, 0.0042]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.0155, 0.0155, 0.0068, 36).rotateZ(Math.PI / 2), blk); w.position.x = dx; w.castShadow = true; hub.add(w);
     const tyre = new THREE.Mesh(new THREE.TorusGeometry(0.0152, 0.0026, 10, 36).rotateY(Math.PI / 2), blk); tyre.position.x = dx; hub.add(tyre); }
   const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.018, 16).rotateZ(Math.PI / 2), blk); hub.add(axle);

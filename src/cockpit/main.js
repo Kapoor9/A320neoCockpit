@@ -524,8 +524,8 @@ renderer.setAnimationLoop((shown) => {
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
   if (own && refs.gearInd) {   // LDG GEAR lights: green down & locked, red in transit, off up & locked (needs DC power)
     const gp = own.fm.gear, lev = sim.val('gear.lever') ?? 1, pwr = systems?.s?.elec?.dcEss !== false;
-    const col = !pwr || (gp < 0.01 && !lev) ? 0x000000 : gp > 0.99 && lev ? 0x16e35a : 0xff2a1a;
-    for (const m of refs.gearInd) if (m.emissive.getHex() !== col) { m.emissive.setHex(col); m.color.setHex(col ? 0x101010 : 0x0b0d0e); dirty = Math.max(dirty, 1); }
+    const g = refs.gearInd, down = pwr && gp > 0.99, unl = pwr && !(lev ? gp > 0.99 : gp < 0.01), st = (down ? 1 : 0) + (unl ? 2 : 0);
+    if (st !== g.st) { g.st = st; for (const [m, on] of [[g.tri, down], [g.unlk, unl]]) { m.emissiveIntensity = on ? 1.6 : 0; m.color.setScalar(on ? 1 : 0.10); } dirty = Math.max(dirty, 1); }
   }
   world.extState = lighting?.ext || {}; CABIN_LT.value = systems?.s?.elec?.dcEss === false ? 0 : 1;   // dark aircraft: no light in its windows
   { const E = systems?.s?.eng, f = world.ownModel?.userData.setFans; if (E && f) { f(E[0].n1, E[1].n1, dt); world.ownModel.userData.setReversers?.(E[0].revPos, E[1].revPos, dt); } if (E) world.enginesRunning = Math.max(E[0].n1 || 0, E[1].n1 || 0) > 12; }   // engine fans turn with N1
@@ -615,7 +615,7 @@ stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; s
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
-const BUILD = '26-Dec-e';
+const BUILD = '26-Dec-f';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
