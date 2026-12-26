@@ -42,13 +42,17 @@ export class Guide {
   }
   get now() { const d = this.dr; return d.ride ? { e: d.car.e, n: d.car.n, h: d.car.hdg, car: true } : d.foot ? { e: d.p.e, n: d.p.n, h: d.p.yaw, car: false } : null; }
   // beside the aircraft, clear of it: where you walk up to it, or stop the car
-  beside() { const P = this.w.pose, h = P.hdg * D, r = this.me?.car ? 19 : 13, O = this.dr._obs, at = (f) => [P.e + Math.cos(h) * r + Math.sin(h) * f, P.n - Math.sin(h) * r + Math.cos(h) * f]; for (const f of [4, 0, -4, 8, -8, -28]) { const q = at(f); if (!O?.site || !O.round(q[0], q[1], 0.6)) return q; } return at(0); }
+  beside() {
+    const P = this.w.pose, car = !!this.me?.car, K = this._bs; if (K && K.car === car && Math.hypot(K.P[0] - P.e, K.P[1] - P.n) < 2) return K.p; const h = P.hdg * D, O = this.dr.obs, me = this.me || { e: P.e, n: P.n }; O.ready(); let best = null, bd = 1e9;
+    for (const r of car ? [20, 24, -20, -24] : [12, 15, -12, -15]) for (const f of [6, 2, -2, -8, -24, -30]) { const q = [P.e + Math.cos(h) * r + Math.sin(h) * f, P.n - Math.sin(h) * r + Math.cos(h) * f]; if ([0, 1.2, car ? 3.2 : 1.8].some((k) => O.round(q[0], q[1], k))) continue; const d = Math.hypot(q[0] - me.e, q[1] - me.n) + (f < -5 ? 14 : 0) + Math.abs(f - 2); if (d < bd) { bd = d; best = q; } }
+    best ??= [P.e + Math.cos(h) * 20, P.n - Math.sin(h) * 20]; this._bs = { car, P: [P.e, P.n], p: best }; return best;
+  }
   target() { return this.to === 'plane' ? this.beside() : this.to === 'station' ? (this.me?.car ? STATION.line[0].p : STATION.at(12.1, -6)) : this.spot; }
-  go(to, spot = null) { this.to = to; this.spot = spot; this.path = null; this.arr = false; this.me = this.now || this.me; if (this.me) this.route(); this.ui(); }
+  go(to, spot = null) { this._bs = null; this.to = to; this.spot = spot; this.path = null; this.arr = false; this.me = this.now || this.me; if (this.me) this.route(); this.ui(); }
 
   step() {
     const me = this.now; if (!me) { if (this.mesh) this.mesh.visible = false; this.me = null; return; } const first = !this.me; this.me = me;
-    if (this.apt !== APT) { this.apt = APT; this.paths = null; this.pic = null; this.to = null; }
+    if (this.apt !== APT) { this.apt = APT; this.paths = null; this._bs = null; this.pic = null; this.to = null; }
     const P = this.w.pose; if (first || !this.to) { if (!this.to || this.arr) { const near = Math.hypot(P.e - me.e, P.n - me.n) < 70; this.go(APT === 'KJFK' && near ? 'station' : 'plane'); } else { this.route(); this.ui(); } }
     // off the way for a moment, or the aircraft has moved: find it again
     const t = this.target(); if (this.path) { this.along(); this.off = this.dist > (me.car ? 30 : 18) ? (this.off || 0) + 0.1 : 0; if (this.off > 1.2 || Math.hypot(t[0] - this.goal[0], t[1] - this.goal[1]) > 12) this.route(); }
@@ -77,7 +81,10 @@ export class Guide {
     for (const r of RUNWAYS) { c.strokeStyle = f(110); c.lineWidth = r.w + 40; c.beginPath(); c.moveTo(r.a[0], -r.a[1]); c.lineTo(r.b[0], -r.b[1]); c.stroke(); } c.fillStyle = c.strokeStyle = f(255); c.fill(P.bld); c.lineWidth = 7; c.stroke(P.bld);
     const plane = (e, n, h, v) => { const s = Math.sin(h * D), k = Math.cos(h * D), q = (r, l) => [e + k * r + s * l, -(n - s * r + k * l)]; c.strokeStyle = f(v); c.lineCap = 'butt'; c.beginPath(); c.lineWidth = 8; c.moveTo(...q(0, 22)); c.lineTo(...q(0, -20)); c.stroke(); c.beginPath(); c.lineWidth = 9; c.moveTo(...q(-18, 0)); c.lineTo(...q(18, 0)); c.stroke(); };
     for (const a of this.w.traffic?.sim?.ac || []) if (a.m && (a.v || 0) < 0.5 && (a.alt || 0) < 3) plane(a.m[0], a.m[1], a.hdg, 150); { const p = this.w.pose, h = p.hdg * D; plane(p.e - Math.sin(h) * 14, p.n - Math.cos(h) * 14, p.hdg, 200); }
-    const d = c.getImageData(0, 0, W, H).data, C = new Float32Array(W * H); for (let i = 0; i < C.length; i++) { const v = d[i * 4]; C[i] = v > 230 ? 60 : Math.max(1, v / 10); } return C;
+    const d = c.getImageData(0, 0, W, H).data, C = new Float32Array(W * H); for (let i = 0; i < C.length; i++) { const v = d[i * 4]; C[i] = v > 230 ? 60 : Math.max(1, v / 10); }
+    // round your own stand: the vehicles, the jet bridge and the aircraft itself, as solid as they are when you walk into them
+    { const O = this.dr.obs, p = this.w.pose, k = car ? 2.2 : 1.2, x0 = Math.floor((p.e - 60 - e0) / S), x1 = Math.ceil((p.e + 60 - e0) / S), y0 = Math.floor((n1 - p.n - 60) / S), y1 = Math.ceil((n1 - p.n + 60) / S); O.ready(); for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) { const e = e0 + (x + 0.5) * S, n = n1 - (y + 0.5) * S; if (O.at(e, n, true) || O.round(e, n, k) || O.round(e, n, S * 0.5)) C[y * W + x] = 60; } }
+    return C;
   }
   along(all = false) {   // how far along the way you are, and how far off it
     const P = this.path, { e, n } = this.me; let best = 1e9, bs = 0; for (let i = Math.max(1, all ? 1 : this.k - 3); i < Math.min(P.length, all ? P.length : this.k + 14); i++) { const a = P[i - 1], b = P[i], ux = b[0] - a[0], uy = b[1] - a[1], l = ux * ux + uy * uy || 1, t = clamp(((e - a[0]) * ux + (n - a[1]) * uy) / l, 0, 1), d = Math.hypot(e - a[0] - ux * t, n - a[1] - uy * t); if (d < best - 0.01) { best = d; bs = a[2] + Math.sqrt(l) * t; this.k = i; } } this.dist = best; this.s = bs;
@@ -85,16 +92,16 @@ export class Guide {
   at(s) { const P = this.path; let i = 1; while (i < P.length - 1 && P[i][2] < s) i++; const a = P[i - 1], b = P[i], t = clamp((s - a[2]) / Math.max(1e-6, b[2] - a[2]), 0, 1); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
   dir(s) { const a = this.at(clamp(s - 3, 0, this.len)), b = this.at(clamp(s + 3, 0, this.len)); return Math.atan2(b[0] - a[0], b[1] - a[1]) / D; }
   words() {
-    if (!this.path) return; const left = Math.max(0, this.len - this.s), me = this.me, name = this.to === 'plane' ? 'your aircraft' : this.to === 'station' ? 'the ground station' : 'your place', m = (d) => (d < 95 ? Math.max(5, Math.round(d / 5) * 5) + ' m' : d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km'), P = this.goal, near = Math.hypot(P[0] - me.e, P[1] - me.n); let ic, b, i;
+    if (!this.path) return; const left = Math.max(0, this.len - this.s), me = this.me, m = (d) => (d < 95 ? Math.max(5, Math.round(d / 5) * 5) + ' m' : d < 950 ? Math.round(d / 10) * 10 + ' m' : (d / 1000).toFixed(1) + ' km'), P = this.goal, near = Math.hypot(P[0] - me.e, P[1] - me.n); let ic, b, i;
     if (near < (me.car ? 9 : 5) || (this.arr && near < 25)) { this.arr = true; ic = 'here'; b = this.to === 'plane' ? 'At your aircraft' : this.to === 'station' ? 'At the ground station' : 'You are there'; i = this.to === 'plane' ? 'Press 1 to take your seat' : me.car ? 'Press E to get out' : 'Choose where to go next'; }
     else {
-      this.arr = false; const h0 = this.dir(Math.min(this.len, this.s + (me.car ? 7 : 4))), off = wrap(h0 - me.h); i = `${m(left)} to ${name}, ${this.time(left, me.car)}`;
+      this.arr = false; const h0 = this.dir(Math.min(this.len, this.s + (me.car ? 7 : 4))), off = wrap(h0 - me.h); i = `${m(left)} left, ${this.time(left, me.car)}`;
       if (Math.abs(off) > 130) { ic = 'back'; b = 'Turn around'; } else if (Math.abs(off) > 48 && Math.abs(me.car ? this.dr.car.v : 0) < 4) { ic = off > 0 ? 'right' : 'left'; b = off > 0 ? 'Turn right' : 'Turn left'; }
       else { ic = 'on'; b = `Straight on for ${m(left)}`; const L = me.car ? 14 : 8; for (let s = this.s + 4; s < this.len - 6; s += 4) { const q = wrap(this.dir(Math.min(this.len, s + L)) - this.dir(Math.max(this.s, s - 4))); if (Math.abs(q) > 30) { const d = s + L / 2 - this.s; ic = d < (me.car ? 70 : 25) ? (q > 0 ? 'right' : 'left') : 'on'; b = `${q > 0 ? 'Right' : 'Left'} in ${m(d)}`; if (d < 12) b = q > 0 ? 'Turn right' : 'Turn left'; break; } } }
     }
     if (this._ic !== ic) this.p.setAttribute('d', ARROW[(this._ic = ic)]); if (this.b.textContent !== b) this.b.textContent = b; if (this.i.textContent !== i) this.i.textContent = i;
   }
-  time(d, car) { const s = car ? d / 9 + 4 : d / 1.7; return s < 50 ? 'under a minute' : `${Math.round(s / 60)} min` + (car ? '' : ' walk'); }
+  time(d, car) { const s = car ? d / 9 + 4 : d / 1.7; return s < 50 ? 'under 1 min' : `about ${Math.round(s / 60)} min` ; }
 
   // ---------------------------------------------------------------- the map
   base(e, n, w) {   // the airport round here, drawn once for an area 1.7 times what is shown
