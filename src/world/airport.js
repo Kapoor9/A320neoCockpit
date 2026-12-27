@@ -14,6 +14,8 @@ export const AIRPORTS = [['KJFK', 'New York JFK', 'New York', -32.8], ['KLGA', '
   ['KATL', 'Atlanta', 'Georgia', -30.5], ['KCLT', 'Charlotte', 'North Carolina', -31], ['KSTL', 'St. Louis', 'Missouri', -32], ['KMSP', 'Minneapolis', 'Minnesota', -28], ['KDFW', 'Dallas Fort Worth', 'Texas', -27], ['KIAH', 'Houston', 'Texas', -28], ['KDEN', 'Denver', 'Colorado', -17], ['KPHX', 'Phoenix', 'Arizona', -30.5],
   ['KLAX', 'Los Angeles', 'California', -36], ['KSAN', 'San Diego', 'California', -35], ['KSFO', 'San Francisco', 'California', -32.5], ['KPDX', 'Portland', 'Oregon', -22.5], ['KSEA', 'Seattle', 'Washington', -20], ['WSSS', 'Singapore Changi', 'Singapore', 7], ['VIDP', 'Delhi', 'India', -54]];
 export const geoid = (k) => AIRPORTS.find((a) => a[0] === k)?.[3] ?? -30;
+// (put back after the graphics stopped, recover.js: the same runways in use as before, so your clearance still holds)
+let backFlow = null; try { const b = JSON.parse(sessionStorage.getItem('a320-back') || 'null'); if (b && Date.now() - b.t < 300000) backFlow = b.flow; } catch (e) { /* no storage */ }
 export let APT = (() => {
   let q = ''; try { q = (new URLSearchParams(location.search).get('apt') || localStorage.getItem('a320-apt') || '').toUpperCase(); } catch (e) { /* no storage */ }
   return AIRPORTS.some(([k]) => k === q) ? q : 'KJFK';
@@ -48,7 +50,7 @@ function hull(pts, pad = 0) {
 function delhi() {
   const ORIGIN = { lat: 28.55563, lon: 77.09519 }, toEN = enFrom(ORIGIN);
   // runway direction in use this session: west = 29R/28 departures, 29L/27 arrivals; east = 11L/10 departures, 11R/09 arrivals
-  const FLOW = Math.random() < 0.5 ? 'west' : 'east';
+  const FLOW = backFlow || (Math.random() < 0.5 ? 'west' : 'east');
   const DEP = FLOW === 'west' ? ['29R', '28'] : ['11L', '10'], ARR = FLOW === 'west' ? ['29L', '27'] : ['11R', '09'];
   // ------------------------------------------------------------------ runways (le = the lower designator end)
   const RWY = [
@@ -254,7 +256,7 @@ function american(D, end = null) {
 // an airport made from FlightGear data (apt/*-data.js): the taxi network with a lead-in edge for every gate, aprons round the gates
 function fromFlightGear(D, cfg) {
   const ORIGIN = D.origin, toEN = (cfg.wgs ? enWgs : enFrom)(ORIGIN), PLACE = cfg.PLACE;
-  const FLOW = cfg.flow || (Math.random() < 0.5 ? 'west' : 'east');
+  const FLOW = cfg.flow || (backFlow || (Math.random() < 0.5 ? 'west' : 'east'));
   const DEP = [cfg.dep[FLOW]], ARR = [cfg.arr[FLOW]];
   const RWY = D.runways.map((r) => ({ ...r, hold: 85 })); finishRunways(RWY);   // (hold lines 85 m from the centreline: apt_from_flightgear.py)
   const nodes = D.nodes.map((p, id) => ({ id, p, edges: [] }));
@@ -302,7 +304,7 @@ export function useAirport(k, D = null, end = null) {
   for (const fn of listeners) fn();
 }
 function rwKey(e) { return String(e).replace(/^0+/, ''); }   // '04L' and '4L' are the same runway end
-useAirport(APT, await airportData(APT));
+useAirport(APT, await airportData(APT)); backFlow = null;
 export const runway = (end) => RUNWAYS.find((r) => r.le === end || r.he === end) || RUNWAYS.find((r) => rwKey(r.le) === rwKey(end) || rwKey(r.he) === rwKey(end));
 // a runway end as a direction of use: where the take-off / landing starts, its threshold and the heading
 export function runwayEnd(end) {

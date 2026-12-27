@@ -10,6 +10,7 @@ import { plain } from './atcPhrases.js';
 import { PLACE, FLOW, STANDS, OWN_STAND } from '../world/airport.js';
 import { Control } from './control.js';
 import { AtcMind } from './atcMind.js';
+import { gpuLosses } from '../cockpit/recover.js';
 import { dist as geoDist } from '../world/nav.js';
 import { U } from '../world/shade.js';
 import { RAIN_U } from '../world/weather.js';
@@ -183,7 +184,7 @@ export class AtcPilot {
   leaving() { return !!this.left && parseFloat(this.txStation().f) === parseFloat(this.left.f); }
   setSmart(on) { this.smart = on && this.mind?.state === 'ready'; if (!on) this.mind?.unload(); try { localStorage.setItem('a320atcai', on ? 'on' : ''); } catch { /* no storage */ } this.show(); }
   // switched on in an earlier visit: on again by itself, as long as the model is still on this computer
-  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on') return; const a = await AtcMind.available(); if (a === 'download') this.say('note', 'Smart ATC has a new, more talkative model (1.7 GB, once). Click Smart, then Switch on.'); if (a !== 'here') return; this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { console.warn('atc ai', e); } }
+  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on') return; if (gpuLosses() > 1) { this.say('note', 'Smart ATC is resting because the graphics stopped twice. The standard controller answers for now. Press Smart to bring it back.'); return; } const a = await AtcMind.available(); if (a === 'download') this.say('note', 'Smart ATC has a new, more talkative model (1.7 GB, once). Click Smart, then Switch on.'); if (a !== 'here') return; this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { console.warn('atc ai', e); } }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
   // the recogniser listens out a little more for this flight's words (callsign, destination, squawk, runway)
   tellEars() { try { const w = this.brain?.contextWords?.() || []; this.ears?.postMessage({ type: 'context', words: Object.fromEntries(w.map((x) => [x, 2])) }); } catch (e) { console.warn('radio ears', e); } }

@@ -11983,7 +11983,8 @@ class LLMChatPipeline {
         });
         this.params = this.tvm.detachFromCurrentScope(this.tvm.getParamsFromCacheByName(paramNames));
         // 4. Read in compilation configurations from metadata
-        this.prefillChunkSize = metadata.prefill_chunk_size;
+        // (A320neo cockpit: at most 32 tokens at a time, so that the picture on the same graphics chip is drawn in between)
+        this.prefillChunkSize = Math.min(32, metadata.prefill_chunk_size);
         log.info("Using prefillChunkSize: ", this.prefillChunkSize);
         if (this.prefillChunkSize <= 0) {
             throw new MinValueError("prefill_chunk_size", 0);
@@ -12531,6 +12532,10 @@ class LLMChatPipeline {
                         }
                         if (i === chunks.length - 1) {
                             logits = this.tvm.detachFromCurrentScope(chunkLogits);
+                        }
+                        else { // (A320neo cockpit: wait until the chip has really finished, then leave it to the picture for a moment)
+                            yield this.device.sync();
+                            yield new Promise((r) => setTimeout(r, 12));
                         }
                     }
                 }
@@ -15090,7 +15095,8 @@ class EmbeddingPipeline {
         // We assume prefillChunkSize is the same as contextWindowSize for embedding model for now
         this.maxBatchSize = metadata.max_batch_size;
         this.contextWindowSize = this.config.context_window_size;
-        this.prefillChunkSize = metadata.prefill_chunk_size;
+        // (A320neo cockpit: at most 32 tokens at a time, so that the picture on the same graphics chip is drawn in between)
+        this.prefillChunkSize = Math.min(32, metadata.prefill_chunk_size);
         log.info("Using maxBatchSize: ", this.maxBatchSize);
         log.info("Using contextWindowSize: ", this.contextWindowSize);
         log.info("Using prefillChunkSize: ", this.prefillChunkSize);

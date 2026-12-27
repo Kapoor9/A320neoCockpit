@@ -46,7 +46,7 @@ txt ::= [A-Z] [A-Za-z0-9 ,.?!'-]{2,260}`;
 // never left to a model
 const URGENT = /\b(mayday|pan pan|going around|go around|missed approach|reject(ing|ed)?|abort(ing|ed)?)\b/, FIRE = /\b(engine|wing|cabin|cockpit)\b.*\b(fire|failed|failure|smoke)\b|\bon fire\b|\blost (an?|both|one|our|the)( \w+)? engines?\b/;
 // words that would be a clearance: only atcBrain.js gives those
-const CLEARS = /\bclear(ed|ance)?\b.*\b(take ?-?off|land|landing|cross|taxi|approach|push)\b|\b(you may|you can|go ahead and|free to) (land|take off|cross|taxi|push|descend|climb)\b|\b(line up and wait|taxi (to|via)|cross runway|hold short|push ?back approved|(climb|descend) (to|and)|turn (left|right) heading|fly heading|squawk)\b/i;
+const CLEARS = /\bfollow (the|that|a)\b|\bcontinue (taxi|to taxi|via|on taxiway)|\bproceed\b|\brunway \w+ is (now )?(available|yours|clear|free|open)\b|\bclear(ed|ance)?\b.*\b(take ?-?off|land|landing|cross|taxi|approach|push)\b|\b(you may|you can|go ahead and|free to) (land|take off|cross|taxi|push|descend|climb)\b|\b(line up and wait|taxi (to|via)|cross runway|hold short|push ?back approved|(climb|descend) (to|and)|turn (left|right) heading|fly heading|squawk)\b/i;
 
 // the pilot's words, not the controller's: a small model sometimes changes sides
 const ROLE = /\b(you (assured|told|advised|informed) us|requesting|with you at|our (passengers?|aircraft|copilot|first officer|fuel)|we (have|are) (a passenger|inbound|descending|on final|declaring))\b/i;
@@ -77,7 +77,8 @@ export class AtcMind {
     return (this.priming = this.chat([...this.h], 14).then((r) => { this.h.push({ role: 'assistant', content: r.out }); this.size = r.tokens + 20; }).catch((e) => { this.stale = true; throw e; }).finally(() => { this.priming = null; }));
   }
   // called now and then while the frequency is quiet
-  idle(brain, stn, x) { if (this.state !== 'ready' || this.thinking || this.priming || !(this.stale || this.size > 2700)) return; this.prime(this.sheet(brain, stn, x), brain.f.mem?.log || []).catch((e) => console.warn('atc ai', e)); }
+  idle(brain, stn, x) { if (this.state !== 'ready' || this.thinking || this.priming || !(this.stale || this.size > (x.v < 1 ? 2400 : 3300))) return;   // (while you stand still, if it can wait)
+    this.prime(this.sheet(brain, stn, x), brain.f.mem?.log || []).catch((e) => console.warn('atc ai', e)); }
   reset() { this.stale = true; this.h = [...PRE]; this.size = 0; this.seen = new Set(); this.given = []; this.at = 0; if (this.flight !== undefined) this.facts = []; this.flight = 1; }
 
   // ------------------------------------------------------------------ the controller's screen, in words
@@ -176,6 +177,7 @@ export class AtcMind {
     brain.late(t); if (this.readsBack(t, brain) && brain.isReadback(t, stn)) return brain.handle(text, stn, getCtx());   // read-backs are checked, not interpreted
     if (URGENT.test(t) || FIRE.test(text.toLowerCase())) return brain.handle(URGENT.test(t) ? text : 'mayday', stn, getCtx());
     if (/^(ok |okay |and |alright )*(roger|wilco|copy|copied|understood|will do|standing by|affirm|affirmative)( that| sir)?( [a-z]+ \d+)?( thanks| thank you)?$/.test(t)) return null;   // nothing to answer
+    if (/^(ok |okay |and )*(roger|wilco|copy|copied)\b/.test(t) && t.split(' ').length < 12 && !/\b(what|why|when|where|who|how|request|can|could|want|need|like|ready (for|to)|problem|passenger|fuel|sick|please)\b/.test(t)) return null;
     const x = getCtx(), sure = this.plainly(t, brain, x); if (!sure.length) { this.askPrio = brain.f.askPrio; const s = this.standard(t, x); if (s === 'medical' || s === 'fuel') this.note(text, true); if (s) return brain.as(s, text, stn, x); const k = this.recall(t, brain.f.cs.say); if (k) return { say: k }; } const log = brain.f.mem?.log || []; if (!sure.length && log.length) log.at(-1).ai = true; const screen = sure.length ? '' : this.sheet(brain, stn, x), known = screen + '\n' + log.map((e) => e.text).join('\n') + '\n' + this.facts.join('\n') + '\n' + brain.f.cs.display + '\n' + t; let sent = 0; const spoken = [];
     // each sentence goes on the air as soon as it is finished and found safe, while he thinks of the next
     const onText = live && ((text) => { const raw = text.trimStart(); if (raw[0] === '#') return; for (;;) { const m = /^\s*\S[\s\S]*?[.!?]+(?=\s)/.exec(raw.slice(sent)) || (!sent && /^\s*\S[^.!?]{12,}?,(?=\s)/.exec(raw)); if (!m) return; sent += m[0].length; const q = this.safe(m[0].trim(), known); if (q) { spoken.push(q); live(q); } } });
