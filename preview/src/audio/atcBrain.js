@@ -237,7 +237,7 @@ export const BANK = {
   passOn: [(v) => `${v.cs}, roger, ${v.city} Approach has your request, expect the hand off in ${v.mi}.`],
   noAppr: [(v) => `${v.cs}, unable, there is no approach control at ${v.city}, continue own navigation.`],
   pilotD: [(v) => `${v.cs}, descend at pilot's discretion, maintain ${v.lv}, ${v.city} is ${v.mi} ahead.`],
-  dist: [(v) => `${v.cs}, ${v.what}.`],
+  dist: [(v) => `${v.cs}, ${v.what}${/\?$/.test(v.what) ? '' : '.'}`],
   seq: [(v) => `${v.cs}, number ${v.n} for runway ${v.rwy}${v.behind}, ${v.mi} to run, about ${v.min}.`],
   minAlt: [(v) => `${v.cs}, unable, the minimum altitude here is ${v.alt}.`],
   lvl: [(v) => `${v.cs}, ${v.verb} and maintain ${v.lv}.`, (v) => `${v.cs}, ${v.verb} ${v.lv}.`],
@@ -675,6 +675,9 @@ const H = {
   windCheck(t, stn) { return { say: this.line('windOnly', this.vars(stn)) }; },
   qnh(t, stn) { return /\b(weather|atis|information|wind)\b/.test(t) ? H.info.call(this, t, stn) : { say: this.line('qnh', this.vars(stn)) }; },
   braking(t, stn) { const w = this.ctl.env(), wet = w.mmh > 7 ? 'wet with standing water' : w.wet > 0.35 ? 'wet' : w.wet > 0.08 ? 'damp' : 'dry'; return { say: this.line('braking', this.vars(stn, { sfc: wet, br: w.mmh > 7 ? 'medium' : 'good' })) }; },
+  medical(t, stn) { const f = this.f; f.askPrio = !this.c.onGround && !f.prio; return { say: this.line('dist', this.vars(stn, { what: `roger, medical assistance will be standing by at the gate${f.askPrio ? ', do you require priority handling?' : ''}` })) }; },
+  fuel(t, stn) { this.f.prio = true; return { say: this.line('dist', this.vars(stn, { what: 'roger, low fuel, you have priority, say fuel remaining in minutes and persons on board' })) }; },
+  priority(t, stn) { const f = this.f, yes = !/\b(no|negative|not)\b/.test(t); f.askPrio = false; f.prio = yes; return { say: this.line('dist', this.vars(stn, { what: yes ? 'roger, priority handling, expect no delay' : 'roger, advise if that changes' })) }; },
   status(t, stn) { return { say: this.line('isNow', this.vars(stn, { now: this.nowFull() })) }; },
   distance(t, stn) {
     const f = this.f, c = this.c; if (c.onGround) { const a = this.along(); return a ? { say: this.line('dist', this.vars(stn, { what: `${metres(Math.max(0, a.left))} of taxi to go` })) } : H.where.call(this, t, stn); }

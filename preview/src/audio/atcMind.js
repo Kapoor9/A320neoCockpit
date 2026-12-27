@@ -46,7 +46,7 @@ txt ::= [A-Z] [A-Za-z0-9 ,.?!'-]{2,260}`;
 // never left to a model
 const URGENT = /\b(mayday|pan pan|going around|go around|missed approach|reject(ing|ed)?|abort(ing|ed)?)\b/, FIRE = /\b(engine|wing|cabin|cockpit)\b.*\b(fire|failed|failure|smoke)\b|\bon fire\b|\blost (an?|both|one|our|the)( \w+)? engines?\b/;
 // words that would be a clearance: only atcBrain.js gives those
-const CLEARS = /\bcleared\b.*\b(take ?-?off|land|cross|taxi|approach|push)\b|\b(line up and wait|taxi (to|via)|cross runway|hold short|push ?back approved|(climb|descend) (to|and)|turn (left|right) heading|fly heading|squawk)\b/i;
+const CLEARS = /\bclear(ed|ance)?\b.*\b(take ?-?off|land|landing|cross|taxi|approach|push)\b|\b(you may|you can|go ahead and|free to) (land|take off|cross|taxi|push|descend|climb)\b|\b(line up and wait|taxi (to|via)|cross runway|hold short|push ?back approved|(climb|descend) (to|and)|turn (left|right) heading|fly heading|squawk)\b/i;
 
 // the pilot's words, not the controller's: a small model sometimes changes sides
 const ROLE = /\b(you (assured|told|advised|informed) us|requesting|with you at|our (passengers?|aircraft|copilot|first officer|fuel)|we (have|are) (a passenger|inbound|descending|on final|declaring))\b/i;
@@ -128,6 +128,8 @@ export class AtcMind {
   standard(t, x) {
     const n = t.split(/\s+/).length; if (n > 20) return null; const q = t.replace(/^(\w+ ){0,2}(approach|departure|tower|ground)\b\s*/, ''), ask = /\b(request(ing)?|want|wanna|need|like|give|get|can|could|may|bring|take|set|ready|have)\b/.test(q), us = /\b(we|us|our|i|me|my|am)\b/.test(q), about = /\b(why do|did you|do you|have you|were you|usually|normally|ever|favou?rite)\b/.test(q);
     if (about && !/\bdid (i|we)\b/.test(q)) return null; const is = (re) => re.test(q);
+    if (is(/\b(sick|ill|chest pain|heart attack|unconscious|unresponsive|fainted|bleeding|not breathing|seizure|medical (help|assistance|emergency|attention))\b/) && is(/\b(passengers?|crew|copilot|first officer|captain|someone|somebody|have|need|request|lady|man|child|baby)\b/) && !is(/\?|\bdid you\b/)) return 'medical'; if (is(/\b(low|minimum|short|emergency)\b.*\bfuel\b|\bfuel\b.*\b(low|minimum|emergency)\b/)) return 'fuel';
+    if (/^(yes|yeah|yep|affirm|affirmative|negative|no|not|please)\b/.test(q) && n < 9 && this.askPrio) return 'priority';
     if (is(/\b(are|am) (we|i) (still )?cleared\b|\bwhat (am i|are we) cleared\b|\b(say|confirm|what s|what is|what was|verify)\b.*\b(assigned|my|our) (heading|altitude|clearance|instructions?)\b/)) return 'status';
     if (is(/\bsay (it |that )?again\b|\brepeat (that|the last|your last)\b/)) return 'sayAgain'; if (is(/\bradio check\b|\bhow do you read\b/)) return 'radio';
     if (!x.onGround && ask) { if (is(/\b(heading \d|direct|deviat\w*|turn (left|right))/)) return 'heading'; if (is(/\b(climb|descend|descent|higher|lower|flight level|\d{4,5})\b/) && !is(/\b(ils|approach|vectors?)\b/)) return 'level'; }
@@ -157,13 +159,15 @@ export class AtcMind {
   // repeating what was just said, or "roger" - not every sentence with a number in it
   readsBack(t, brain) { const p = brain.f.pending; return !!p && !!t && !/\b(how|what|why|who|when|did|do you|are you)\b/.test(t) && t.split(/\s+/).length < 22 && (p.keys.some((k) => new RegExp(k.src).test(t)) || /\b(wilco|roger|copied|copy)\b/.test(t) || (/\b\d{2,5}\b/.test(t.replace(brain.f.cs?.num || '#', '')) && /\b(heading|descend\w*|climb\w*|maintain\w*|runway|squawk|cleared|taxi|via|hold|short|cross|contact|speed|knots|level|left|right|altimeter|qnh)\b/.test(t) && t.split(/\s+/).length < 18)); }
   // what you tell him about the flight is worth keeping
-  note(text) { if (/\b(sick|ill|pain|doctor|medical|fuel|hurry|late|delay|broken|leak|problem|passenger|crew|name|birthday|wife|son|daughter|first time)\b/i.test(text) && !/\?\s*$/.test(text)) { this.facts.push(text.trim().slice(0, 100)); if (this.facts.length > 6) this.facts.shift(); } }
+  note(text, sure = false) { if (sure || /\b(sick|ill|pain|doctor|medical|fuel|hurry|late|delay|broken|leak|problem|passenger|crew|name|birthday|wife|son|daughter|first time)\b/i.test(text) && !/\?\s*$/.test(text)) { this.facts.push(text.trim().slice(0, 100)); if (this.facts.length > 6) this.facts.shift(); } }
   // a sentence that gives a clearance, or names a runway or taxiway that is not here, is not spoken
   safe(reply, known = null) {
     reply = String(reply).replace(/^\s*(?:[A-Z][a-z]+ ){0,2}(?:Approach|Departure|Tower|Ground), (?=[A-Z])/, '');   // (he does not call himself)
     if (known) { const K = known.replace(/(\d)[ ,.](?=\d)/g, '$1'); reply = (String(reply).match(/[^.!?]+(?:\.\d+[^.!?]*)*[.!?]*/g) || []).filter((q) => (q.replace(/(\d)[ ,.](?=\d)/g, '$1').match(/\d{3,}/g) || []).every((d) => K.includes(d))).join(''); }   // a number he cannot have from anywhere is not said
     const E = RUNWAYS.flatMap((r) => [r.le, r.he]), T = new Set(NET.edges.map((e) => e.name).filter(Boolean).map((n) => n.replace(/\d+$/, '')));
-    return (String(reply).match(/[^.!?]+[.!?]*/g) || []).filter((q) => { if (CLEARS.test(q) || ROLE.test(q)) return false; for (const m of q.matchAll(/\brunway (\d{1,2}) ?(left|right|center|centre|[LRC]\b)?/gi)) { const n = m[1].padStart(2, '0') + (m[2] ? m[2][0].toUpperCase() : ''); if (!E.some((x) => x.padStart(3, '0') === n.padStart(3, '0') || x === n || (!m[2] && parseInt(x) === +m[1]))) return false; } for (const m of q.matchAll(/\btaxiway ([A-Z]{1,2})\b/g)) if (!T.has(m[1])) return false; return true; }).join('').trim();
+    // a piece of a sentence that gives a clearance is left out, the rest of it may stay
+    reply = (String(reply).match(/[^.!?]+[.!?]*/g) || []).map((q) => { if (!CLEARS.test(q)) return q; const P = q.replace(/[.!?]+\s*$/, '').split(/,\s*/).filter((c) => !CLEARS.test(c)), s = P.join(', '); return CLEARS.test(s) || s.split(/\s+/).length < 4 ? '' : s + '.'; }).join('');
+    return (String(reply).match(/[^.!?]+[.!?]*/g) || []).filter((q) => { if (ROLE.test(q)) return false; for (const m of q.matchAll(/\brunway (\d{1,2}) ?(left|right|center|centre|[LRC]\b)?/gi)) { const n = m[1].padStart(2, '0') + (m[2] ? m[2][0].toUpperCase() : ''); if (!E.some((x) => x.padStart(3, '0') === n.padStart(3, '0') || x === n || (!m[2] && parseInt(x) === +m[1]))) return false; } for (const m of q.matchAll(/\btaxiway ([A-Z]{1,2})\b/g)) if (!T.has(m[1])) return false; return true; }).join('').trim();
   }
 
   // the pilot's call -> { say }, or null for "no answer needed"; throws when the model cannot answer (the caller falls back)
@@ -172,7 +176,7 @@ export class AtcMind {
     brain.late(t); if (this.readsBack(t, brain) && brain.isReadback(t)) return brain.handle(text, stn, getCtx());   // read-backs are checked, not interpreted
     if (URGENT.test(t) || FIRE.test(text.toLowerCase())) return brain.handle(URGENT.test(t) ? text : 'mayday', stn, getCtx());
     if (/^(ok |okay |and |alright )*(roger|wilco|copy|copied|understood|will do|standing by|affirm|affirmative)( that| sir)?( [a-z]+ \d+)?( thanks| thank you)?$/.test(t)) return null;   // nothing to answer
-    const x = getCtx(), sure = this.plainly(t, brain, x); if (!sure.length) { const s = this.standard(t, x); if (s) return brain.as(s, text, stn, x); const k = this.recall(t, brain.f.cs.say); if (k) return { say: k }; } const log = brain.f.mem?.log || []; if (!sure.length && log.length) log.at(-1).ai = true; const screen = sure.length ? '' : this.sheet(brain, stn, x), known = screen + '\n' + log.map((e) => e.text).join('\n') + '\n' + this.facts.join('\n') + '\n' + brain.f.cs.display + '\n' + t; let sent = 0; const spoken = [];
+    const x = getCtx(), sure = this.plainly(t, brain, x); if (!sure.length) { this.askPrio = brain.f.askPrio; const s = this.standard(t, x); if (s === 'medical' || s === 'fuel') this.note(text, true); if (s) return brain.as(s, text, stn, x); const k = this.recall(t, brain.f.cs.say); if (k) return { say: k }; } const log = brain.f.mem?.log || []; if (!sure.length && log.length) log.at(-1).ai = true; const screen = sure.length ? '' : this.sheet(brain, stn, x), known = screen + '\n' + log.map((e) => e.text).join('\n') + '\n' + this.facts.join('\n') + '\n' + brain.f.cs.display + '\n' + t; let sent = 0; const spoken = [];
     // each sentence goes on the air as soon as it is finished and found safe, while he thinks of the next
     const onText = live && ((text) => { const raw = text.trimStart(); if (raw[0] === '#') return; for (;;) { const m = /^\s*\S[\s\S]*?[.!?]+(?=\s)/.exec(raw.slice(sent)) || (!sent && /^\s*\S[^.!?]{12,}?,(?=\s)/.exec(raw)); if (!m) return; sent += m[0].length; const q = this.safe(m[0].trim(), known); if (q) { spoken.push(q); live(q); } } });
     const o = sure.length ? { actions: sure, reply: '' } : await this.think(text, screen, { ground: x.onGround, onText, log }), out = [], cs = brain.f.cs.say; this.note(text);
