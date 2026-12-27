@@ -10,33 +10,46 @@
 // that is what keeps it quick. When it grows too long it starts afresh with the last few exchanges and what matters (`facts`).
 import { plain, aloud } from './atcPhrases.js';
 import { understand, cityIn } from './atcBrain.js';
+import { parse, facts, ride } from './atcDesk.js';
 import { PLACE, RUNWAYS, DEP, ARR, NET } from '../world/airport.js';
 
-export const MODEL = 'Llama-3.2-3B-Instruct-q4f16_1-MLC';
+// the brains to choose from (the menu: Settings). Standard is what runs everywhere; Advanced understands more, Hindi too, and takes
+// half as much graphics memory again: if it proves too slow or the graphics stop with it, the sim goes back to Standard by itself (tryout)
+export const BRAINS = { standard: { id: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', gb: 1.7, name: 'Standard' }, advanced: { id: 'Qwen3-4B-q4f16_1-MLC', gb: 2.3, name: 'Advanced' } };
+export const brainPick = () => { try { return BRAINS[localStorage.getItem('a320-brain')] ? localStorage.getItem('a320-brain') : 'standard'; } catch { return 'standard'; } };
+export const setBrain = (k) => { try { localStorage.setItem('a320-brain', k); } catch { /* no storage */ } };
 
 const NM = 1852, m10 = (d) => (d < 950 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : d < 3700 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / NM)} miles`);
-// what needs a clearance: what the model is told it means, and the call atcBrain.js understands
+// what the model can do, not only say: its name, what the model is told it means, the call it stands for, and who handles it
+// (atcDesk.js / atcBrain.js; none: whatever the words mean)
 const DO = {
-  clearance: ['CITY (route clearance to a city)', (a) => (a ? `request clearance to ${a}` : 'request clearance')], pushback: ['', () => 'request pushback'], start_engines: ['', () => 'request startup'], taxi: ['(to the runway)', () => 'request taxi'], change_runway: ['22R', (a) => `request runway ${a}`], back_to_gate: ['', () => 'request taxi to the gate'], cross_runway: ['', () => 'request to cross'], takeoff: ['(he is ready to go)', () => 'ready for departure'],
-  land: ['', () => 'request landing'], approach: ['(vectors or ILS)', () => 'request vectors'], altitude: ['4000', (a) => (a === 'lower' ? 'request descend' : a ? `request climb ${+a < 100 ? a + '000' : +a < 1000 ? 'flight level ' + a : a}` : 'request climb')], heading: ['270', (a) => `request heading ${a}`],
+  clearance: ['CITY (route clearance)', (a) => (a ? `request clearance to ${a}` : 'request clearance')], pushback: ['', () => 'request pushback'], start_engines: ['', () => 'request startup'], taxi: ['', () => 'request taxi'], change_runway: ['22R', (a) => `request runway ${a}`], back_to_gate: ['', () => 'request taxi to the gate'], cross_runway: ['', () => 'request to cross'], takeoff: ['(he is ready to go)', () => 'ready for departure'],
+  go_first: ['(ahead of the queue)', () => 'request to go first', 'goFirst'], stop_traffic: ['(the aircraft he means holds for him)', () => 'stop that traffic', 'stopTraffic'], move_traffic: ['(the one in his way gets going)', () => 'tell him to move', 'moveTraffic'], wait: ['(he needs time)', () => 'hold here a few minutes', 'waitHere'],
+  land: ['', () => 'request landing'], approach: ['(vectors, ILS)', () => 'request vectors'], visual: ['(visual approach)', () => 'request visual approach', 'visual'], shorter: ['(shortcut)', () => 'request shorter vectors', 'shorter'], longer: ['(more time)', () => 'request longer vectors', 'longer'],
+  altitude: ['9000', (a) => (a === 'lower' ? 'request lower' : a ? `request ${+a < 100 ? a + '000' : +a < 1000 ? 'flight level ' + a : a}` : 'request higher'), 'climb'], heading: ['270', (a) => `request heading ${String(a).padStart(3, '0')}`, 'turn'], turn: ['left 20 (degrees, also round weather)', (a) => `request ${String(a).replace(/(left|right) (\d+)/, '$2 degrees $1')} for weather`, 'turn'], speed: ['210', (a) => `request speed ${a}`, 'speed'], hold: ['(circle and wait)', () => 'request hold', 'orbit'], back_on_course: ['', () => 'back on course', 'back'],
 };
-const ARG = { clearance: 'city', change_runway: 'rwy', altitude: 'num', heading: 'num' }, AIR = ['land', 'approach', 'altitude', 'heading'];
-const SYSTEM = `You are an air traffic controller on the radio with an airline pilot, at the station named on the SCREEN: a real person, experienced, relaxed and helpful. You are the controller and only ever speak to the pilot: never answer as the pilot, never request anything for the flight.
-Really listen: answer what he actually said, all of it, in your own words, never in set sentences and never the same way twice. If he is confused, explain. If he wants something unusual, work it out with him, say what is possible and offer an alternative. If he is annoyed, own it and fix it. If you did not understand, say which part.
-Flight matters are clear and exact, with radio phraseology where it matters. On a quiet frequency chat freely: warm, dry humour, your own opinion, a question back. On final or for take-off keep it to a few words.
-One or two short sentences, under 35 words. Never say you are an AI or that this is a simulation.
-SCREEN lines are your live radar and flight data, true right now. RADIO LOG lines are what was said before, by you and by him: that is your memory, use it, never contradict it and never ask again for something he already told you.
-If something is not on the SCREEN or in the log, say you will check; never invent numbers, traffic or runways. If he speaks Hindi or mixes languages, understand him and answer in English.
-A line DECISION is what has been decided for this flight just now. Tell him that, in your own words, as part of answering what he said: keep every runway, number, taxiway and yes or no in it exactly, add no other clearance.
-When he wants one of these, answer only with # and its name instead (several joined with +); the clearance is then issued: ${Object.entries(DO).map(([k, [d]]) => ('#' + k + ' ' + d).trim()).join(', ')}. Never give a clearance, heading or altitude in your own words.`;
+const ARG = { clearance: 'city', change_runway: 'rwy', altitude: 'num', heading: 'num', speed: 'num', turn: 'side' }, AIR = ['land', 'approach', 'visual', 'shorter', 'longer', 'altitude', 'heading', 'turn', 'speed', 'hold', 'back_on_course'];
+const SYSTEM = `You are the air traffic controller at the station on the SCREEN, on the radio with an airline pilot. You have fourteen years on the job, you are sharp, calm and human, and you are in full command of this airspace: every aircraft does what you say, and you can stop, move, reorder or send around any of them, change his runway, route, heading, height and speed.
+You only ever speak as the controller to the pilot.
+Listen to what he really means, even in slang, half sentences, Hindi, or with words the radio garbled, and answer that: all of it, straight to the point, in fresh words. Never repeat a sentence you already said; if he asks again he did not get what he needs, so explain it another way or do something about it.
+If a wish is possible, do it. If not, give the real reason and the nearest thing you can do. If he is upset, own it and fix it. If you did not get a part, ask about that part only.
+On the ground or in cruise you may chat: warm, dry humour, an opinion, a question back. On final, line-up or in an emergency: few words, exact.
+Talk like radio: one to three short sentences, under 45 words. Never say you are an AI or that this is a simulation.
+SCREEN: your live radar and flight data. FACTS: true answers to what he just asked and what you know; use what fits, in your own words. RADIO LOG: what was said before, your memory; never contradict it, never ask again what he told you. If it is nowhere, say you will check. Never invent numbers, traffic or runways.
+DECISION: what you have just decided for him, and it is being done. Tell him that as part of your answer, in your own words, keeping every runway, number, taxiway, left, right and yes or no in it exactly, and add no other clearance.
+When he wants something of this list and there is no DECISION yet, answer only # and its name (join several with +): ${Object.entries(DO).map(([k, [d]]) => ('#' + k + ' ' + d).trim()).join(', ')}. Never give a clearance, heading or height in words without a DECISION.`;
 const SHOTS = [
   ['SCREEN\nPilot: Jetblue 12, parked at the gate\nWaiting because: a 737 is pushing back behind him, about 2 min\nPILOT: good evening how is it going', 'Jetblue 12, good evening, doing well thanks, quiet night so far. How about yourselves?'],
-  ['PILOT: we wanna go to chicago and push us please', '#clearance Chicago+pushback'], ['PILOT: why are we still sitting here man', 'Jetblue 12, a 737 is pushing back behind you, expect about two minutes.'],
-  ['PILOT: did you catch the game last night', 'Only the last ten minutes, on my break. From the look of it I did not miss much, who were you supporting?'], ['PILOT: bhai 31 left bahut door hai, 22 right de do', '#change_runway 22R'], ['PILOT: ok we are ready lets go', '#takeoff'], ['PILOT: my copilot is feeling sick', 'Jetblue 12, roger, do you require medical assistance on arrival?'],
-  ['SCREEN\nPilot: Jetblue 12, flying, 9000 feet\nNow: you are on vectors for the ILS runway 31R\nRADIO LOG\nPilot (approach): one passenger in row 14 has chest pain\nYou (approach): Jetblue 12, roger, medical services will meet you at the gate.\nPILOT: did you get that thing about our passenger', 'Jetblue 12, affirmative, passenger in row 14 with chest pain, medical services will meet you at the gate.'],
-  ['PILOT: bring us in please we want to land', '#approach'],
+  ['PILOT: we wanna go to chicago and push us please', '#clearance Chicago+pushback'],
+  ['FACTS\nReason he waits: the Delta 737 is pushing back behind you\nPILOT: why are we still sitting here man, you said two minutes ages ago', 'Yeah, fair point, that push is taking longer than I told you. The Delta 737 is still right behind you, the second his tail clears you are next.'],
+  ['PILOT: did you catch the game last night', 'Only the last ten minutes, on my break. From the look of it I did not miss much, who were you supporting?'], ['PILOT: bhai 31 left bahut door hai, 22 right de do', '#change_runway 22R'], ['PILOT: ok we are ready lets go', '#takeoff'],
   ['PILOT: man we have been standing here for ages, 31 left, can we finally go\nDECISION: hold short of runway 31L, number 2, a Delta A320 is ahead of you', 'Jetblue 12, I know, sorry about the wait. Hold short of runway 31L, you are number 2, just the Delta A320 ahead of you.'],
-  ['PILOT: any chance of 22 right instead, it is closer for us\nDECISION: runway 22R approved, taxi via A, K', 'Jetblue 12, sure, that works for me. Runway 22R approved, taxi via A, K.'],
+  ['PILOT: any chance of 4 left instead, it is closer for us\nDECISION: unable runway 4L, 22R is in use and a Delta 737 is coming the other way on 6 miles final, it could work in about 3 minutes', 'Jetblue 12, not right now, 22R is in use and you would meet a Delta 737 head on, he is on 6 miles final. Give me about 3 minutes and 4L could work, want to wait for it?'],
+  ['SCREEN\nPilot: Jetblue 12, flying, 9000 feet\nPILOT: its really bouncing around up here, that cloud in front looks nasty', '#turn right 20'],
+  ['PILOT: its really bouncing around up here, that cloud in front looks nasty\nDECISION: deviation right approved, turn right heading 140, advise clear of weather', 'Jetblue 12, yeah, go round it. Turn right heading 140, deviation approved, and tell me when you are clear of the weather.'],
+  ['RADIO LOG\nPilot (approach): one passenger in row 14 has chest pain\nPILOT: did you get that thing about our passenger', 'Jetblue 12, I did, chest pain, row 14. Medics will be at the gate when you get there, how is he doing now?'],
+  ['FACTS\nRide: scattered cloud, base 3800, tops 16300 feet, light chop low down and in the cloud, smooth above 17000\nPILOT: any idea where it gets smoother', 'Jetblue 12, tops are around 16300, so from 17000 up it should be smooth. Do you want to go there?'],
+  ['PILOT: bring us in please we want to land', '#approach'],
 ];
 const shot = ([u, a]) => [{ role: 'user', content: u }, { role: 'assistant', content: a }], PRE = [{ role: 'system', content: SYSTEM }, ...SHOTS.flatMap(shot)];
 // one set of rules for every call: the browser needs some six seconds to build a new one, so it never changes
@@ -45,8 +58,10 @@ act ::= ${Object.keys(DO).map((k) => (ARG[k] ? `"${k} " ${ARG[k]}` : `"${k}"`)).
 city ::= [A-Z] [a-z]{2,14} (" " [A-Z] [a-z]{2,12})?
 rwy ::= [0-9] [0-9]? [LRC]?
 num ::= [0-9]{2,5}
-txt ::= [A-Z] [A-Za-z0-9 ,.?!'-]{2,260}`;
+side ::= ("left" | "right") " " [1-9] [05]
+txt ::= [A-Z] [A-Za-z0-9 ,.?!'-]{2,300}`;
 // never left to a model
+const MAYDAY = /\b(mayday|pan pan)\b|\bdeclar\w* (an )?emergency\b|\bwe have an emergency\b/;
 const URGENT = /\b(mayday|pan pan|going around|go around|missed approach|reject(ing|ed)?|abort(ing|ed)?)\b/, FIRE = /\b(engine|wing|cabin|cockpit)\b.*\b(fire|failed|failure|smoke)\b|\bon fire\b|\blost (an?|both|one|our|the)( \w+)? engines?\b/;
 // words that would be a clearance: only atcBrain.js gives those
 const CLEARS = /\bline ?up\b|\b(hold|holding) (your )?position\b|\bno (take ?-?off|line)|\bnegative\b.*\b(runway|take|taxi|line)|\b(busy|not (yet )?(ready|clear))\b.*\brunway\b|\brunway\b.*\b(busy|being used|occupied)\b|\bfollow (the|that|a)\b|\bcontinue (taxi|to taxi|via|on taxiway)|\bproceed\b|\brunway \w+ is (now )?(available|yours|clear|free|open)\b|\bclear(ed|ance)?\b.*\b(take ?-?off|land|landing|cross|taxi|approach|push)\b|\b(you may|you can|go ahead and|free to) (land|take off|cross|taxi|push|descend|climb)\b|\b(line up and wait|taxi (to|via)|cross runway|hold short|push ?back approved|(climb|descend) (to|and)|turn (left|right) heading|fly heading|squawk)\b/i;
@@ -57,49 +72,59 @@ const ROLE = /\b(you (assured|told|advised|informed) us|requesting|with you at|o
 // "three one left" -> "31L", "one one niner point one" -> "119.1", "November, Charlie" -> "N, C": how the model reads and writes them best
 const DIG = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, niner: 9 }, NATO = 'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee zulu'.split(' ');
 const RUN = Object.keys(DIG).sort((a, b) => b.length - a.length).join('|');
-const digits = (t) => String(t).replace(new RegExp(`\\b(?:${RUN})(?:[ -](?:${RUN}|point))*\\b(?! of\\b)`, 'gi'), (m) => m.toLowerCase().split(/[ -]/).map((w) => (w === 'point' ? '.' : DIG[w])).join('')).replace(/\b(\d{1,2}) (left|right|center)\b(?! (?:hand|turn|side))/gi, (_, n, s) => n + s[0].toUpperCase()).replace(/\b(\d{1,2}) thousand(?: (\d) hundred)?\b/gi, (_, a, b) => `${a}${b || 0}00`);
+const digits = (t) => String(t).replace(/\bA three (twenty one|twenty|fifty|eighty|thirty)\b/gi, (_, n) => 'A3' + { 'twenty one': 21, twenty: 20, fifty: 50, eighty: 80, thirty: 30 }[n.toLowerCase()]).replace(new RegExp(`\\b(?:${RUN})(?:[ -](?:${RUN}|point))*\\b(?! of\\b)`, 'gi'), (m) => m.toLowerCase().split(/[ -]/).map((w) => (w === 'point' ? '.' : DIG[w])).join('')).replace(/\b(\d{1,2}) (left|right|center)\b(?! (?:hand|turn|side))/gi, (_, n, s) => n + s[0].toUpperCase()).replace(/\b(\d{1,2}) thousand(?: (\d) hundred)?\b/gi, (_, a, b) => `${a}${b || 0}00`);
 // does the model's sentence carry the same decision? every number, runway and taxiway, and the same yes or no
 const norm = (t) => digits(aloud(plain(t))).toLowerCase().replace(/take[ -]?off/g, 'takeoff').replace(/\b(not|no|isn t|aren t)( yet)?( been)? (cleared|clear|takeoff|landing)( (for|to))?( (takeoff|land))?/g, 'withheld').replace(/[^a-z0-9. ]/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ');
-const KIND = { takeoff: /clear(ed)? (for )?takeoff/, land: /clear(ed)? to land/, cross: /\bcross (runway )?\d/, lineup: /line up and wait/ };
+const KIND = { takeoff: /clear(ed)? (for )?takeoff/, land: /clear(ed)? to land/, cross: /\bcross (runway )?\d/, lineup: /line up and wait/, appr: /clear(ed)? (for )?(the )?(i l s|ils|visual|approach)/ };
 function same(decision, reply, cs) {
   const c = norm(cs), d = norm(decision).replace(c, ' '), q = norm(reply).replace(c, ' ');
   for (const k of Object.values(KIND)) if (k.test(d) !== k.test(q)) return false;
   if (/hold short/.test(d) && !/hold(ing)? short/.test(q)) return false;
   if (/\b(unable|negative|not available)\b/.test(d) && !/\b(unable|negative|not|no|cannot|can t|won t|sorry)\b/.test(q)) return false;
   const W = new Set(q.split(' ')), turn = /\bturn (left|right)\b/.exec(d); if (turn && !W.has(turn[1])) return false;
-  for (const w of ['north', 'south', 'east', 'west']) if (new RegExp(`\\b(tail|facing|face) (the )?${w}\\b`).test(d) && !W.has(w)) return false;
+  for (const w of ['north', 'south', 'east', 'west']) if (new RegExp(`\\b(tail|facing|face) (to )?(the )?${w}\\b`).test(d) && !W.has(w)) return false;
+  const has = (z, w) => new RegExp(`\\b${w}\\b`).test(z), NO = /\b(unable|negative|not|no|cannot|can t|won t|too late|nobody|nothing)\b/;
+  for (const w of ['left', 'right']) { if (has(q, w) && !has(d, w) && /\b(turn|heading|deviation|side)\b/.test(q)) return false; if (has(d, w) && !has(q, w) && /\b(turn|turns|deviation|360|three sixty)\b/.test(d)) return false; }
+  if (/\b(unable|cannot give|can t give)\b/.test(q) && !NO.test(d)) return false; if (/go around\b/.test(q) && !/go(ing)? around\b/.test(d)) return false;
   const Q = q.replace(/(\d) (?=\d)/g, '$1'); for (const m of d.match(/\d[\d.]*[lrc]?/g) || []) { const w = m.replace(/\.$/, ''); if (w.length > 1 && !Q.includes(w)) return false; }
   if (/\bvia\b/.test(d)) { const words = new Set(q.split(' ')); for (const w of d.split('via')[1].split('altimeter')[0].split(' ')) if (NATO.includes(w) && !words.has(w) && !words.has(w[0])) return false; }
   return !/#/.test(reply) && reply.length > 8;
 }
 
+// has he said (nearly) this just now?
+const grams = (t) => { const w = norm(t).split(' ').filter((x) => x && x !== '.'), S = new Set(); for (let i = 0; i + 2 < w.length; i++) S.add(w.slice(i, i + 3).join(' ')); return S; };
+export const alike = (a, b, cs = '') => { const c = norm(cs), A = grams(norm(a).replace(c, ' ')), B = grams(norm(b).replace(c, ' ')); if (A.size < 3 || B.size < 3) return false; let n = 0; for (const g of A) if (B.has(g)) n++; return n / Math.min(A.size, B.size) > 0.6; };
+const nums = (t) => String(t).replace(/(\d)[ ,.](?=\d)/g, '$1').match(/\d{3,}/g) || [];
+
 export class AtcMind {
   constructor() { this.facts = []; this.state = 'off'; this.n = 0; this.jobs = new Map(); this.last = Promise.resolve(); this.reset(); }
   // can this computer run it, and is it already downloaded?
-  static async available() { try { const g = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }); if (!g?.features.has('shader-f16')) return 'missing'; const c = await caches.open('webllm/model'), k = await c.keys(); return k.filter((r) => r.url.includes(MODEL)).length > 50 ? 'here' : 'download'; } catch { return 'missing'; } }
+  static async available() { try { const g = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }); if (!g?.features.has('shader-f16')) return 'missing'; const c = await caches.open('webllm/model'), k = await c.keys(); return k.filter((r) => r.url.includes(BRAINS[brainPick()].id)).length > 50 ? 'here' : 'download'; } catch { return 'missing'; } }
   job(o, onPct) { const id = ++this.n; return new Promise((res, rej) => { this.jobs.set(id, { res, rej, onPct }); this.w.postMessage({ ...o, id }); }); }
   load(onPct) {
     this.onPct = onPct || this.onPct; if (this.ready) return this.ready; this.state = 'loading';
     this.w = new Worker(new URL('./mindWorker.js', import.meta.url), { type: 'module' });
-    this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (!j) return; if (m.pct !== undefined || m.text !== undefined) { j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
+    this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (!j) return; if (m.pct !== undefined || m.text !== undefined) { if (m.pct !== undefined) this.pct = m.pct; j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
     this.w.onerror = (e) => { for (const j of this.jobs.values()) j.rej(new Error(e.message || 'the AI stopped')); this.jobs.clear(); };
-    return (this.ready = this.job({ op: 'load', model: MODEL }, (m) => this.onPct?.(m)).then(async () => { this.state = 'warming'; await this.prime(); this.state = 'ready'; this.tidy(); }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (trial runs: the graphics programs are built now, not on your first call)
+    return (this.ready = this.job({ op: 'load', model: BRAINS[this.brainK = brainPick()].id }, (m) => this.onPct?.(m)).then(async () => { this.state = 'warming'; await this.prime(); this.state = 'ready'; this.tidy(); this.lag = []; }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (trial runs: the graphics programs are built now, not on your first call)
   }
   // models of earlier versions are deleted from this computer
   async tidy() { try { const c = await caches.open('webllm/model'); for (const k of await c.keys()) if (/Qwen3\.5-2B|gemma-2-2b/.test(k.url)) await c.delete(k); } catch { /* nothing to tidy */ } }
+  // the Advanced brain, answering so slowly that a radio call drags: back to Standard (atcPilot.js)
+  get tooSlow() { const L = this.lag || []; return this.brainK === 'advanced' && L.length > 3 && [...L].sort((a, b) => a - b)[L.length >> 1] > 5500; }
   unload() { this.w?.terminate(); this.w = null; this.ready = null; this.state = 'off'; for (const j of this.jobs.values()) j.rej(new Error('switched off')); this.jobs.clear(); this.last = Promise.resolve(); }
   // one thing at a time
-  chat(messages, max, onText) { const r = this.last.then(async () => { this.thinking = this.state === 'ready'; try { return await this.job({ op: 'chat', messages, grammar: GRAMMAR, max }, (m) => onText?.(m.text)); } finally { this.thinking = false; } }); this.last = r.catch(() => {}); return r; }
+  chat(messages, max, onText) { const r = this.last.then(async () => { this.thinking = this.state === 'ready'; try { return await this.job({ op: 'chat', messages, grammar: GRAMMAR, max, ...(this.brainK === 'advanced' ? { think: false } : {}) }, (m) => onText?.(m.text)); } finally { this.thinking = false; } }); this.last = r.catch(() => {}); return r; }
   // Reading the instructions takes the model some seven seconds, so it is done ahead, while nobody is talking: at the start, for a
   // new flight, and before the conversation grows too long (it then starts afresh, with the flight log). After that every call only
   // adds its own few words to what the model has already read, and the answer comes in about a second.
   prime(sheet = '', log = []) {
-    const L = log.slice(-14).map((e) => `${e.who} (${e.stn}): ${e.text}`), N = ['NEW FLIGHT, another pilot', ...(sheet ? ['SCREEN', sheet] : []), ...(L.length ? ['RADIO LOG', ...L] : []), ...(this.facts.length ? ['He told you: ' + this.facts.join('; ')] : [])], u = { role: 'user', content: N.join('\n') + '\nPILOT: radio check' };
+    const L = log.slice(-10).map((e) => `${e.who} (${e.stn}): ${e.text}`), N = ['NEW FLIGHT, another pilot', ...(sheet ? ['SCREEN', sheet] : []), ...(L.length ? ['RADIO LOG', ...L] : []), ...(this.facts.length ? ['He told you: ' + this.facts.join('; ')] : [])], u = { role: 'user', content: N.join('\n') + '\nPILOT: radio check' };
     this.h = [...PRE, u]; this.seen = new Set(sheet.split('\n')); this.at = log.at(-1)?.n || 0; this.stale = false;
     return (this.priming = this.chat([...this.h], 14).then((r) => { this.h.push({ role: 'assistant', content: r.out }); this.size = r.tokens + 20; }).catch((e) => { this.stale = true; throw e; }).finally(() => { this.priming = null; }));
   }
   // called now and then while the frequency is quiet
-  idle(brain, stn, x) { if (this.state !== 'ready' || this.thinking || this.priming || !(this.stale || this.size > (x.v < 1 ? 2400 : 3300))) return;   // (while you stand still, if it can wait)
+  idle(brain, stn, x) { if (this.state !== 'ready' || this.thinking || this.priming || !(this.stale || this.size > (x.v < 1 ? 2850 : 3350))) return;   // (while you stand still, if it can wait)
     this.prime(this.sheet(brain, stn, x), brain.f.mem?.log || []).catch((e) => console.warn('atc ai', e)); }
   reset() { this.stale = true; this.h = [...PRE]; this.size = 0; this.seen = new Set(); this.given = []; this.at = 0; if (this.flight !== undefined) this.facts = []; this.flight = 1; }
 
@@ -118,6 +143,7 @@ export class AtcMind {
     let r = null; try { r = brain.reasonNow(); } catch { /* nothing to wait for */ } if (r) L.push(`Waiting because: ${P(r.why)}, number ${r.n}, about ${Math.max(1, Math.round(r.sec / 60))} min`);
     const N = c.around(x.p, x.hdg, x.onGround ? 1200 : 15000).slice(0, 4); L.push('Traffic near him: ' + (N.map((q) => `${P(c.who(q.a))} ${m10(q.d)} ${q.side}, ${q.a.v < 0.5 && q.a.state === 'taxi' ? 'stopped, ' : ''}${P(c.doing(q.a))}`).join('; ') || 'none'));
     if (x.onGround || f.phase !== 'departed') for (const R of RUNWAYS) { const u = c.user(R, 6000); if (u || [R.le, R.he].some((q) => DEP.includes(q) || ARR.includes(q))) L.push(`Runway ${R.id}: ${u ? 'busy, ' + P(c.reason(u, R.le, true)) : 'free'}`); }
+    { const q = ride(brain); L.push(`Sky: ${q.sky}, base ${q.base}, tops ${q.tops} feet, smooth above ${q.smooth}`); }
     const opt = (land) => RUNWAYS.flatMap((R) => [R.le, R.he]).map((q) => { const j = c.judge(q, land); return `${q} ${j.ok ? 'yes' + (j.note ? ' (' + P(j.note) + ')' : '') : 'no (' + digits(P(j.why)) + ')'}`; }).join('; '); if (f.phase !== 'departed') L.push(`Runways he could have: ${opt(!x.onGround)}`);
     L.push(`Information ${f.atis}: take-offs ${DEP.join(', ')}, landings ${ARR.join(', ')}, wind ${w.d} at ${w.kt} knots, visibility ${Math.round(e.vis)} km, ${e.mmh > 0.2 ? 'rain' : 'dry'}, ${f.temp} degrees, ${PLACE.style === 'us' ? 'altimeter' : 'QNH'} ${f.qnh}`);
     return digits(L.join('\n'));
@@ -125,13 +151,13 @@ export class AtcMind {
   // ------------------------------------------------------------------ the conversation
   // only what is new on the screen since the last call
   news(sheet) { const L = sheet.split('\n'), out = L.filter((x) => !this.seen.has(x)); this.seen = new Set(L); return out; }
-  async think(text, sheet, { timeout = 25000, ground = true, onText = null, log = [], tail = '', again = false } = {}) {
+  async think(text, sheet, { timeout = 25000, ground = true, onText = null, log = [], tail = '', again = false, know = [] } = {}) {
     if (this.priming) await this.priming.catch(() => {}); if (this.size > 3600) { this.h = [...PRE]; this.size = 0; this.at = 0; this.seen = new Set(); if (this.facts.length) this.given.push('Earlier the pilot told you: ' + this.facts.join('; ')); }
     // what was said since his last answer that he has not got: the calls he made himself, and yours that needed no thinking about; all of it after a fresh start
     const all = !this.at, R = log.slice(0, -1).filter((e) => e.n > this.at && (all || !e.ai)).slice(-16).map((e) => `${e.who} (${e.stn}): ${e.text}`); this.at = log.at(-1)?.n || this.at;
-    const N = [...this.news(sheet), ...(R.length ? ['RADIO LOG', ...R] : []), ...this.given.splice(0)], u = { role: 'user', content: (N.length ? 'SCREEN\n' + N.join('\n') + '\n' : '') + (again ? '' : text ? 'PILOT: ' + text : 'Call him now.') + tail }, t0 = performance.now(); let T = null; const late = new Promise((_, rej) => { T = setTimeout(() => { this.w?.postMessage({ op: 'stop' }); rej(new Error('too slow')); }, timeout); });
+    const N = [...this.news(sheet), ...(R.length ? ['RADIO LOG', ...R] : []), ...this.given.splice(0)], u = { role: 'user', content: (N.length ? 'SCREEN\n' + N.join('\n') + '\n' : '') + (know.length ? 'FACTS\n' + know.join('\n') + '\n' : '') + (again ? '' : text ? 'PILOT: ' + text : 'Call him now.') + tail }, t0 = performance.now(); let T = null; const late = new Promise((_, rej) => { T = setTimeout(() => { this.w?.postMessage({ op: 'stop' }); rej(new Error('too slow')); }, timeout); });
     try {
-      const r = await Promise.race([this.chat([...this.h, u], tail ? 90 : 48, onText), late]), raw = String(r.out).trim(); this.h.push(u, { role: 'assistant', content: r.out }); this.size = (r.tokens > 1000 ? 0 : this.size) + (r.tokens || 60) + 45; this.stale = false; const ms = performance.now() - t0; this.rate = r.rate;
+      const r = await Promise.race([this.chat([...this.h, u], tail ? 100 : 70, onText), late]), raw = String(r.out).trim(); this.h.push(u, { role: 'assistant', content: r.out }); this.size = (r.tokens > 1000 ? 0 : this.size) + (r.tokens || 60) + 45; this.stale = false; const ms = performance.now() - t0; this.rate = r.rate; (this.lag ||= []).push(ms); if (this.lag.length > 6) this.lag.shift();
       if (raw[0] !== '#') return { actions: [], reply: /[.!?]$/.test(raw) ? raw : raw.replace(/([.!?])[^.!?]*$/, '$1'), ms };
       return { actions: raw.slice(1).split('+').map((q) => { const i = q.indexOf(' '); return i < 0 ? { do: q } : { do: q.slice(0, i), arg: q.slice(i + 1).trim() }; }).filter((q) => DO[q.do] && ground !== AIR.includes(q.do)).map((q) => this.fix(q, text)), reply: '', ms };
     } catch (e) { this.stale = true; throw e; } finally { clearTimeout(T); }
@@ -151,28 +177,21 @@ export class AtcMind {
     if (w && !out.length && e.replace(/\D/g, '') + (w[2] ? e.at(-1) : '') !== String(+parseInt(f.rwy)) + (w[2] ? String(f.rwy).replace(/\d/g, '') : '') && /\b(request\w*|want|wanna|need|can|could|may|give|get|change|switch|instead|take|use|prefer|rather|how about|what about|like)\b/.test(t) && !/\b(cross\w*|hold\w*|short|busy|free|traffic|landing|vacat\w*)\b/.test(t)) out.push({ do: 'change_runway', arg: w[0] });
     return out;
   }
-  // the everyday calls, said the usual way: answered at once from the live picture, no thinking needed -> what the brain calls it
-  standard(t, x) {
+  // the calls that need something done, said the usual way -> what the brain calls it; questions are left to the model, with the facts
+  standard(t, x, brain) {
+    const n = t.split(/\s+/).length;
     // take-off is never left to the model, however it is asked for: the runway itself is looked at
-    if (x.onGround && /\b(take ?off|departure|lined up|line up|on (the |a )?runway|ready to (go|roll|depart))\b/.test(t) && /\b(request\w*|ready|want|wanna|need|give|clear(ed|ance)?|waiting|can|could|may|lined up|let|lets|permission|on (the |a )?runway)\b/.test(t) && !/\b(after|how long|when|what number|until|before|behind|cross|route|vacat\w*|landed|push\w*|taxi)\b/.test(t)) return 'readyDep';
-    if (x.onGround && /\b(holding short|hold short|short of (the )?runway|at the holding point|request\w* (to )?line up|line up and wait)\b/.test(t) && !/\b(where|which|how)\b/.test(t)) return 'next';
-    if (/\b(what (are|am|do|should|shall) (we|i)\b.*\b(do|now|next|supposed)|what s next|what now|say (your )?intentions)\b/.test(t)) return 'next';
-    if (x.onGround && /\b(any|is there|are there|anyone|anybody|who)\b.*\b(taxiway|taxi way|our way|my way|our route|my route|taxi)\b/.test(t) && /\b(aircraft|plane|traffic|anyone|anybody|jet|who)\b/.test(t)) return 'onWay';
-    if (/\b(arrival|arriving|arrivals|landing|inbound) (traffic|aircraft|planes?)\b|\b(any|who) .*\b(on final|landing)\b/.test(t)) return 'arrivals';
-    const n = t.split(/\s+/).length; if (n > 20) return null; const q = t.replace(/^(\w+ ){0,2}(approach|departure|tower|ground)\b\s*/, ''), ask = /\b(request(ing)?|want|wanna|need|like|give|get|can|could|may|bring|take|set|ready|have)\b/.test(q), us = /\b(we|us|our|i|me|my|am)\b/.test(q), about = /\b(why do|did you|do you|have you|were you|usually|normally|ever|favou?rite)\b/.test(q);
+    if (x.onGround && /\b(take ?off|departure|lined up|line up|on (the |a )?runway|ready to (go|roll|depart))\b/.test(t) && /\b(request\w*|ready|want|wanna|need|give|clear(ed|ance)?|waiting|can|could|may|lined up|let|lets|permission|on (the |a )?runway)\b/.test(t) && !/\b(after|how long|when|what number|until|before|behind|cross|route|vacat\w*|landed|push\w*|taxi|why|cancel\w*|not ready)\b/.test(t)) return 'readyDep';
+    if (x.onGround && /\b(holding short|hold short|short of (the )?runway|at the holding point|request\w* (to )?line up|line up and wait)\b/.test(t) && !/\b(where|which|how|why)\b/.test(t)) return 'next';
+    if (x.onGround && /\b(what (are|am|do|should|shall) (we|i)\b.*\b(do|now|next|supposed)|what s next|what now)\b/.test(t)) { const a = brain.along(); if (brain.onRwy() || (a && a.left < 120)) return 'next'; }
+    if (x.onGround && /\b(can|could|may|shall) we (go|roll|depart|leave)\b|\b(go|roll) now\b|\blet ?s (go|roll)\b/.test(t)) { const a = brain.along(); if (brain.onRwy() || (a && a.left < 120)) return 'next'; }
+    if (n > 24) return null; const q = t.replace(/^(\w+ ){0,2}(approach|departure|tower|ground)\b\s*/, ''), ask = /\b(request(ing)?|want|wanna|need|like|give|get|can|could|may|bring|take|set|ready|have)\b/.test(q), about = /\b(why do|did you|do you|have you|were you|usually|normally|ever|favou?rite)\b/.test(q);
     if (about && !/\bdid (i|we)\b/.test(q)) return null; const is = (re) => re.test(q);
     if (is(/\b(sick|ill|chest pain|heart attack|unconscious|unresponsive|fainted|bleeding|not breathing|seizure|medical (help|assistance|emergency|attention))\b/) && is(/\b(passengers?|crew|copilot|first officer|captain|someone|somebody|have|need|request|lady|man|child|baby)\b/) && !is(/\?|\bdid you\b/)) return 'medical'; if (is(/\b(low|minimum|short|emergency)\b.*\bfuel\b|\bfuel\b.*\b(low|minimum|emergency)\b/)) return 'fuel';
     if (/^(yes|yeah|yep|affirm|affirmative|negative|no|not|please)\b/.test(q) && n < 9 && this.askPrio) return 'priority';
-    if (is(/\b(are|am) (we|i) (still )?cleared\b|\bwhat (am i|are we) cleared\b|\b(say|confirm|what s|what is|what was|verify)\b.*\b(assigned|my|our) (heading|altitude|clearance|instructions?)\b/)) return 'status';
-    if (is(/\bsay (it |that )?again\b|\brepeat (that|the last|your last)\b/)) return 'sayAgain'; if (is(/\bradio check\b|\bhow do you read\b/)) return 'radio';
-    if (!x.onGround && ask) { if (is(/\b(heading \d|direct|deviat\w*|turn (left|right))/)) return 'heading'; if (is(/\b(climb|descend|descent|higher|lower|flight level|\d{4,5})\b/) && !is(/\b(ils|approach|vectors?)\b/)) return 'level'; }
-    if (n < 15 && is(/\bhow far\b|\bhow many (more )?miles\b|\bmiles to (go|run)\b/) && us) return 'distance'; if (n < 12 && is(/\b(qnh|altimeter)\b/) && !is(/\d{4}/)) return 'qnh';
-    if (n < 12 && is(/\b(what|say|request|current|check|how)\b.*\bwinds?\b|\bwind check\b/)) return 'windCheck'; if (n < 14 && is(/\b(what|request|say|current|latest|get)\b.*\b(weather|atis|metar)\b|\b(which|what) runway\b|\brunway in use\b/)) return 'info';
-    if (n < 14 && is(/\bwhat number\b|\b(am i|are we) number\b|\bhow (long|much longer)\b/) && (us || n < 6)) return 'howLong'; if (n < 12 && is(/\bwhere (am i|are we)\b|\bwhat taxiway\b/)) return 'where';
-    if (x.onGround) { if (n < 14 && is(/\bvacated\b|\bclear of (the )?runway\b/)) return 'arrival'; if (ask && is(/\bcross\b/)) return 'cross'; if (is(/\bnext turn\b|\bwhich way\b/)) return 'nextTurn'; if (is(/\b(holding short|holding point)\b.*\bready\b|\bready\b.*\b(holding short|holding point)\b/)) return 'readyDep'; return null; }
-    if ((ask && is(/\b(vectors?|ils|localizer|visual|rnav|approach)\b/)) || (ask && is(/\bto land\b|\blanding\b/)) || is(/\brequest(ing)? (to )?land/)) return 'vectors';
-    if (is(/\bestablished\b|\b(on|short|mile|miles) final\b/)) return 'land';
-    if (q !== t && n < 16 && !is(/\b(why|what|who|how|when|where|is|are|passenger|problem|sick|fuel)\b/)) return 'contact';   // checking in
+    if (x.onGround) { if (n < 14 && is(/\bvacated\b|\bclear of (the )?runway\b/)) return 'arrival'; if (ask && is(/\bcross\b/)) return 'cross'; if (is(/\b(holding short|holding point)\b.*\bready\b|\bready\b.*\b(holding short|holding point)\b/)) return 'readyDep'; }
+    else { if ((ask && is(/\b(vectors?|ils|localizer|rnav|approach)\b/)) || (ask && is(/\bto land\b|\blanding\b/)) || is(/\brequest(ing)? (to )?land/)) return 'vectors'; if (is(/\bestablished\b|\b(on|short|mile|miles) final\b/)) return 'land'; }
+    if (q !== t && n < 16 && (!x.onGround || brain.f.stn !== 'ground' || brain.f.phase === 'landed') && !is(/\b(why|what|who|how|when|where|is|are|passenger|problem|sick|fuel|thanks|thank)\b/)) return 'contact';   // checking in
     return null;
   }
   // "do you remember...", "did you get that about...": straight from the notes, in his own words turned round
@@ -190,7 +209,7 @@ export class AtcMind {
     return q;
   }
   // repeating what was just said, or "roger" - not every sentence with a number in it
-  readsBack(t, brain) { const p = brain.f.pending; return !!p && !!t && !/\b(give (us|me)|request\w*|can we|could we|may we|instead|what about|how about|rather|prefer|want)\b/.test(t) && !/\b(how|what|why|who|when|did|do you|are you)\b/.test(t) && t.split(/\s+/).length < 22 && (p.keys.some((k) => new RegExp(k.src).test(t)) || /\b(wilco|roger|copied|copy)\b/.test(t) || (/\b\d{2,5}\b/.test(t.replace(brain.f.cs?.num || '#', '')) && /\b(heading|descend\w*|climb\w*|maintain\w*|runway|squawk|cleared|taxi|via|hold|short|cross|contact|speed|knots|level|left|right|altimeter|qnh)\b/.test(t) && t.split(/\s+/).length < 18)); }
+  readsBack(t, brain) { const p = brain.f.pending; return !!p && !!t && !/\bdegrees (more|left|right|to)\b|\b(left|right) \d{1,2} degrees\b|\bmore (left|right|degrees)\b/.test(t) && !/\b(give (us|me)|request\w*|can we|could we|may we|instead|what about|how about|rather|prefer|want)\b/.test(t) && !/\b(how|what|why|who|when|did|do you|are you)\b/.test(t) && t.split(/\s+/).length < 22 && (p.keys.some((k) => new RegExp(k.src).test(t)) || /\b(wilco|roger|copied|copy)\b/.test(t) || (/\b\d{2,5}\b/.test(t.replace(brain.f.cs?.num || '#', '')) && /\b(heading|descend\w*|climb\w*|maintain\w*|runway|squawk|cleared|taxi|via|hold|short|cross|contact|speed|knots|level|left|right|altimeter|qnh)\b/.test(t) && t.split(/\s+/).length < 18)); }
   // what you tell him about the flight is worth keeping
   note(text, sure = false) { if (sure || /\b(sick|ill|pain|doctor|medical|fuel|hurry|late|delay|broken|leak|problem|passenger|crew|name|birthday|wife|son|daughter|first time)\b/i.test(text) && !/\?\s*$/.test(text)) { this.facts.push(text.trim().slice(0, 100)); if (this.facts.length > 6) this.facts.shift(); } }
   // a sentence that gives a clearance, or names a runway or taxiway that is not here, is not spoken
@@ -205,37 +224,64 @@ export class AtcMind {
   }
 
   // the pilot's call -> { say }, or null for "no answer needed"; throws when the model cannot answer (the caller falls back)
-  // The controller is the model: what he says is said by it. What is decided (who may go where) comes from the live picture; the
-  // model gets that as a DECISION and answers in its own words. Its words are used if they carry the same decision, else the plain one.
+  // The controller is the model: what he says is said by it. What he wants done is done first, for real, in the live picture; the
+  // model gets the outcome as a DECISION, the answers to his questions as FACTS, and talks to him. What it says goes on the air if
+  // it carries the same decision and invents nothing; else it is thought over once more, else the decision is said plainly.
   async ask(text, stn, brain, getCtx, live = null) {
     const n = this.turns = (this.turns || 0), r = await this.decide(text, stn, brain, getCtx, live); if (!r?.say || r.ai || r.raw) return r;
-    return this.voice(text, r.say, stn, brain, getCtx(), this.turns > n);
+    return this.voice(text, r.say, stn, brain, getCtx(), this.turns > n, r.know || []);
   }
-  async voice(text, say, stn, brain, x, again = false) {
-    const D = digits(plain(say)), cs = brain.f.cs?.say || '', name = brain.f.cs?.display, log = brain.f.mem?.log || [];
+  recent(brain, k = 5) { return (brain.f.mem?.log || []).filter((e) => e.who === 'You').slice(-k).map((e) => e.text); }
+  async voice(text, say, stn, brain, x, again = false, know = []) {
+    const D = digits(plain(say)), cs = brain.f.cs?.say || '', name = brain.f.cs?.display, log = brain.f.mem?.log || [], bare = name ? D.replace(new RegExp('^' + digits(plain(cs)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',? *', 'i'), '') : D;
     try {
-      if (text && log.length) log.at(-1).ai = true;
-      const o = await this.think(text, this.sheet(brain, stn, x), { ground: x.onGround, log: text ? log : [...log, { n: log.at(-1)?.n || 0 }], timeout: 9000, again, tail: `\nDECISION: ${name ? D.replace(new RegExp('^' + digits(plain(cs)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',? *', 'i'), '') : D}` });
-      const q = String(o.reply || '').trim(); if (q && same(say, q, cs)) return { say: q, ai: true, o };
-      console.info('atc: plain words used', { D, q });
+      if (text && log.length) log.at(-1).ai = true; const screen = this.sheet(brain, stn, x), known = nums([D, text, screen, name, ...know, ...log.map((e) => e.text)].map(digits).join('\n').replace(/\n/g, ' ; '));
+      for (let k = 0; k < 2; k++) {
+        const o = await this.think(text, screen, { ground: x.onGround, log: text ? log : [...log, { n: log.at(-1)?.n || 0 }], timeout: 9000, again: again || k > 0, know: k ? [] : know, tail: `\nDECISION: ${bare}${k ? '\n(You left something of it out or added to it. Say it again to him, complete.)' : ''}` });
+        const q = String(o.reply || '').trim(); if (q && same(say, q, cs) && !ROLE.test(q) && nums(digits(q)).every((m) => known.some((v) => v.includes(m)))) return { say: q, ai: true, o };
+        console.info('atc: said again', { D, q }); if (o.ms > 3500 || (x.onGround && x.v > 60) || !text) break;
+      }
     } catch (e) { console.warn('atc ai', e); }
     return { say };
   }
+  // what he wants done, everything in the call, done now -> what came of it
+  wants(text, t, stn, brain, x, getCtx) {
+    const out = [], run = (r) => { if (r?.say) out.push(r.say); return r; }, P = parse(t, brain, x), S1 = this.plainly(t, brain, x), skip = P.some(([k]) => ['route', 'intersection', 'cancelGo', 'waitHere'].includes(k));
+    for (const a of S1) { if (skip && ['taxi', 'takeoff'].includes(a.do)) continue; if (brain.f.pending) brain.accept(brain.f.pending); run(brain.handle(DO[a.do][1](a.arg || ''), stn, getCtx())); }
+    for (const [k, q] of P) { if (k === 'goFirst' && S1.length) { run(brain.as(k, q, stn, getCtx())); continue; } if (S1.some((a) => a.do === 'change_runway') && ['turn', 'visual'].includes(k)) continue; run(brain.as(k, q, stn, getCtx())); }
+    if (!out.length) { this.askPrio = brain.f.askPrio; brain.c = x; const s = this.standard(t, x, brain); if (s === 'medical' || s === 'fuel') this.note(text, true); if (s) run(brain.as(s, text, stn, getCtx())); }
+    return out;
+  }
+  join(out, cs) { return out.map((q, i) => (i && q.startsWith(cs) ? q.slice(cs.length).replace(/^[, ]+/, '').replace(/^./, (c) => c.toUpperCase()) : q)).join(' '); }
   async decide(text, stn, brain, getCtx, live = null) {
     this.facts = (brain.f.mem ||= { n: 0, log: [] }).facts ||= []; const t = understand(text) || ''; const cs0 = brain.rename(text); if (cs0?.changed) this.given.push(`The pilot's callsign is now ${brain.f.cs.display}, call him that.`); if (cs0?.say) return cs0; brain.name(t);   // (a callsign if you give one; you need not)
-    brain.late(t); if (this.readsBack(t, brain) && brain.isReadback(t, stn)) return brain.handle(text, stn, getCtx());   // read-backs are checked, not interpreted
-    if (URGENT.test(t) || FIRE.test(text.toLowerCase())) return { ...brain.handle(URGENT.test(t) ? text : 'mayday', stn, getCtx()), raw: true };
+    const x = getCtx(), cs = brain.f.cs.say; brain.f.stn = stn; brain.c = x;
+    if (MAYDAY.test(t) && !/\b(cancel\w*|over|no longer|not an?)\b/.test(t)) { this.note(text, true); return { ...brain.as('mayday', text, stn, x), raw: true }; }
+    if (URGENT.test(t)) return { ...brain.handle(text, stn, x), raw: true };
+    if (FIRE.test(text.toLowerCase())) { this.note(text, true); return { ...brain.as('mayday', text, stn, x), raw: true }; }
+    if (/^(\w+ )?(say again|say that again|repeat( that)?|come again)\b/.test(t.replace(brain.f.cs.display.toLowerCase(), '').trim()) && t.split(' ').length < 9) { const l = this.recent(brain, 1)[0]; if (l) return { say: digits(l), ai: true, raw: true }; }
+    brain.late(t); if (this.readsBack(t, brain) && brain.isReadback(t, stn)) return brain.handle(text, stn, x);   // read-backs are checked, not interpreted
     if (/^(ok |okay |and |alright )*(roger|wilco|copy|copied|understood|will do|standing by|affirm|affirmative)( that| sir)?( [a-z]+ \d+)?( thanks| thank you)?$/.test(t)) return null;   // nothing to answer
     if (/^(ok |okay |and )*(roger|wilco|copy|copied)\b/.test(t) && t.split(' ').length < 22 && !/\b(what|why|when|where|who|how|request|can|could|want|need|like|ready (for|to)|problem|passenger|fuel|sick|please)\b/.test(t)) return null;
     if (/^holding position\b/.test(t)) return null;
-    const x = getCtx(), sure = this.plainly(t, brain, x); if (!sure.length) { this.askPrio = brain.f.askPrio; const s = this.standard(t, x); if (s === 'medical' || s === 'fuel') this.note(text, true); if (s) return brain.as(s, text, stn, x); const k = this.recall(t, brain.f.cs.say); if (k) return { say: k }; } const log = brain.f.mem?.log || []; if (!sure.length && log.length) log.at(-1).ai = true; const screen = sure.length ? '' : this.sheet(brain, stn, x), known = screen + '\n' + log.map((e) => e.text).join('\n') + '\n' + this.facts.join('\n') + '\n' + brain.f.cs.display + '\n' + t; let sent = 0; const spoken = [];
-    // each sentence goes on the air as soon as it is finished and found safe, while he thinks of the next
-    const onText = live && ((text) => { const raw = text.trimStart(); if (raw[0] === '#') return; for (;;) { const m = /^\s*\S[\s\S]*?[.!?]+(?=\s)/.exec(raw.slice(sent)) || (!sent && /^\s*\S[^.!?]{12,}?,(?=\s)/.exec(raw)); if (!m) return; sent += m[0].length; const q = this.safe(m[0].trim(), known); if (q) { spoken.push(q); live(q); } } });
-    const o = sure.length ? { actions: sure, reply: '' } : await (this.turns++, this.think(text, screen, { ground: x.onGround, onText, log })), out = [], cs = brain.f.cs.say; this.note(text);
-    for (const a of o.actions) { if (a.do === 'ask_runway') { out.push(`${cs}, say the runway you would like.`); continue; } if (brain.f.pending) brain.accept(brain.f.pending); const r = a.do === 'approach' || a.do === 'land' ? brain.as(a.do === 'land' && stn === 'tower' ? 'land' : 'vectors', text, stn, getCtx()) : brain.handle(DO[a.do][1](a.arg || ''), stn, getCtx()); if (r?.say) out.push(r.say); }
-    if (sure.length && /\b(weather|atis|metar)\b/.test(t)) { const w = brain.f.pending, r = brain.run(() => brain.as('info', text, stn, getCtx())); brain.f.pending = w; if (r?.say) out.push(r.say); }   // both in one call
-    const own = o.reply && this.safe(onText ? o.reply.slice(sent).trim() : o.reply, known); if (own) { if (spoken.length) { spoken.push(own); live(own); } else out.push(own); }
-    if (spoken.length) return { say: spoken.join(' '), o, live: true, ai: true }; if (!out.length) { const w = brain.as('next', text, stn, getCtx()); out.push(w?.say || `${cs}, say again.`); }
-    return { say: out.map((q, i) => (i && q.startsWith(cs) ? q.slice(cs.length).replace(/^[, ]+/, '').replace(/^./, (c) => c.toUpperCase()) : q)).join(' '), o, ai: !!own && !o.actions.length };
+    const done = this.wants(text, t, stn, brain, x, getCtx), know = facts(t, brain, stn, x); if (done.length) return { say: this.join(done, cs), know };
+    const log = brain.f.mem?.log || [], old = this.recent(brain); if (log.length) log.at(-1).ai = true; this.note(text); const screen = this.sheet(brain, stn, x), known = [screen, text, ...know, ...log.map((e) => e.text), brain.f.cs.display].map(digits).join('\n');
+    for (let k = 0; k < 2; k++) {
+      // each sentence goes on the air as soon as it is finished and found safe, while he thinks of the next
+      const spoken = []; let sent = 0; const fresh = (q) => !old.some((p) => alike(p, q, cs));
+      const onText = live && ((text) => { const raw = text.trimStart(); if (raw[0] === '#') return; for (;;) { const m = /^\s*\S[\s\S]*?[.!?]+(?=\s)/.exec(raw.slice(sent)); if (!m) return; const q = this.safe(m[0].trim(), known); if (!spoken.length && (!q || !fresh(q))) return; sent += m[0].length; if (q) { spoken.push(q); live(q); } } });
+      this.turns++; const o = await this.think(text, screen, { ground: x.onGround, onText, log, know: k ? [] : know, again: k > 0, tail: k ? (this.nudge || '') : '' }), out = [];
+      for (const a of o.actions) {   // he understood a wish: it is done now, then he talks about it
+        if (a.do === 'ask_runway') { out.push(`${cs}, say the runway you would like.`); continue; } if (brain.f.pending) brain.accept(brain.f.pending); const [, call, h] = DO[a.do], q = call(a.arg || '');
+        const r = h ? brain.as(h, q, stn, getCtx()) : a.do === 'approach' || a.do === 'land' ? brain.as(a.do === 'land' && stn === 'tower' ? 'land' : 'vectors', text, stn, getCtx()) : a.do === 'takeoff' ? brain.as('next', q, stn, getCtx()) : brain.handle(q, stn, getCtx()); if (r?.say) out.push(r.say);
+      }
+      if (out.length) return { say: this.join(out, cs), o, know };
+      const own = o.reply && this.safe(onText ? o.reply.slice(sent).trim() : o.reply, known);
+      if (spoken.length) { if (own) { spoken.push(own); live(own); } return { say: spoken.join(' '), o, live: true, ai: true }; }
+      if (own && (fresh(own) || k)) return { say: own, o, ai: true };
+      this.nudge = own ? '\n(You already said that. He still wants an answer: say something new that helps him.)' : '\n(That was a clearance in words, or something that is not on the screen. If he wants something done answer with #, else answer him without it.)';
+    }
+    // twice nothing that can be said: the facts themselves, or an honest question
+    const f0 = know.find((q) => !q.startsWith('You know')); return { say: f0 ? `${cs}, ${f0.replace(/^[^:]+: /, '')}.` : `${cs}, ${plain(brain.nowFull())}. What do you need?`, know, raw: true };
   }
 }

@@ -5,7 +5,7 @@
 // edges between, holding points), stands / gates, the session's runway flow and the radio names and frequencies.
 // Units: metres. Planar frame: E (east), N (north) from the airport reference point. In three.js: x = E, z = -N, y = up.
 import KJFK from './apt/kjfk-data.js';
-import { STATION } from './apt/jfk-station.js';
+import { STATION, placeStation } from './apt/jfk-station.js';
 import WSSS from './apt/wsss-data.js';
 // which airport: ?apt=WSSS in the address, else the last one picked in the Airport menu (kept in this browser), else JFK
 // key, name, state / country, roughly how far the geoid lies above the ellipsoid there (m; the photo scenery's heights)
@@ -20,6 +20,11 @@ export let APT = (() => {
   let q = ''; try { q = (new URLSearchParams(location.search).get('apt') || localStorage.getItem('a320-apt') || '').toUpperCase(); } catch (e) { /* no storage */ }
   return AIRPORTS.some(([k]) => k === q) ? q : 'KJFK';
 })();
+// the gate picked in the menu, for that airport only: { apt, stand }
+let choice = null; try { const s = new URLSearchParams(location.search).get('stand'); if (s) choice = { apt: APT, stand: s }; } catch (e) { /* none */ }
+export const chooseStand = (apt, stand) => { choice = stand ? { apt, stand } : null; };
+// the gate chosen for the airport that is already loaded (before anything is built from it)
+export const settleStand = () => { if (choice?.apt === APT && STANDS.some((s) => s.id === choice.stand)) { OWN_STAND = A.OWN_STAND = choice.stand; for (const fn of listeners) fn(); } };
 export const FT = 0.3048;
 // metres per degree at the latitude itself (WGS84): the US airports, whose data was made with the same
 const enWgs = (o) => { const f = (o.lat * Math.PI) / 180, KY = 111132.92 - 559.82 * Math.cos(2 * f) + 1.175 * Math.cos(4 * f), KX = 111412.84 * Math.cos(f) - 93.5 * Math.cos(3 * f) + 0.118 * Math.cos(5 * f); return (lat, lon) => [(lon - o.lon) * KX, (lat - o.lat) * KY]; };
@@ -205,7 +210,7 @@ function delhi() {
     freq: { ground: '121.8', tower: '118.7', departure: '126.35' }, voices: 'in', fixes: ['PARVA', 'SIPRA', 'BUBIM', 'NIKAS', 'GUDUM', 'LUMAN', 'AKBAN', 'TELAP', 'RIDAV', 'OSKAN', 'MOLAD', 'KAMRI'],
     flows: { west: { wind: [250, 310], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [60, 130], atis: ['Papa', 'Quebec', 'Romeo'] } } };
   const APRONS = [[-1720, -90, 140, 640], [1810, 2500, 40, 205]].map(([e0, e1, n0, n1]) => [[e0, n0], [e1, n0], [e1, n1], [e0, n1]]);
-  return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3, OWN_STAND: '12', NET, TAXI_RULES, EW, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS, holdNear: 150 };
+  return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3, OWN_STAND: '12', HOME_STAND: '12', NET, TAXI_RULES, EW, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS, holdNear: 150 };
 }
 
 // ================================================================== New York John F. Kennedy International (KJFK / JFK)
@@ -218,7 +223,7 @@ function kennedy() {
   const PLACE = { icao: 'KJFK', name: 'Kennedy', city: 'New York', elev: 13, style: 'us', gate: 'gate', ground: 'Kennedy Ground', tower: 'Kennedy Tower', departure: 'New York Departure',
     freq: { ground: '121.9', tower: '119.1', departure: '135.9' }, voices: 'us', sid: 'Kennedy', hello: 'good day', fixes: ['MERIT', 'BETTE', 'COATE', 'DEEZZ', 'GREKI', 'HAPIE', 'SKORR', 'RNGRR', 'WAVEY', 'DIXIE', 'BDR', 'GAYEL'],
     flows: { west: { wind: [280, 330], atis: ['Kilo', 'Lima', 'Mike'] }, east: { wind: [100, 150], atis: ['Papa', 'Quebec', 'Romeo'] } } };
-  return fromFlightGear(KJFK, { PLACE, dep: { west: '31L', east: '13R' }, arr: { west: '31R', east: '13L' }, own: (s) => s.term === 'T5' && s.num === '17', ownTerm: 'T5', pave: STATION.pave });
+  return fromFlightGear(KJFK, { PLACE, dep: { west: '31L', east: '13R' }, arr: { west: '31R', east: '13L' }, own: (s) => s.term === 'T5' && s.num === '17', ownTerm: 'T5' });
 }
 
 // ================================================================== Singapore Changi (WSSS / SIN)
@@ -283,13 +288,12 @@ function fromFlightGear(D, cfg) {
     }
   }
   const own = STANDS.find(cfg.own) || STANDS.find((s) => s.term === cfg.ownTerm) || STANDS[0];
-  if (cfg.pave) APRONS.push(...cfg.pave);   // the ground station's yard and road
-  return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3: null, OWN_STAND: own.id, NET, TAXI_RULES: { west: { dep: null, arr: null }, east: { dep: null, arr: null } }, EW: new Set(),
+  return { ORIGIN, toEN, FLOW, DEP, ARR, RWY, STANDS, T3: null, OWN_STAND: own.id, HOME_STAND: own.id, NET, TAXI_RULES: { west: { dep: null, arr: null }, east: { dep: null, arr: null } }, EW: new Set(),
     BOUNDARY: D.fence, ROADS: [], BUILDINGS: null, PLACE, APRONS, holdNear: 700, TERMINAL: cfg.terminal || null };
 }
 
 let A, EW;
-export let ORIGIN, toEN, FLOW, DEP, ARR, RUNWAYS, STANDS, T3, OWN_STAND, NET, TAXI_RULES, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS, TERMINAL;
+export let ORIGIN, toEN, FLOW, DEP, ARR, RUNWAYS, STANDS, T3, HOME_STAND, OWN_STAND, NET, TAXI_RULES, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS, TERMINAL;
 const listeners = [];
 // fn() now, and again whenever another airport takes over (in the order the modules asked)
 export function onAirport(fn) { listeners.push(fn); fn(); }
@@ -298,9 +302,10 @@ const own = new Set(['KJFK', 'WSSS', 'VIDP']);
 export const airportData = (k) => (own.has(k) ? Promise.resolve(null) : import(`./apt/${k.toLowerCase()}.js`).then((m) => m.default));
 // make this airport the one everything is about. D: its data (airportData); end: the runway you mean to land on
 export function useAirport(k, D = null, end = null) {
-  A = k === 'VIDP' ? delhi() : k === 'WSSS' ? changi() : k === 'KJFK' ? kennedy() : american(D, end); APT = k; EW = A.EW;
+  A = k === 'VIDP' ? delhi() : k === 'WSSS' ? changi() : k === 'KJFK' ? kennedy() : american(D, end); APT = k; EW = A.EW; { const c = choice; if (c && c.apt === k && A.STANDS.some((s) => s.id === c.stand)) A.OWN_STAND = c.stand; }
+  if (placeStation(k)) A.APRONS.push(...STATION.pave);   // the ground station: its yard and road are pavement like the rest
   if (end && own.has(k)) { const r = A.RWY.find((x) => rwKey(x.le) === rwKey(end) || rwKey(x.he) === rwKey(end)); if (r) A.ARR = [rwKey(r.le) === rwKey(end) ? r.le : r.he]; }
-  ({ ORIGIN, toEN, FLOW, DEP, ARR, RWY: RUNWAYS, STANDS, T3, OWN_STAND, NET, TAXI_RULES, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS } = A); TERMINAL = A.TERMINAL || null;
+  ({ ORIGIN, toEN, FLOW, DEP, ARR, RWY: RUNWAYS, STANDS, T3, HOME_STAND, OWN_STAND, NET, TAXI_RULES, BOUNDARY, ROADS, BUILDINGS, PLACE, APRONS } = A); TERMINAL = A.TERMINAL || null;
   for (const fn of listeners) fn();
 }
 function rwKey(e) { return String(e).replace(/^0+/, ''); }   // '04L' and '4L' are the same runway end

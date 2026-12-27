@@ -52,7 +52,7 @@ export class Walker {
   constructor(world, obs) { this.world = world; this.obs = obs || new Obstacles(world); this.v = [0, 0]; this.ph = 0; this.step = 0; this.eye = EYE; }
   // where you step out: ahead of the right wing (the jet bridge is on the left), looking at the aircraft
   start(p) {
-    if (APT === 'KJFK') { const { p: a, look: l } = STATION.start; this.obs.ready(); p.e = a[0]; p.n = a[1]; p.yaw = (Math.atan2(l[0] - a[0], l[1] - a[1]) * 180) / Math.PI; p.pitch = -3; this.v = [0, 0]; return; }   // at JFK: at the ground station
+    if (STATION.here) { const { p: a, look: l } = STATION.start; this.obs.ready(); p.e = a[0]; p.n = a[1]; p.yaw = (Math.atan2(l[0] - a[0], l[1] - a[1]) * 180) / Math.PI; p.pitch = -3; this.v = [0, 0]; return; }   // at JFK: at the ground station
     this.obs.ready(); const P = this.world.pose, h = (P.hdg * Math.PI) / 180, W = (r, f) => [P.e + Math.cos(h) * r + Math.sin(h) * f, P.n - Math.sin(h) * r + Math.cos(h) * f]; let at = null;
     for (let k = 0; k < 40 && !at; k++) { const q = W(12 + (k % 8) * 0.9, 8 - Math.floor(k / 8) * 3); if (!this.obs.round(q[0], q[1], 0.6)) at = q; } at ??= W(13, 12);
     p.e = at[0]; p.n = at[1]; const t = W(0, -12); p.yaw = (Math.atan2(t[0] - p.e, t[1] - p.n) * 180) / Math.PI; p.pitch = 4; this.v = [0, 0];

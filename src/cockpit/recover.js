@@ -20,7 +20,7 @@ export class Recover {
     write(sessionStorage, LOG, L); write(localStorage, LOG, L); try { this.systems.atc?.mind?.unload(); } catch { /* gone already */ } try { this.keep(); } catch (e) { console.error('keeping the flight', e); }
     const often = gpuLosses() > 3, d = document.createElement('div'); d.style.cssText = 'position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#1b2027;color:#e8edf2;font:500 15px system-ui;text-align:center';
     d.innerHTML = `<b style="font-size:20px">The graphics stopped</b><span>${often ? 'This keeps happening. Quit Chrome completely (Cmd+Q), open it again, then load the cockpit.' : 'Your flight is saved. Putting you back now.'}</span>`; document.body.appendChild(d);
-    if (!often) setTimeout(() => { const u = new URL(location.href); u.searchParams.set('apt', APT); location.replace(u.toString()); }, 1800);
+    if (!often) setTimeout(() => { const u = new URL(location.href); u.searchParams.set('apt', APT); u.searchParams.set('fly', '1'); location.replace(u.toString()); }, 1800);
   }
   keep() {
     const { own, sim, systems } = this, fm = own.fm, I = fm.info(), S = systems.s, C = {};
@@ -30,7 +30,7 @@ export class Recover {
   // after the page has loaded itself again
   back() {
     const b = read(sessionStorage, KEY); try { sessionStorage.removeItem(KEY); } catch { /* none */ } if (!b || b.apt !== APT || Date.now() - b.t > FRESH) return false;
-    const { own, sim, systems } = this, fm = own.fm, S = systems.s; own.resetTo(b.ground ? 'gate' : 'final');
+    this.restored = true; const { own, sim, systems } = this, fm = own.fm, S = systems.s; own.resetTo(b.ground ? 'gate' : 'final');
     applyPreset(sim, systems, b.run ? 'running' : 'cold');
     for (const [id, v] of Object.entries(b.C)) { const c = sim.get(id); if (c) c.value = v; }
     if (b.vhf && S.rmp?.[0]?.freq) S.rmp[0].freq.VHF1 = b.vhf;

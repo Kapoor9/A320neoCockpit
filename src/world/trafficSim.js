@@ -57,12 +57,14 @@ onAirport(() => { ends = endsOf(); alongRwy = alongOf(); standOf = new Map(STAND
 // where a departure can enter a runway: the junctions in its first 900 m, else (JFK 31L / 13R: the mapped taxiways start
 // further along) the first ones there are, with at least 2000 m left ahead
 export const entries = (E) => { const L = rwyNodes[E.r.id].map((n) => ({ id: n.id, along: (n.s - E.sStart) * E.dir })).filter((g) => g.along > -130 && E.r.len - g.along > 2000), m = Math.min(...L.map((g) => g.along)), top = Math.max(900, Math.min(m, 1500) + 120); return L.filter((g) => g.along < top).map((g) => ({ id: g.id, cost: Math.max(0, g.along) * 1.6 })); };
+// a taxiway you asked for counts as shorter than it is, one to keep off as longer
+const bias = (e, like, avoid) => { const n = String(e.name || '').replace(/ ?\d+$/, ''); return like?.includes(n) ? 0.3 : avoid?.includes(n) ? 8 : 1; };
 // shortest route by edges and directions (so that no turn is sharper than an aircraft can make)
 // block(edge, from): true = may not be used in that direction. start: heading on entry (or null)
-export function findRoute(from, goals, { h0 = null, block = null, maxTurn = 118 } = {}) {
+export function findRoute(from, goals, { h0 = null, block = null, maxTurn = 118, like = null, avoid = null } = {}) {
   const E = NET.edges, N = NET.nodes, D = new Map(), prev = new Map(), open = new Map(); const goal = new Map(goals.map((g) => [g.id, g.cost || 0]));
   const key = (e, f) => e * 2 + (E[e].a === f ? 0 : 1); let done = null, dc = Infinity;
-  const relax = (ei, f, c, pk) => { const e = E[ei]; if (alongRwy[ei] || e.kind === 'stand') return; if (block && block(ei, f)) return; const k = key(ei, f), w = c + e.len * (e.kind === 'cross' ? 1.5 : 1) + (e.runway && e.kind !== 'cross' ? 30 : 0); if (w < (D.get(k) ?? Infinity)) { D.set(k, w); prev.set(k, pk); open.set(k, w); } };
+  const relax = (ei, f, c, pk) => { const e = E[ei]; if (alongRwy[ei] || e.kind === 'stand') return; if (block && block(ei, f)) return; const k = key(ei, f), w = c + e.len * (e.kind === 'cross' ? 1.5 : 1) * (like || avoid ? bias(e, like, avoid) : 1) + (e.runway && e.kind !== 'cross' ? 30 : 0); if (w < (D.get(k) ?? Infinity)) { D.set(k, w); prev.set(k, pk); open.set(k, w); } };
   for (const ei of N[from].edges) { if (h0 != null && Math.abs(angDiff(h0, dirOf(E[ei], from)[0])) > maxTurn) continue; relax(ei, from, 0, -1); }
   while (open.size) {
     let k = -1, c = Infinity; for (const [q, w] of open) if (w < c) { c = w; k = q; } open.delete(k); if (c >= dc) break;
@@ -79,11 +81,21 @@ export class TrafficSim {
   constructor({ n = 12, busy = [] } = {}) {
     this.N = n; this.t = 0; this.uid = 0; this.ac = []; this.busy = new Set([OWN_STAND, ...busy]); this.own = null; this.lastDep = {}; this.lastArr = {}; this.yields = new Map(); this.stats = { dep: 0, arr: 0, goAround: 0, removed: 0 };
     this.on = null;         // (event, aircraft, detail): the controller's radio (src/audio/control.js) speaks each decision as it is taken
+    this.shut = new Map();  // runway id -> until when (sim time) the controller keeps everybody else off it
     this.ownRes = null;     // id of the runway you have been cleared onto (line up, take-off, landing, crossing): nobody else gets it
     for (let i = 0; i < 5; i++) this.addParked(i < 2 ? rr(2, 25) : rr(60, 300));
     this.nextArr = 1; this.addArrival(5200); this.nextArr = rr(110, 160);
   }
   tell(ev, a, x = null) { if (this.on) { try { this.on(ev, a, x); } catch (e) { console.warn('atc', e); } } }
+  // ------------------------------------------------------------------ the controller's orders (src/audio/atcDesk.js): what he says, the traffic does
+  // stop where you are for so many seconds (0: carry on)
+  order(a, sec) { a.hold = sec > 0 ? this.t + sec : 0; if (a.state === 'parked') a.wait = Math.max(a.wait || 0, sec); return ['parked', 'push', 'start', 'taxi', 'taxiIn'].includes(a.state); }
+  held(a) { return a.hold > this.t; }
+  // an arrival is sent around: from far out it simply turns away
+  breakOff(a) { if (a.state !== 'final' || a.d < 700) return false; this.goAround(a, 'atc'); return true; }
+  // a runway kept for one aircraft: nobody else lines up, crosses or lands on it, and no new arrival is taken
+  close(id, sec) { if (sec > 0) this.shut.set(id, Math.max(this.shut.get(id) || 0, this.t + sec)); else this.shut.delete(id); }
+  isShut(id) { return (this.shut.get(id) || -1) > this.t; }
   slot() { const u = new Set(this.ac.map((a) => a.slot)); for (let i = 0; i < this.N; i++) if (!u.has(i)) return i; return -1; }
   mk(o) { const a = { id: ++this.uid, slot: this.slot(), v: 0, alt: 0, pitch: 0, stuck: 0, ...o }; this.ac.push(a); return a; }
   standFree(s) { return !this.busy.has(s.id) && !this.ac.some((a) => a.stand === s.id) && (APT !== 'VIDP' || s.term === 'T3'); }
@@ -114,7 +126,7 @@ export class TrafficSim {
     return { R, E, push, pts: [back, lane, ...pts.slice(1)] };
   }
   addArrival(D0 = 15500) {
-    if (this.ac.length >= this.N) return null; const end = pick(ARR), E = runwayEnd(end); const thr = E.r.P(E.sThr, 0), dir = [E.r.u[0] * E.dir, E.r.u[1] * E.dir];
+    if (this.ac.length >= this.N) return null; const end = pick(ARR), E = runwayEnd(end); if (this.isShut(E.r.id)) return null; const thr = E.r.P(E.sThr, 0), dir = [E.r.u[0] * E.dir, E.r.u[1] * E.dir];
     for (const o of this.ac) if (o.state === 'final' && o.E.r === E.r && Math.abs(o.d - D0) < 9000) return null;
     const u = this.ownArr; if (u && u.r === E.r.id && u.run > D0 - 9000 && u.run < D0 + 14000) return null;   // your place in the landing order: nobody is put just in front of you or on your tail
     const a = this.mk({ kind: 'arr', state: 'final', E, thr, dir, d: D0, v: 72, hdg: E.hdg, pitch: 2.5, ownRwy: E.r.id }); a.m = [thr[0] - dir[0] * D0, thr[1] - dir[1] * D0]; a.alt = D0 * Math.tan(3 * RAD); this.tell('final', a); return a;
@@ -134,7 +146,7 @@ export class TrafficSim {
 
   // ------------------------------------------------------------------ runways
   // who is on (or about to touch) a runway. km: how close an arrival may be
-  busyRwy(r, me, arr = 0) { return (this.ownRes === r.id ? 'you' : this.busyOwn(r)) || this.busyAc(r, me, arr); }
+  busyRwy(r, me, arr = 0) { if (this.isShut(r.id) && me && me.lock !== r.id && !me.lockX?.includes(r.id)) return 'atc'; return (this.ownRes === r.id ? 'you' : this.busyOwn(r)) || this.busyAc(r, me, arr); }
   busyOwn(r) {
     const zone = HOLD(r) - 12, u = this.own;
     if (u) { if (onStrip(r, u.p, zone) && u.alt < 120 && !u.gate) return 'you';
@@ -187,7 +199,7 @@ export class TrafficSim {
   curveSpeed(a, vmax) { let v = vmax; for (const q of [0, 8, 18, 32, 50]) { const s = a.s + q; if (s + 10 > a.path.len) break; const k = Math.abs(angDiff(a.path.hdg(Math.max(0, s - 5)), a.path.hdg(s + 10))) * RAD / 15; if (k > 0.002) v = Math.min(v, Math.sqrt(Math.max(3.2, 0.75 / k)) + q * 0.09); } return v; }
   taxi(a, dt, vmax) {
     let v = this.curveSpeed(a, vmax), why = null; const stopIn = (d, w) => { const x = d <= 1.5 ? 0 : Math.sqrt(2 * 0.7 * d) * 0.85; if (x < v) { v = x; why = w; } };
-    a.holding = false;
+    a.holding = false; if (this.held(a)) stopIn(0, 'atc');
     if (a.holdS != null && !a.cleared) { stopIn(a.holdS - a.s, 'runway'); if (a.holdS - a.s < 4) a.holding = true; }
     for (const c of a.cross || []) { if (a.s > (a.holdS != null ? Math.min(c.clear, a.holdS - 8) : c.clear) && c.ok) { c.ok = 'done'; a.lockX = null; } if (c.ok) continue; const d = c.hold - a.s; if (d < -30) { c.ok = 'done'; continue; }
       if (d < 60 && !a.lockX && !(a.lock && !c.rs.some((r) => r.id === a.lock)) && !c.rs.some((r) => this.busyRwy(r, a, 5500))) { const [free] = this.ahead(a, Math.min(240, c.clear - a.s + 30)); if (free > c.clear - a.s) { if (!c.said) { c.said = true; this.tell('cross', a, c.r); } c.ok = true; a.lockX = c.rs.map((r) => r.id); continue; } } stopIn(d, 'crossing'); if (d < 6) a.holding = true; break; }
@@ -195,7 +207,7 @@ export class TrafficSim {
     if (!(a.push > 0)) { const [gw, w2] = this.giveWay(a); if (gw < Infinity) stopIn(gw, w2); }
     if (a.state === 'taxiIn') stopIn(a.path.len - a.s + 1.2, 'gate');
     a.why = why; this.roll(a, dt, v);
-    a.stuck = a.v < 0.1 && why && why !== 'runway' && why !== 'crossing' && why !== 'gate' && why !== 'you' ? a.stuck + dt : 0;
+    a.stuck = a.v < 0.1 && why && why !== 'runway' && why !== 'crossing' && why !== 'gate' && why !== 'you' && why !== 'atc' ? a.stuck + dt : 0;
     if (a.push > 0) a.push -= dt;
     if (a.stuck > 45) { for (const [k, y] of this.yields) if (y.loser === a.id && k.split('|').includes(String(a.id))) y.loser = +k.split('|').find((x) => +x !== a.id); if (a.stuck > 70 && a.stuck < 70 + dt * 1.5) a.push = 12; if (a.stuck > 150 && (!this.own || dist(a.m, this.own.p) > 700)) { a.state = 'done'; this.stats.removed++; } }
   }
@@ -219,7 +231,7 @@ export class TrafficSim {
         a.E = P.E; a.ownRwy = P.E.r.id; a.pushPath = P.push; a.ps = 0; a.state = 'push'; const R = P.R;
         this.setRoute(a, R, P.pts); a.s = 0; const r = a.E.r; let h = a.path.len; while (h > 0 && Math.abs(r.S(a.path.at(h))[1]) < HOLD(r)) h -= 4; a.holdS = h; a.cleared = false; a.pause = 8; this.tell('push', a); break; }
       case 'push': {   // the tail leads: main wheels along the push line, towed at walking pace
-        if (a.pause > 0) { a.pause -= dt; break; }
+        if (this.held(a)) { a.v = 0; break; } if (a.pause > 0) { a.pause -= dt; break; }
         const L = a.pushPath.len; a.v = Math.min(a.v + 0.3 * dt, Math.max(0.25, Math.min(1.9, (L - a.ps) * 0.25))); if (this.own && !this.own.gate && this.own.alt < 5 && dist(this.own.m, a.m) < 62) a.v = 0;
         a.ps = Math.min(L, a.ps + a.v * dt); a.m = a.pushPath.at(a.ps); const want = (a.pushPath.hdg(a.ps) + 180) % 360; a.hdg = (a.hdg + clamp(angDiff(a.hdg, want), -5 * dt, 5 * dt) + 360) % 360;
         if (a.ps >= L - 0.05 && Math.abs(angDiff(a.hdg, want)) < 1) { a.v = 0; a.state = 'start'; a.wait = rr(35, 60); a.s = a.path.nearest([a.m[0] + fwd(a.hdg)[0] * WB, a.m[1] + fwd(a.hdg)[1] * WB]); } break; }
@@ -227,7 +239,7 @@ export class TrafficSim {
       case 'taxi': {
         if (a.pause > 0) { a.pause -= dt; a.v = 0; break; }
         this.taxi(a, dt, 10); if (!a.toTwr && a.holdS - a.s < 420) { a.toTwr = true; this.tell('toTower', a); }
-        if (a.holding && a.holdS - a.s < 4 && a.v < 0.3) { if (!a.held) this.tell('ready', a); a.held = (a.held || 0) + dt; const r = a.E.r; if (a.held > 4 && this.t - (this.lastDep[r.id] ?? -999) > 75 && !this.busyRwy(r, a, 7500)) { a.cleared = true; a.lock = r.id; a.state = 'lineup'; a.pause = 5; this.tell('lineup', a); this.lastDep[r.id] = this.t; const E = a.E, n = a.path.at(a.path.len), s0 = r.S(n)[0]; this.setRouteRwy(a, s0); } } break; }
+        if (a.holding && a.holdS - a.s < 4 && a.v < 0.3) { if (!a.held) this.tell('ready', a); a.held = (a.held || 0) + dt; const r = a.E.r; if (a.held > 4 && !this.held(a) && this.t - (this.lastDep[r.id] ?? -999) > 75 && !this.busyRwy(r, a, 7500)) { a.cleared = true; a.lock = r.id; a.state = 'lineup'; a.pause = 5; this.tell('lineup', a); this.lastDep[r.id] = this.t; const E = a.E, n = a.path.at(a.path.len), s0 = r.S(n)[0]; this.setRouteRwy(a, s0); } } break; }
       case 'lineup': {
         if (a.pause > 0) { a.pause -= dt; a.v = 0; break; }
         const v = this.curveSpeed(a, 7); this.roll(a, dt, v); if (Math.abs(angDiff(a.hdg, a.E.hdg)) < 0.8 && Math.abs(a.E.r.S(a.m)[1]) < 1.5) { a.wait = (a.wait2 = (a.wait2 || 0) + dt); if (a.wait2 > 0.5 && !a.tko) { a.tko = true; this.tell('takeoff', a); } if (a.wait2 > (a.noWait ? 2 : 7)) { a.state = 'takeoff'; a.hdg = a.E.hdg; } } break; }
@@ -243,7 +255,7 @@ export class TrafficSim {
         a.v = a.d < 60 ? Math.max(66, a.v - 1.5 * dt) : a.v; a.d -= a.v * dt; a.m = [a.thr[0] - a.dir[0] * a.d, a.thr[1] - a.dir[1] * a.d];
         const gs = Math.tan(3 * RAD) * Math.max(0, a.d + 300); a.alt = a.d > -120 ? gs : Math.max(0, a.alt - Math.max(0.7, a.alt * 0.45) * dt); a.pitch = a.d < 100 ? Math.min(5, a.pitch + 1.2 * dt) : 2.5;
         if (a.alt < 0.05) { a.alt = 0; a.state = 'rollout'; a.lock = r.id; const f = fwd(a.hdg); a.s = a.path.nearest([a.m[0] + f[0] * WB, a.m[1] + f[1] * WB]); this.stats.arr++; } break; }
-      case 'goaround': { a.pitch = Math.min(10, a.pitch + 3 * dt); a.climb = Math.min(11, (a.climb || -3) + 3 * dt); a.alt += a.climb * dt; a.v = Math.min(85, a.v + 1.2 * dt); a.m = [a.m[0] + a.dir[0] * a.v * dt, a.m[1] + a.dir[1] * a.v * dt]; if (a.alt > 1100) a.state = 'done'; break; }
+      case 'goaround': { a.pitch = Math.min(10, a.pitch + 3 * dt); a.climb = Math.min(11, (a.climb ?? -3) + 3 * dt); a.alt += a.climb * dt; a.v = Math.min(85, a.v + 1.2 * dt); a.m = [a.m[0] + a.dir[0] * a.v * dt, a.m[1] + a.dir[1] * a.v * dt]; if (a.alt > 1100) a.state = 'done'; break; }
       case 'rollout': {
         a.pitch = Math.max(0, a.pitch - 1.6 * dt); const r = a.E.r, nose = a.path.at(a.s), ex = this.exitDist(a);
         const vt = ex > 0 ? Math.sqrt(100 + 2 * 1.9 * Math.max(0, ex - 45)) : 99; let v = Math.min(a.v, vt, 70); const dec = a.v > 28 ? 2.3 : 2.0; if (ex > 0) { const need = Math.min(vt, Math.max(ex > 500 ? 38 : 24, a.v - dec * dt)); v = need; }
@@ -258,7 +270,7 @@ export class TrafficSim {
   exitDist(a) { const r = a.E.r, E = a.E, first = NET.nodes[a.route[0].from].p, [se] = r.S(first), [s] = r.S(a.path.at(a.s)); return (se - s) * E.dir - 34; }
   // line up: the entry taxiway, then the runway centreline
   setRouteRwy(a, s0) { const r = a.E.r, E = a.E; const cur = a.s, P = a.path; const pts = P.p.filter((_, i) => P.cum[i] > cur + 1); a.path = new Path([P.at(cur), ...pts, r.P(s0 + E.dir * 70, 0), r.P(s0 + E.dir * 400, 0)]); a.s = 0; a.route = null; a.cross = null; }
-  goAround(a) { this.tell('goaround', a, this.busyRwy(a.E.r, a)); a.state = 'goaround'; a.lock = a.path = a.route = a.stand = null; this.stats.goAround++; }
+  goAround(a, why = null) { this.tell('goaround', a, why || this.busyRwy(a.E.r, a)); a.state = 'goaround'; a.lock = a.path = a.route = a.stand = null; this.stats.goAround++; }
   // push-back only with nobody coming along the lane, nobody pushing next door and you well clear
   pushClear(a, P) {
     const Z = []; for (let q = 0; q <= P.push.len; q += 10) Z.push(P.push.at(q));

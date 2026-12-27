@@ -19,6 +19,8 @@ const MILES = ['less than one', 'one', 'two', 'three', 'four', 'five', 'six', 's
 export const miles = (m) => MILES[Math.min(10, Math.round(m / NM))] + (m < 1.5 * NM && m >= 0.5 * NM ? ' mile' : ' miles');
 const fin = AtcGen.fin;
 
+// where a runway is entered from a taxiway asked for by name (an intersection take-off), with enough of it left for an A320
+const goalsAt = (E, name) => NET.nodes.map((n) => { const [s, d] = E.r.S(n.p); return { id: n.id, along: (s - E.sStart) * E.dir, d: Math.abs(d), n }; }).filter((g) => g.d < 8 && g.along > -130 && E.r.len - g.along > 1500 && g.n.edges.some((e) => String(NET.edges[e].name || '').replace(/ ?\d+$/, '') === name && NET.edges[e].kind !== 'runway')).map((g) => ({ id: g.id, cost: 0, left: E.r.len - g.along }));
 export class Control {
   // env(): { from, kt, gust, vis (km), base (m), mmh, wet 0..1 }
   constructor(sim, gen, env) { this.sim = sim; this.gen = gen; this.env = env; this.ids = new WeakMap(); this.q = { ground: [], tower: [], approach: [] }; sim.on = (ev, a, x) => this.heard(ev, a, x); }
@@ -69,7 +71,7 @@ export class Control {
     else if (ev === 'takeoff') this.put('tower', a, ev, [A(`${c}, ${this.wind()}, runway ${r}, cleared for take off`), P(pick([`Cleared for take off runway ${r}, ${c}`, `Cleared take off ${r}, ${c}`]))], 14);
     else if (ev === 'final') { const n = this.sequence(a); this.put('tower', a, ev, [P(`${T}, ${c}, ` + pick([`established I L S runway ${r}`, `${miles(a.d)} final runway ${r}`])), A(`${c}, ${T}, continue approach, number ${dig(n)}, ${this.wind()}`), P(`Continue approach, ${c}`)], 18); }
     else if (ev === 'land') this.put('tower', a, ev, [A(`${c}, ${this.wind()}, runway ${r}, cleared to land`), P(pick([`Cleared to land runway ${r}, ${c}`, `Cleared to land ${r}, ${c}`]))], 25);
-    else if (ev === 'goaround') { const w = x === 'you' ? 'traffic on the runway' : x ? 'preceding traffic has not vacated' : 'no stand available'; this.q.tower.length = 0; this.put('tower', a, ev, [A(`${c}, go around, I say again, go around, ${w}`), P(`Going around, ${c}`), A(`${c}, climb ${US ? 'and maintain two thousand' : 'four thousand feet'}, runway heading`), P(`Runway heading, climbing, ${c}`)]); }
+    else if (ev === 'goaround') { const w = x === 'atc' ? 'priority traffic has the runway' : x === 'you' ? 'traffic on the runway' : x ? 'preceding traffic has not vacated' : 'no stand available'; this.q.tower.length = 0; this.put('tower', a, ev, [A(`${c}, go around, I say again, go around, ${w}`), P(`Going around, ${c}`), A(`${c}, climb ${US ? 'and maintain two thousand' : 'four thousand feet'}, runway heading`), P(`Runway heading, climbing, ${c}`)]); }
     else if (ev === 'vacated') {
       const st = this.gen.stand(a.stand), n = this.names(a), via = n.length ? ` via ${n.join(', ')}` : '', v = n[0];
       this.put('ground', a, ev, [P(`${pick([G, 'Ground'])}, ${c}, clear of runway ${r}${v ? ` on ${v}` : ''}`), A(`${c}, taxi to ${st}${via}`), P(`${st}${via}, ${c}`)]);
@@ -105,14 +107,19 @@ export class Control {
   sinceDep(r) { return this.sim.t - (this.sim.lastDep[r.id] ?? -999); }
 
   // can this runway end be used? -> { end, ok, why, note }
-  judge(end, landing = false) {
+  judge(end, landing = false, force = false) {
     const r = runway(end); if (!r) return { ok: false, why: `there is no runway ${rwy(end)} at ${PLACE.name}` };
     const E = runwayEnd(end), t = this.tail(E.end), use = landing ? ARR : DEP, active = [...DEP, ...ARR];
     if (r.len < 1700) return { ok: false, end: E.end, why: `runway ${rwy(E.end)} is too short for you` };
     if (use.includes(E.end)) return { ok: true, end: E.end };
     const opp = E.fromLe ? r.he : r.le;
     if (t > 10) return { ok: false, end: E.end, why: `you would have ${dig(Math.round(t))} knots of tailwind` };
-    if (active.includes(opp)) return { ok: false, end: E.end, why: `runway ${rwy(opp)} is in use, that is opposite direction to the traffic` };
+    if (active.includes(opp)) {   // against the flow: possible when nobody is coming the other way, and then the others are kept off it
+      const L = this.sim.ac.filter((a) => (a.state === 'final' && a.E.r === r && a.d < 22000) || (['lineup', 'takeoff', 'goaround'].includes(a.state) && a.E?.r === r)), last = L.filter((a) => a.state === 'final').at(-1);
+      if (!L.length || force) { if (force) for (const a of L) this.sim.breakOff(a); return { ok: true, end: E.end, against: true, note: `that is against the flow, I am stopping the traffic for runway ${rwy(opp)}` }; }
+      const far = L.reduce((m, a) => Math.max(m, a.d || 0), 0), min = Math.max(1, Math.round((far / 72 + 60) / 60));
+      return { ok: false, end: E.end, min, why: `${rwy(opp)} is in use and ${last ? `${this.who(last)} is coming the other way on ${miles(last.d)} final` : `${this.who(L[0])} is departing the other way`}, it could work in about ${dig(min)} ${min > 1 ? 'minutes' : 'minute'}` };
+    }
     const f = this.finals(r).length; return { ok: true, end: E.end, note: f || active.includes(E.end) ? (landing ? 'expect a departure ahead of you' : 'expect a short delay for landing traffic') : '' };
   }
   // which runway end did the pilot say? "two two right" -> '22R'; "22" -> the parallel in use, else the first
@@ -123,9 +130,9 @@ export class Control {
 
   // ------------------------------------------------------------------ taxi routes for you, from wherever you are
   // -> { names, pts, holdS, len, cross:[{id,end,hold,clear}], end }
-  taxiTo(p, hdg, end) {
+  taxiTo(p, hdg, end, via = {}) {
     const E = runwayEnd(end), r = E.r; let goals = entries(E); if (!goals.length) goals = this.sideEntries(E);
-    return this.plan(p, hdg, goals, r, E);
+    if (via.entry) { const g = goalsAt(E, via.entry); if (!g.length) return null; goals = g; } return this.plan(p, hdg, goals, r, E, [], via);
   }
   // some mapped entries stop at the runway's edge, or leave a little less than the traffic likes: good enough for you
   sideEntries(E) {
@@ -136,12 +143,12 @@ export class Control {
     const own = STANDS.find((s) => s.id === OWN_STAND); return own || this.sim.freeStands().sort((a, b) => dist(a.stop, p) - dist(b.stop, p))[0] || STANDS[0];
   }
   taxiToStand(p, hdg, id) { const st = standOf.get(id), g = [{ id: laneNodeOf(st) }]; const P = this.plan(p, hdg, g, null, null, [st.stop]); if (P) P.stand = id; return P; }
-  plan(p, hdg, goals, r, E, tail = []) {
+  plan(p, hdg, goals, r, E, tail = [], { like = null, avoid = null } = {}) {
     if (!goals.length) return null;
     // where to join: the junctions around, the ones ahead first
     const N = NET.nodes.filter((n) => n.edges.some((e) => !['stand', 'runway'].includes(NET.edges[e].kind)) && dist(n.p, p) < 700).map((n) => { const d = dist(n.p, p), b = Math.abs(angDiff(hdg, hdgOf(n.p[0] - p[0], n.p[1] - p[1]))); return { n, w: d + (d > 25 && b > 70 ? 160 + b : 0), h: d > 25 ? hdgOf(n.p[0] - p[0], n.p[1] - p[1]) : hdg }; }).sort((a, b) => a.w - b.w);
     const booked = this.sim.booked(), block = (e, from) => booked.has(e) && booked.get(e) !== from; let best = null;
-    for (const [strict, n] of [[true, 5], [false, 5], [false, 60]]) { for (const c of N.slice(0, n)) { const R = findRoute(c.n.id, goals, { h0: strict ? c.h : null, block: strict ? block : null }); if (!R) continue; const len = c.w + R.reduce((s, x) => s + NET.edges[x.edge].len, 0); if (!best || len < best.len) best = { len, R }; } if (best) break; }
+    for (const [strict, n] of [[true, 5], [false, 5], [false, 60]]) { for (const c of N.slice(0, n)) { const R = findRoute(c.n.id, goals, { h0: strict ? c.h : null, block: strict ? block : null, like, avoid }); if (!R) continue; const len = c.w + R.reduce((s, x) => s + NET.edges[x.edge].len, 0); if (!best || len < best.len) best = { len, R }; } if (best) break; }
     if (!best) return null;
     const pts = [p, ...routePts(best.R), ...tail], path = new Path(pts), out = { id: Math.random(), names: routeNames(best.R), pts, len: path.len, end: E?.end || null, cross: [] };
     out.holdS = path.len; if (r) { let h = path.len; while (h > 0 && Math.abs(r.S(path.at(h))[1]) < HOLD(r)) h -= 4; out.holdS = Math.max(0, h); }

@@ -3,7 +3,7 @@
 // and the pictures (signs, the wall map) are a few more. Its own frame: x to the right, z back (apt/jfk-station.js).
 import * as THREE from 'three';
 import { worldMaterial, U } from './shade.js';
-import { NET, RUNWAYS } from './airport.js';
+import { NET, RUNWAYS, STANDS } from './airport.js';
 import { STATION, YARD, ROAD, BLD } from './apt/jfk-station.js';
 
 const FONT = '"B612", system-ui, sans-serif', [F0, F1, R0, R1] = BLD, H = 5.6, DIV = 2, BAY = [-20.75, -14.25, -7.75, -1.25], BW = 2.5, BH = 4.1;
@@ -64,9 +64,9 @@ function roadPaint() {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(L, r1 - r0), mat); m.rotation.set(-Math.PI / 2, 0, Math.PI / 2); m.position.set((r0 + r1) / 2, 0.058, -(f0 + L / 2)); m.renderOrder = 3; return m;
 }
 function wallMap(c, W, Hh) {   // the ops room's map of the airport
-  c.fillStyle = '#071219'; c.fillRect(0, 0, W, Hh); const z = 0.118, X = (p) => W / 2 + (p[0] + 100) * z, Y = (p) => Hh / 2 - (p[1] - 300) * z, ln = (P, w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); P.forEach((p, i) => (i ? c.lineTo(X(p), Y(p)) : c.moveTo(X(p), Y(p)))); c.stroke(); };
+  c.fillStyle = '#071219'; c.fillRect(0, 0, W, Hh); const all = RUNWAYS.flatMap((r) => [r.a, r.b]).concat(STANDS.map((s) => s.stop), [STATION.O]), lo = [0, 1].map((k) => Math.min(...all.map((p) => p[k]))), hi = [0, 1].map((k) => Math.max(...all.map((p) => p[k]))), z = Math.min((W - 80) / (hi[0] - lo[0] || 1), (Hh - 70) / (hi[1] - lo[1] || 1)), mx = (lo[0] + hi[0]) / 2, my = (lo[1] + hi[1]) / 2, X = (p) => W / 2 + (p[0] - mx) * z, Y = (p) => Hh / 2 - (p[1] - my) * z, ln = (P, w, col) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); P.forEach((p, i) => (i ? c.lineTo(X(p), Y(p)) : c.moveTo(X(p), Y(p)))); c.stroke(); };
   for (const e of NET.edges) if (e.kind !== 'runway') ln(e.pts, e.kind === 'stand' ? 0.8 : 2, e.kind === 'stand' ? '#23465a' : '#2f6d8c'); for (const r of RUNWAYS) ln([r.a, r.b], 7, '#dfe9ee'); const s = STATION.O; c.fillStyle = '#46dd80'; c.beginPath(); c.arc(X(s), Y(s), 9, 0, 7); c.fill();
-  c.font = `700 30px ${FONT}`; c.fillText('Ground station', X(s) + 18, Y(s) + 10); c.fillStyle = '#e8eef1'; c.font = `700 40px ${FONT}`; c.fillText('JFK airfield', 36, 64);
+  c.font = `700 30px ${FONT}`; c.fillText('Ground station', X(s) + 18, Y(s) + 10); c.fillStyle = '#e8eef1'; c.font = `700 40px ${FONT}`; c.fillText(`${STATION.name} airfield`, 36, 64);
 }
 
 export function buildStation() {
@@ -110,7 +110,7 @@ export function buildStation() {
   const gm = worldMaterial({ name: 'station glass', transparent: true, side: THREE.DoubleSide, frag: 'vec3 vv = normalize(camPos - vW), rv = reflect(-vv, nrm); float F = 0.05 + 0.75 * pow(1.0 - max(dot(nrm, vv), 0.0), 4.0); alb = vec3(0.01); rough = 0.06; emis = (rv.y > 0.0 ? skyRad(rv) : gndCol * 0.4) * F * (1.0 - 0.85 * night); alpha = clamp(0.14 + F, 0.0, 0.9);' }); gm.depthWrite = false; const glass = new THREE.Mesh(gg, gm); glass.renderOrder = 21; glass.name = 'station glass'; g.add(glass);
   // ---- the signs and the wall map
   const E = Math.PI / 2, sign = (w, s, px, col = '#f3f6f8') => picture(Math.round(w * 110), 132, (c, W, h) => { c.fillStyle = col; c.font = `700 ${px}px ${FONT}`; c.textAlign = 'left'; c.textBaseline = 'middle'; c.fillText(s, 6, h / 2 + 4); }, 1.9, 0.35);
-  g.add(panel(16.5, 1.2, sign(16.5, 'JFK Ground Station', 104), 11.4, R1 + 0.08, 4.62, E)); BAY.forEach((f, i) => g.add(panel(0.9, 0.9, picture(128, 128, (c) => { c.fillStyle = '#e2aa1e'; c.font = `700 104px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 64, 70); }, 0.8), f, R1 + 0.03, 5.02, E)));
+  g.add(panel(16.5, 1.2, sign(16.5, `${STATION.name} Ground Station`, 104), 11.4, R1 + 0.08, 4.62, E)); BAY.forEach((f, i) => g.add(panel(0.9, 0.9, picture(128, 128, (c) => { c.fillStyle = '#e2aa1e'; c.font = `700 104px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(i + 1), 64, 70); }, 0.8), f, R1 + 0.03, 5.02, E)));
   g.add(panel(7.6, 3.1, picture(1240, 506, wallMap, 0.95, 0.6), 12, IN + 0.05, 2.75, E)); g.add(yardPaint(), roadPaint(), pools());
   g.traverse((o) => { if (o.isMesh) o.frustumCulled = true; }); return g;
 }

@@ -9,7 +9,7 @@ import { STATIONS, voiceState } from './radio.js';
 import { plain } from './atcPhrases.js';
 import { PLACE, FLOW, STANDS, OWN_STAND } from '../world/airport.js';
 import { Control } from './control.js';
-import { AtcMind } from './atcMind.js';
+import { AtcMind, BRAINS, brainPick, setBrain } from './atcMind.js';
 import { gpuLosses } from '../cockpit/recover.js';
 import { dist as geoDist } from '../world/nav.js';
 import { U } from '../world/shade.js';
@@ -43,16 +43,18 @@ export class AtcPilot {
     document.body.appendChild(this.hud);
     window.addEventListener('keydown', (e) => this.key(e, true), { capture: true });
     window.addEventListener('keyup', (e) => this.key(e, false), { capture: true });
+    if (window.__boot) { /* the loading screen starts these, one after another (cockpit/home.js) */ } else {
     window.addEventListener('radio-voice-ready', () => setTimeout(() => this.loadEars(), 3000), { once: true });   // speech recognition loads after the voices
     setTimeout(() => this.loadEars(), 15000);   // ...or 15 s after page open in any case
     setTimeout(() => (this.waking = this.wakeMind().finally(() => { this.waking = null; })), 12000);   // (after the staged start)
+    }
     setInterval(() => { this.tick(); if (!this.tx) this.show(); }, 500);
   }
   get radio() { return this.sys.sound?.radio; }
   get brain() { const t = this.world?.traffic?.sim; if (!this.radio || !t) return null;
     if (!this.b) { this.ctl = new Control(t, this.radio.gen, () => this.env()); this.radio.ctl = this.ctl; this.b = new AtcBrain(this.radio.gen, this.ctl); } return this.b; }
   // the weather as the controllers read it out: the wind that blows, the rain that falls
-  env() { const w = this.world.weather, c = w?.cur || {}; return { from: w?.windFrom ?? 300, kt: w?.windKt ?? 8, gust: c.gust ?? 2, vis: c.fog ? c.fog : w?.rainVis || c.vis || 20, base: c.base ?? 1200, mmh: RAIN_U.mmh.value, wet: U.wet.value }; }
+  env() { const w = this.world.weather, c = w?.cur || {}; return { from: w?.windFrom ?? 300, kt: w?.windKt ?? 8, gust: c.gust ?? 2, vis: c.fog ? c.fog : w?.rainVis || c.vis || 20, base: c.base ?? 1200, top: c.top ?? 1500, cov: c.cov ?? 0.3, mmh: RAIN_U.mmh.value, wet: U.wet.value }; }
   // another airport ahead (handover.js): its controllers, who know you by your callsign as an arrival
   turn(from) {
     this.home = STANDS.find((s) => s.id === OWN_STAND); const old = this.b; this.b = null; this.ctl = null; const r = this.radio; if (!r) return; r.flow = FLOW; r.gen = new AtcGen(FLOW); r.ctl = null; this.primed = null;
@@ -192,9 +194,11 @@ export class AtcPilot {
     }
     return brain.handle(text, pos, this.ctx());
   }
+  // still tuned to the airport you are being handed over from?
+  leaving() { return !!this.left && parseFloat(this.txStation().f) === parseFloat(this.left.f); }
   setSmart(on) { this.noSmart = false; this.smart = on && this.mind?.state === 'ready'; if (!on) this.mind?.unload(); try { localStorage.setItem('a320atcai', on ? 'on' : ''); } catch { /* no storage */ } this.show(); }
   // switched on in an earlier visit: on again by itself, as long as the model is still on this computer
-  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on') return; if (gpuLosses() > 3) { this.noSmart = true; this.say('note', 'Smart ATC is off because the graphics keep stopping. Quit Chrome, open it again, then load the cockpit.'); return; } const a = await AtcMind.available(); if (a === 'download') this.say('note', 'Smart ATC has a new, more talkative model (1.7 GB, once). Click Smart, then Switch on.'); if (a !== 'here') { this.noSmart = true; return; } this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { this.noSmart = true; console.warn('atc ai', e); } }
+  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on') { this.noSmart = true; return; } if (gpuLosses() && brainPick() === 'advanced') { setBrain('standard'); this.say('note', 'The Advanced controller took too much graphics memory here, so the Standard one is back.'); } if (gpuLosses() > 3) { this.noSmart = true; this.say('note', 'Smart ATC is off because the graphics keep stopping. Quit Chrome, open it again, then load the cockpit.'); return; } const a = await AtcMind.available(); if (a === 'download') this.say('note', `Smart ATC (${BRAINS[brainPick()].name}) needs a one-time download of ${BRAINS[brainPick()].gb} GB: menu, Settings, Smart ATC.`); if (a !== 'here') { this.noSmart = true; return; } this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { this.noSmart = true; console.warn('atc ai', e); } }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
   // the recogniser listens out a little more for this flight's words (callsign, destination, squawk, runway)
   tellEars() { try { const w = this.brain?.contextWords?.() || []; this.ears?.postMessage({ type: 'context', words: Object.fromEntries(w.map((x) => [x, 2])) }); } catch (e) { console.warn('radio ears', e); } }
@@ -205,9 +209,10 @@ export class AtcPilot {
     const brain = this.radio && this.brain; if (!brain || this.tx || this.busy) return;
     let p = null; if (this.left && !this.leaving() && !this.hand) { delete STATIONS[this.left.f]; this.left = null; }
     if (this.hand) { this.hand = false; if (this.leaving()) p = { stn: 'approach', say: this.left.say }; }
+    if (this.smart && this.mind?.tooSlow) { this.mind.unload(); this.smart = false; this.noSmart = false; setBrain('standard'); this.say('note', 'The Advanced controller answers too slowly on this computer. Going back to the Standard one.'); this.wakeMind(); }
     if (!p) try { const x = this.ctx(); if (this.smart && performance.now() - (this.lastCall || 0) > 6000) this.mind.idle(brain, brain.f.stn || 'ground', x); p = brain.tick(x); if (p && this.leaving()) p = null; } catch (e) { console.warn('atc', e); } if (!p) return;
     this.busy = true; this.radio.holdFor(p.stn, 30000);
-    let mine = false; if (this.smart && this.mind?.state === 'ready' && !/go around|immediately|alert|\bstop\b|cleared (for )?take ?off/i.test(plain(p.say))) { const v = await this.mind.voice('', p.say, p.stn, brain, this.ctx()); p = { ...p, say: v.say }; mine = !!v.ai; } else await wait(rnd(300, 900));
+    let mine = false; if (this.smart && this.mind?.state === 'ready' && !/go around|immediately|alert|\bstop\b|cleared (for )?take ?off|traffic \w+ o'clock|squawking/i.test(plain(p.say))) { const v = await this.mind.voice('', p.say, p.stn, brain, this.ctx()); p = { ...p, say: v.say }; mine = !!v.ai; } else await wait(rnd(300, 900));
     brain.log('You', p.stn, p.say, mine);
     if (this.txStation().pos === p.stn) this.say('atc', plain(p.say));
     try { await Promise.race([this.radio.atcSay(p.stn, p.say), wait(60000)]); } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(p.stn, QUIET_AFTER); }

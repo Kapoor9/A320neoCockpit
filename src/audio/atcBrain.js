@@ -326,6 +326,8 @@ export class AtcBrain {
   // the pilot's call -> {say, after?} ; ctx: live aircraft facts
   handle(raw, stn, ctx, dry = false) { this.c = ctx; return this.run(() => this.handle0(raw, stn, ctx, dry)); }
   as(intent, raw, stn, ctx) { this.c = ctx; return this.run(() => { const f = this.f; if (f.pending) this.accept(f.pending); f.stn = stn; const out = (H[intent] || H.unknown).call(this, understand(raw) || '', stn, ctx); this.save(); return out; }); }
+  // what that call would be told, without anything changing: facts for the language model
+  peek(intent, raw, stn, ctx) { const was = this.f; this.f = JSON.parse(JSON.stringify(was)); this.c = ctx; try { return this.run(() => (H[intent] || H.unknown).call(this, understand(raw) || '', stn, ctx))?.say || ''; } catch { return ''; } finally { this.f = was; } }
   handle0(raw, stn, ctx, dry) {
     const t = understand(raw); const f = this.f;
     if (!t) return null;
@@ -434,7 +436,7 @@ export class AtcBrain {
   // the departure decision, from the traffic as it is now -> { act: 'tko' | 'now' | 'luw' | 'hold', why, a }
   decide(lined = false) {
     const c = this.ctl, r = this.R(), f = this.f, fin = c.finals(r)[0], since = c.sinceDep(r), u = c.user(r, lined ? 0 : 4600);
-    if (!lined) { const t = c.sim.t - (f.readyT ?? c.sim.t), W = c.waiting(r, t); if (W.length) return { act: 'hold', why: `number ${dig(W.length + 1)}, the ${c.who(W[0])} is ahead of you`, a: W[0], n: W.length + 1 }; }
+    if (!lined) { const t = c.sim.t - (f.readyT ?? c.sim.t), W = c.waiting(r, t); if (W.length && !f.prio && !f.first) return { act: 'hold', why: `number ${dig(W.length + 1)}, the ${c.who(W[0])} is ahead of you`, a: W[0], n: W.length + 1 }; }
     if (u) { const why = c.reason(u, f.rwy); if (!lined && ['takeoff'].includes(u.state) && !(fin && fin.d < 9000)) return { act: 'luw', why, a: u }; return { act: 'hold', why, a: u }; }
     if (since < 55) { const why = 'wake turbulence, the departure ahead has just left'; if (!lined && fin && fin.d < 9000) return { act: 'hold', why, sec: 55 - since }; return { act: 'luw', why, sec: 55 - since }; }
     if (!lined && fin && fin.d < 5200) return { act: 'hold', why: c.reason(fin, f.rwy), a: fin };
@@ -452,7 +454,7 @@ export class AtcBrain {
 
   // landing: cleared as soon as nobody else has the runway or is due on it first
   landing() {
-    const c = this.ctl, f = this.f, { D, E } = this.final(), first = c.finals(E.r).filter((o) => o.d < D - 300), u = c.user(E.r, 0);
+    const c = this.ctl, f = this.f, { D, E } = this.final(), first = c.finals(E.r).filter((o) => o.d < D - 300 || o.E.end !== E.end), u = c.user(E.r, 0);
     if (first.length) return { ok: false, n: first.length + 1, why: c.reason(first[first.length - 1], f.rwy) };
     if (u) return { ok: false, n: 1, why: c.reason(u, f.rwy) };
     return { ok: true, n: 1, D };
@@ -460,8 +462,8 @@ export class AtcBrain {
   clearLand() { const f = this.f; f.phase = 'land'; f.res = this.R().id; this.expect('land', [['runway', f.rwy, RW(f.rwy), 'num']]); return { say: this.line('landOk', this.vars('tower')) }; }
 
   // a taxi route from where you are now; say: the instruction
-  giveTaxi(end) {
-    const f = this.f, c = this.ctl, p = this.c.p, rt = c.taxiTo(p, this.c.hdg, end); if (!rt) return { say: this.line('noRoute', this.vars('ground', { rwy: rwy(end) })) };
+  giveTaxi(end, via = {}) {
+    const f = this.f, c = this.ctl, p = this.c.p, rt = c.taxiTo(p, this.c.hdg, end, via); if (!rt) return { say: this.line('noRoute', this.vars('ground', { rwy: rwy(end) })) };
     f.rwy = end; f.rt = rt; f.taxiOk = true; f.phase = 'taxi'; f.gave = null; f.off = 0;
     if (rt.cross[0]) rt.cross[0].told = true; const route = this.routeSay(rt); f.route = route; const hs = this.hs(rt), x = rt.cross[0], v = this.vars('ground', { route, hs });
     this.expect('taxi', [['runway', end, RW(end) + '|\\bholding\\b|\\btaxi\\b|\\bvia\\b', false], ...(x ? [['hold short', 'runway ' + rwy(x.end), '\\bshort\\b', true]] : [])]);
@@ -478,11 +480,11 @@ export class AtcBrain {
     return { say: this.line(line, this.vars('ground', { stand: f.stand, route: f.route + this.hs(rt) })) };
   }
   // the runway the pilot asked for in this call: { end } to use, { bad, why } if not possible, or null
-  asked(t, landing = false) {
+  asked(t, landing = false, force = !!(this.f.prio || this.f.emg)) {
     const m = t.match(/\b(?:runway )?(\d{1,2}) ?(left|right|center|centre|l|r|c)\b/) || t.match(/\brunway (\d{1,2})\b/); if (!m) return null;
     const side = m[2] ? m[2][0].toUpperCase() : '', end = this.ctl.runwayOf(m[1], side), want = String(m[1]).padStart(2, '0') + side;
     if (!end) return { bad: want, why: `there is no runway ${rwy(want)} here` };
-    const j = this.ctl.judge(end, landing); return j.ok ? { end: j.end, note: j.note } : { bad: end, why: j.why };
+    const j = this.ctl.judge(end, landing, force); if (j.ok) { this.f.against = j.against ? runway(j.end).id : null; this.f.wants = null; return { end: j.end, note: j.note }; } if (j.min) this.f.wants = { end: j.end, landing, t: Date.now() }; return { bad: end, why: j.why };
   }
 
   // ------------------------------------------------------------------ vectors to final
@@ -492,17 +494,17 @@ export class AtcBrain {
   vector() {
     const f = this.f, { D, y, E } = this.final(f.arr), h = this.c.hdg, n = E.r.n, a = E.hdg * Math.PI / 180, q = y * (n[0] * Math.cos(a) - n[1] * Math.sin(a) > 0 ? 1 : -1), Q = Math.abs(q), s2 = q >= 0 ? 1 : -1, sd = f.side || s2, rec = E.hdg + 180, room = D - 1.73 * Q;
     const to = (d, k) => { const dd = d - D, dq = k - q; return [hdgOf(-dd * Math.sin(a) + dq * Math.cos(a), -dd * Math.cos(a) - dq * Math.sin(a)), Math.hypot(dd, dq)]; };
-    let leg, hdg, run, wide = false;
+    let leg, hdg, run, wide = false; const far = f.tight > 0 ? 14000 : f.tight < 0 ? 42000 : 23000;   // where the base leg starts: a short approach, or a long one, when you ask
     if (D > 5000 && Q < 900 && Math.abs(angDiff(h, E.hdg)) < 25) { leg = 'final'; hdg = E.hdg; run = D; }
     else if (room > 9500 || (f.leg === 'join' && D > 9000)) { leg = 'join'; hdg = E.hdg - s2 * 30; run = D + 0.15 * Q; }
-    else if (D > 23000 || (f.leg === 'base' && D > 19000 && Q > 1500)) { leg = 'base'; hdg = E.hdg - s2 * 90; run = D + Q; }
-    else if (Q > 14000 || (D < -20000 && Q >= 6000)) { leg = 'in'; const [g, l] = to(25000, sd * 9000); hdg = g; run = l + 34000; }
-    else if (D < -20000) { leg = 'in'; const [g, l] = to(0, sd * 9000); hdg = g; run = l + 59000; }
-    else { leg = 'down'; wide = Q >= (f.wide ? 5000 : 8000) && Math.sign(q) === sd; hdg = wide ? rec : rec - sd * 40; run = 25000 - D + 34000; }
+    else if (D > far || (f.leg === 'base' && D > far - 4000 && Q > 1500)) { leg = 'base'; hdg = E.hdg - s2 * 90; run = D + Q; }
+    else if (Q > 14000 || (D < -20000 && Q >= 6000)) { leg = 'in'; const [g, l] = to(far + 2000, sd * 9000); hdg = g; run = l + far + 11000; }
+    else if (D < -20000) { leg = 'in'; const [g, l] = to(0, sd * 9000); hdg = g; run = l + far + 36000; }
+    else { leg = 'down'; wide = Q >= (f.wide ? 5000 : 8000) && Math.sign(q) === sd; hdg = wide ? rec : rec - sd * 40; run = far + 2000 - D + far + 11000; }
     hdg = ((Math.round(hdg / 10) * 10 + 719) % 360) + 1;
     // the highest step that still leaves you under the glide slope where you meet it
     const top = (PLACE.elev || 0) + (leg === 'join' || leg === 'final' ? Math.max(9500, room) * 0.0524 * 3.28084 + 60 : (run / 1852) * 300 - 1200), st = [LOW, LOW + 1000, LOW + 3000, LOW + 5000, LOW + 7000, LOW + 9000];
-    let alt = st.filter((x) => x <= top).at(-1) ?? LOW; if (this.c.ft < alt - 300) alt = Math.max(LOW, Math.min(alt, Math.round(this.c.ft / 1000) * 1000)); if (f.va) alt = Math.min(alt, Math.max(LOW, f.va));
+    let alt = st.filter((x) => x <= top).at(-1) ?? LOW; if (this.c.ft < alt - 300) alt = Math.max(LOW, Math.min(alt, Math.floor((this.c.ft + 250) / 1000) * 1000)); if (f.va) alt = Math.min(alt, Math.max(LOW, f.va));
     return { leg, wide, side: leg === 'join' || leg === 'base' ? null : sd, hdg, alt, D, q, run };
   }
   turnSay(to) { const d = angDiff(this.c.hdg, to), H3 = dig(String(to).padStart(3, '0')); return Math.abs(d) < 8 ? `fly heading ${H3}` : `turn ${d < 0 ? 'left' : 'right'} heading ${H3}`; }
@@ -517,7 +519,7 @@ export class AtcBrain {
     this.expect('vec', this.vecKeys());
   }
   startVectors(end) {
-    const f = this.f, first = !f.radar; Object.assign(f, { arr: end, rwy: end, phase: 'vector', leg: null, side: null, wide: false, res: null, ils: false, va: null, spd: null, radar: true, req: { kind: 'approach', rwy: end } });
+    const f = this.f, first = !f.radar; Object.assign(f, { visual: false, hd: null, dev: 0, arr: end, rwy: end, phase: 'vector', leg: null, side: null, wide: false, res: null, ils: false, va: null, spd: null, radar: true, req: { kind: 'approach', rwy: end } });
     const v = this.vector(), contact = first ? `${APP}, radar contact, ${nm(Math.hypot(...this.c.p))} ${compass(hdgOf(...this.c.p))} of the field, ` : 'roger, '; this.give(v);
     return { say: this.line('vecStart', this.vars('approach', { contact, what: `${this.turnSay(v.hdg)}, ${this.altSay(v.alt)}${this.spdSay(v)}` })) };
   }
@@ -631,8 +633,8 @@ export class AtcBrain {
       f.wide = v.wide;
     }
     if ((f.phase === 'inbound' || (f.phase === 'vector' && f.ils)) && f.stn === 'approach') {
-      if (D < 16500 && D > 0 && lined) { f.phase = 'final'; this.expect('freq', [['frequency', PLACE.freq.tower, `\\b${PLACE.freq.tower.replace('.', '\\.?')}|\\btower\\b`, false]]); return say('approach', 'toTwrAir', { mi: nm(D) }); }
-      if (f.phase === 'inbound' && D < 14000 && Math.abs(y) > 1500 && once('offl', 60000)) { Object.assign(f, { phase: 'vector', ils: false, leg: null, side: null, va: null }); const v = this.vector(); this.give(v); return say('approach', 'offLoc', { what: `${this.turnSay(v.hdg)}, ${this.altSay(v.alt)}` }); }
+      if (D < 16500 && D > 0 && (lined || (f.visual && Math.hypot(...x.p) < 13000))) { f.phase = 'final'; this.expect('freq', [['frequency', PLACE.freq.tower, `\\b${PLACE.freq.tower.replace('.', '\\.?')}|\\btower\\b`, false]]); return say('approach', 'toTwrAir', { mi: nm(D) }); }
+      if (f.phase === 'inbound' && !f.visual && D < 14000 && Math.abs(y) > 1500 && once('offl', 60000)) { Object.assign(f, { phase: 'vector', ils: false, leg: null, side: null, va: null }); const v = this.vector(); this.give(v); return say('approach', 'offLoc', { what: `${this.turnSay(v.hdg)}, ${this.altSay(v.alt)}` }); }
     }
     if (f.phase === 'final' && f.stn === 'approach' && D > 0 && D < 8500 && once('twr2', 30000)) return say('approach', 'toTwrAir', { mi: nm(D) });
     if (['inbound', 'final', 'land'].includes(f.phase) && D > 3500 && D < 15000 && x.vs < -300 && x.alt < D * 0.0524 * 0.5 && once('low', 25000)) return say(f.stn === 'tower' ? 'tower' : 'approach', 'lowAlt');
@@ -658,14 +660,14 @@ export class AtcBrain {
   }
 }
 const RW = (e) => `\\b0?${parseInt(e)} ?(left|right|center|centre|l|r|c)?\\b`;
-const lvl = (ft) => (!US && ft >= 10000) || ft >= 18000 ? `flight level ${dig(String(Math.round(ft / 100)).padStart(3, '0'))}` : (ft >= 10000 ? dig(String(Math.floor(ft / 1000))) : { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine' }[Math.floor(ft / 1000)] || '') + (ft >= 1000 ? ' thousand' : '') + (ft % 1000 ? ` ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][Math.round((ft % 1000) / 100) % 10]} hundred` : '') + (US ? '' : ' feet');
-const nm = (m) => (m < 1.5 * 1852 ? miles(m) : `${dig(Math.round(m / 1852))} miles`);   // "one two miles"
-const firstAlt = () => ((PLACE.elev || 0) < 1500 ? (US ? 5000 : 6000) : Math.ceil(((PLACE.elev || 0) + 4500) / 1000) * 1000);   // the first height after take-off
-const metres = (d) => (US ? `${dig(Math.max(100, Math.round(d * 3.28 / 100) * 100) >= 1000 ? Math.round(d * 3.28 / 1000) : Math.max(1, Math.round(d * 3.28 / 100)))} ${d * 3.28 >= 950 ? 'thousand' : 'hundred'} feet` : d >= 950 ? 'one kilometre' + (d >= 1500 ? ' or more' : '') : `${dig(Math.max(1, Math.round(d / 100)))} hundred metres`);
-const mins = (s) => (s < 50 ? 'less than a minute' : s < 90 ? 'one minute' : `${dig(Math.round(s / 60))} minutes`);
+export const lvl = (ft) => (!US && ft >= 10000) || ft >= 18000 ? `flight level ${dig(String(Math.round(ft / 100)).padStart(3, '0'))}` : (ft >= 10000 ? dig(String(Math.floor(ft / 1000))) : { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine' }[Math.floor(ft / 1000)] || '') + (ft >= 1000 ? ' thousand' : '') + (ft % 1000 ? ` ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][Math.round((ft % 1000) / 100) % 10]} hundred` : '') + (US ? '' : ' feet');
+export const nm = (m) => (m < 1.5 * 1852 ? miles(m) : `${dig(Math.round(m / 1852))} miles`);   // "one two miles"
+export const firstAlt = () => ((PLACE.elev || 0) < 1500 ? (US ? 5000 : 6000) : Math.ceil(((PLACE.elev || 0) + 4500) / 1000) * 1000);   // the first height after take-off
+export const metres = (d) => (US ? `${dig(Math.max(100, Math.round(d * 3.28 / 100) * 100) >= 1000 ? Math.round(d * 3.28 / 1000) : Math.max(1, Math.round(d * 3.28 / 100)))} ${d * 3.28 >= 950 ? 'thousand' : 'hundred'} feet` : d >= 950 ? 'one kilometre' + (d >= 1500 ? ' or more' : '') : `${dig(Math.max(1, Math.round(d / 100)))} hundred metres`);
+export const mins = (s) => (s < 50 ? 'less than a minute' : s < 90 ? 'one minute' : `${dig(Math.round(s / 60))} minutes`);
 
 // what the controller does with each kind of call (this = AtcBrain)
-const H = {
+export const H = {
   unknown(t, stn) { return { say: this.line('unreadable', this.vars(stn)) }; },
   contact(t, stn) {
     if (stn === 'approach') return H.radar.call(this, t, stn);
@@ -763,6 +765,7 @@ const H = {
     if (stn !== 'ground') return { say: this.line('wrongToGround', this.vars(stn)) };
     if (['landed', 'taxiIn'].includes(f.phase) || /\b(gate|stand|bay|parking|ramp)\b/.test(t)) return H.arrival.call(this, t, stn);
     if (!f.clr) return { say: this.line('needClr', this.vars(stn)) };
+    if (this.c.gate) return { say: this.line('dist', this.vars(stn, { what: f.pushOk ? `you are still at the gate, push back is approved, facing ${f.face}, call for taxi when you are off it` : 'you are still at the gate, call for push back first' })) };
     if (this.c.engines < 2) return { say: this.line('engNotRunning', this.vars(stn)) };
     const q = this.asked(t); if (q?.bad) return { say: this.line('rwyBad', this.vars(stn, { want: rwy(q.bad), why: q.why })) };
     if (q?.end && q.end !== f.rwy) return this.giveTaxi(q.end);
@@ -852,7 +855,7 @@ const H = {
     if (!L.ok) return { say: this.line('cont', this.vars(stn, { n: dig(L.n), why: L.why })) };
     return { say: this.line('landFar', this.vars(stn, { n: dig(L.n) })) };
   },
-  goAround(t, stn) { const f = this.f; if (this.c.onGround) return H.unknown.call(this, t, stn); Object.assign(f, { phase: 'departed', up: LOW + 1000, leg: null, ils: false, va: null, res: null, pending: null, radar: false, req: { kind: 'approach', rwy: f.rwy } }); return { say: this.line('goAroundAck', this.vars(stn, { alt: lvl(f.up) })) }; },
+  goAround(t, stn) { const f = this.f; if (this.c.onGround) return H.unknown.call(this, t, stn); Object.assign(f, { phase: 'departed', up: LOW + 1000, visual: false, leg: null, ils: false, va: null, res: null, pending: null, radar: false, req: { kind: 'approach', rwy: f.rwy } }); return { say: this.line('goAroundAck', this.vars(stn, { alt: lvl(f.up) })) }; },
 
   readback(t, stn) {
     const f = this.f, p = f.pending, r = this.checkReadback(t);

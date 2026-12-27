@@ -73,14 +73,14 @@ const MW = 1024, MH = 312, CW = 640, CH = 210;
 // the airport's outlines as canvas paths (east, minus north): fence, aprons, taxiways, stand lines, buildings
 export function airportPaths() { const o = {}; const ln = (P, pts, close) => { pts.forEach((p, i) => (i ? P.lineTo(p[0], -p[1]) : P.moveTo(p[0], -p[1]))); if (close) P.closePath(); };
     o.fence = new Path2D(); if (BOUNDARY?.length) ln(o.fence, BOUNDARY, true); o.apr = new Path2D(); for (const a of APRONS || []) ln(o.apr, a, true); o.taxi = new Path2D(); o.lane = new Path2D(); for (const e of NET.edges) { if (e.kind !== 'runway') ln(e.kind === 'stand' ? o.lane : o.taxi, e.pts); }
-    o.bld = new Path2D(); if (APT === 'KJFK') ln(o.bld, STATION.building, true); for (const p of POLYS) if (!p.lv) ln(o.bld, p.p, true); const box = (c, w, d) => ln(o.bld, [[c[0] - w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] + d / 2], [c[0] - w / 2, c[1] + d / 2]], true); if (BUILDINGS) { for (const k of ['T3', 'T1']) if (BUILDINGS[k]) box(BUILDINGS[k].c, BUILDINGS[k].w, BUILDINGS[k].d); for (const h of [...(BUILDINGS.hangars || []), ...(BUILDINGS.cargo || [])]) box(h, h[2], h[3]); }
+    o.bld = new Path2D(); if (STATION.here) ln(o.bld, STATION.building, true); for (const p of POLYS) if (!p.lv) ln(o.bld, p.p, true); const box = (c, w, d) => ln(o.bld, [[c[0] - w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] - d / 2], [c[0] + w / 2, c[1] + d / 2], [c[0] - w / 2, c[1] + d / 2]], true); if (BUILDINGS) { for (const k of ['T3', 'T1']) if (BUILDINGS[k]) box(BUILDINGS[k].c, BUILDINGS[k].w, BUILDINGS[k].d); for (const h of [...(BUILDINGS.hangars || []), ...(BUILDINGS.cargo || [])]) box(h, h[2], h[3]); }
    return o; }
 class Screens {
   constructor(car) { this.car = car; this.zoom = 420; this.plan(); this.map = screenTexture(this.draw()); this.dash = screenTexture(this.cluster()); this.t = 0; this.k = 0; }
   // the airport's outlines, once (again at another airport)
   plan() { Object.assign(this, airportPaths()); }
   // the taxiway or runway you are on
-  where(e, n) { if (APT === 'KJFK' && STATION.has(e, n)) return ['GROUND STATION', false]; for (const r of RUNWAYS) { const dx = e - r.a[0], dy = n - r.a[1], l = dx * r.u[0] + dy * r.u[1], t = dx * r.n[0] + dy * r.n[1]; if (l > -60 && l < r.len + 60 && Math.abs(t) < r.w / 2 + 8) return ['RUNWAY ' + r.id, true]; }
+  where(e, n) { if (STATION.has(e, n)) return ['GROUND STATION', false]; for (const r of RUNWAYS) { const dx = e - r.a[0], dy = n - r.a[1], l = dx * r.u[0] + dy * r.u[1], t = dx * r.n[0] + dy * r.n[1]; if (l > -60 && l < r.len + 60 && Math.abs(t) < r.w / 2 + 8) return ['RUNWAY ' + r.id, true]; }
     let best = 34, nm = null; for (const E of NET.edges) { if (E.kind === 'stand' || E.kind === 'runway' || !E.name) continue; for (let i = 1; i < E.pts.length; i++) { const a = E.pts[i - 1], b = E.pts[i], ux = b[0] - a[0], uy = b[1] - a[1], q = clamp(((e - a[0]) * ux + (n - a[1]) * uy) / (ux * ux + uy * uy || 1), 0, 1), d = Math.hypot(e - a[0] - ux * q, n - a[1] - uy * q); if (d < best) { best = d; nm = E.name; } } }
     for (const s of STANDS) if (Math.hypot(s.stop[0] - e, s.stop[1] - n) < 32) return ['STAND ' + (s.num || s.id), false]; return [nm ? 'TAXIWAY ' + nm : 'APRON', false]; }
   draw() {
@@ -155,7 +155,7 @@ export class Car {
   }
   // left standing at the ground station (JFK), or beside your aircraft, clear of everything
   park() {
-    if (APT === 'KJFK') { const s = STATION.line[0]; this.obs?.ready(); this.e = s.p[0]; this.n = s.p[1]; this.hdg = s.hdg; this.v = this.steer = 0; this.world.convoy?.place(); return; }
+    if (STATION.here) { const s = STATION.line[0]; this.obs?.ready(); this.e = s.p[0]; this.n = s.p[1]; this.hdg = s.hdg; this.v = this.steer = 0; this.world.convoy?.place(); return; }
     const P = this.world.pose, h = P.hdg * D, O = this.obs; O?.ready(); this.hdg = (P.hdg + 180) % 360; for (let k = 0; k < 60; k++) { const r = 20 + (k % 6) * 2.2, f = 6 - Math.floor(k / 6) * 3.2; this.e = P.e + Math.cos(h) * r + Math.sin(h) * f; this.n = P.n - Math.sin(h) * r + Math.cos(h) * f; if (!O || (!O.round(this.e, this.n, 3) && !this.hits(this.e, this.n, this.hdg))) break; } this.v = 0;
   }
   hits(e, n, hdg) { if (!this.obs) return false; const h = hdg * D, s = Math.sin(h), c = Math.cos(h); for (const f of [-2.35, -1.2, 0, 1.2, 2.35]) for (const r of [-0.97, 0, 0.97]) if ((r || Math.abs(f) > 2) && this.obs.at(e + s * f + c * r, n + c * f - s * r, true)) return true; return false; }

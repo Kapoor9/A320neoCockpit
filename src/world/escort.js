@@ -98,7 +98,7 @@ export class Convoy {
   place() { const c = this.getCar(); if (!c) return; c.track = this.track; const at = (k) => STATION.line[k], h = STATION.hdg * D; this.track.start([...Array(110)].map((_, k) => [at(0).p[0] - Math.sin(h) * (109 - k) * STEP, at(0).p[1] - Math.cos(h) * (109 - k) * STEP])); this.cars.forEach((E, i) => { E.set(at(i + 1).p, at(i + 1).hdg); E.track.start([...Array(110)].map((_, k) => [E.e - Math.sin(h) * (109 - k) * STEP, E.n - Math.cos(h) * (109 - k) * STEP])); }); }
   solid(e, n) { if (!this.on) return false; for (const c of this.cars) { const dx = e - c.e, dy = n - c.n; if (dx * dx + dy * dy > 9) continue; const h = c.hdg * D; if (Math.abs(dx * Math.sin(h) + dy * Math.cos(h)) < 2.4 && Math.abs(dx * Math.cos(h) - dy * Math.sin(h)) < 1.0) return true; } return false; }
   step(dt, riding) {
-    const c = this.getCar(), here = APT === 'KJFK' && c?.ready && !c.away;
+    const c = this.getCar(), here = STATION.here && c?.ready && !c.away;
     if (!here) { if (this.on) { this.on = false; for (const E of this.cars) E.group.visible = false; this.snd?.set(0, 0, 0, true, 0); } return; }
     if (this.cars.length < 3) {   // made one per picture, once
       const E = new Escort(this.cars.length); E.build(c); this.w.scene.add(E.group); const p = STATION.line[this.cars.length + 1]; this.cars.push(E); E.set(p.p, p.hdg); if (this.cars.length < 3) { E.pose(0, false); return; } this.place(); }

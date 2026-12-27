@@ -7,6 +7,7 @@
 // keys are paused meanwhile (so nothing in the cockpit is clicked by accident).
 import { Walker, Obstacles } from './walk.js';
 import { APT } from './airport.js';
+import { STATION } from './apt/jfk-station.js';
 export class Drone {
   constructor(world, canvas, { onToggle } = {}) {
     this.world = world; this.canvas = canvas; this.onToggle = onToggle; this.active = false; globalThis.__a320drone = this;   // the engine sound reads the view from it (cockpit / window seat / outside)
@@ -64,7 +65,7 @@ export class Drone {
   leave() { if (!this.ride) return; this.ride = false; this.car.pose(0, false); delete this.p.matrix; delete this.p.near; this.p.pitch = 0; }   // out of the car, whatever comes next
   walk(at = null) {   // on foot (walk.js)
     this.getCar(); if (this.foot) return; this.leave(); if (this.mode) { this.mode = null; this.world.viewFov = 0; } this.cab = null; this.world.cabinView = null; const was = this.active; this.active = true; this.p = { ...this.p };
-    this.walker ??= Object.assign(new Walker(this.world, this.obs), { onStep: (v) => this.onStep?.(v) }); this.walker.start(this.p); if (!at && APT === 'KJFK' && this.car?.ready && Math.hypot(this.car.e - this.p.e, this.car.n - this.p.n) > 60) { this.car.park(); this.car.pose(0); } if (at) { this.p.e = at[0]; this.p.n = at[1]; this.p.yaw = (Math.atan2(this.car.e - at[0], this.car.n - at[1]) * 180) / Math.PI; this.p.pitch = -6; } this.p.near = 0.3; this.foot = true; this.world.debugView = this.p; if (!was) this.onToggle?.(true); this.keys.clear(); this.drag = null; this.walker.move(0, this.p, this.keys, this.groundY?.() || 0); this.onView?.();
+    this.walker ??= Object.assign(new Walker(this.world, this.obs), { onStep: (v) => this.onStep?.(v) }); this.walker.start(this.p); if (!at && STATION.here && this.car?.ready && Math.hypot(this.car.e - this.p.e, this.car.n - this.p.n) > 60) { this.car.park(); this.car.pose(0); } if (at) { this.p.e = at[0]; this.p.n = at[1]; this.p.yaw = (Math.atan2(this.car.e - at[0], this.car.n - at[1]) * 180) / Math.PI; this.p.pitch = -6; } this.p.near = 0.3; this.foot = true; this.world.debugView = this.p; if (!was) this.onToggle?.(true); this.keys.clear(); this.drag = null; this.walker.move(0, this.p, this.keys, this.groundY?.() || 0); this.onView?.();
   }
   watch(mode) {
     this.leave();     this.foot = false; delete this.p.near;

@@ -579,7 +579,7 @@ renderer.setAnimationLoop((shown) => {
   if (thinking) { aiFence = aiGl.fenceSync(aiGl.SYNC_GPU_COMMANDS_COMPLETE, 0); aiGl.flush(); aiDrew = performance.now(); }
   dirty = Math.max(0, dirty - 1);
 });
-{ const l = document.getElementById('loading'); if (l) { l.classList.add('gone'); setTimeout(() => l.remove(), 700); } }
+if (!window.__boot) { const l = document.getElementById('loading'); if (l) { l.classList.add('gone'); setTimeout(() => l.remove(), 700); } }
 
 window.cockpit = { THREE, scene, camera, controls, renderer, refs, lite: LITE, setNight, setTime, composer, world, invalidate: () => (dirty = 3) };
 if (/[?&]debug/.test(location.search)) setTimeout(() => { window.cockpit.systems = systems; }, 0);
@@ -628,9 +628,10 @@ const fmap = new FlightMap(own);
     if (h !== was) d.innerHTML = was = h; }, 250); }   // your aircraft rolling on the ground
 stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; stick.apOn = () => own.ap.apOn();
 applyPreset(sim, systems, 'cold');
-setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
+if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
-const BUILD = '28-Dec-f';
+window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
+const BUILD = '28-Dec-g';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);

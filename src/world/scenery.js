@@ -4,7 +4,8 @@
 // the perimeter fence, airfield signs and parked aircraft. Instanced and merged so the whole lot is a few dozen draws.
 import { NL, NL_GLSL } from './nightLights.js';
 import * as THREE from 'three';
-import { buildTerminals } from './terminals.js';
+import { parkedPlan } from './parked.js';
+import { buildTerminals, stationSteps } from './terminals.js';
 import { BOUNDARY, ROADS, BUILDINGS, STANDS, T3, NET, RUNWAYS, OWN_STAND } from './airport.js';
 import { worldMaterial, U } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
@@ -251,7 +252,7 @@ export function buildBuildings() {
   const grp = new THREE.Group(); grp.name = 'buildings';
   if (!BUILDINGS) { buildTerminals(grp); return grp; }   // JFK, Changi: terminals.js (with the photo scenery on: Google's own)
   const L = [];
-  const B = BUILDINGS;
+  for (const f of stationSteps(grp)) f(); const B = BUILDINGS;
   // Terminal 3: processor, connector, pier (glazed), and the multi-storey car park in front
   L.push([B.T3.c[0], B.T3.c[1], B.T3.w, B.T3.d, B.T3.h, 0, [0.72, 0.74, 0.76]]);
   L.push([-938, 257, 90, 254, 20, 0, [0.7, 0.72, 0.74]]);
@@ -434,33 +435,11 @@ export function buildSigns() {
 }
 
 // ------------------------------------------------------------------ parked aircraft at the stands (not yours)
-// how much room two parked aircraft leave each other: closest distance between their bodies and wings, seen from above
-const SIZE = { a320: [32.5, 17.9, 18, 2], b737: [35.5, 18, 20.5, 2], a350: [61.9, 32.4, 39, 3], b777: [67.3, 32.4, 41, 3.1] };   // tail z, half span, wing-tip z, body radius
-function planLines(s, type) {
-  const [tail, half, tz, r] = SIZE[type], a = (s.hdg * Math.PI) / 180, f = [Math.sin(a), Math.cos(a)], at = (x, z) => [s.stop[0] - f[0] * z + f[1] * x, s.stop[1] - f[1] * z - f[0] * x], root = at(0, tz * 0.5);
-  return { r, L: [[at(0, -5), at(0, tail)], [root, at(half, tz)], [root, at(-half, tz)]] };
-}
-function clearance(A, B) {
-  const pd = (p, [a, b]) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy))); return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t); };
-  const side = (a, b, p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]); let m = 1e9;
-  for (const u of A.L) for (const v of B.L) { if (side(u[0], u[1], v[0]) * side(u[0], u[1], v[1]) < 0 && side(v[0], v[1], u[0]) * side(v[0], v[1], u[1]) < 0) return 0; m = Math.min(m, pd(u[0], v), pd(u[1], v), pd(v[0], u), pd(v[1], u)); }
-  return m - 2;
-}
 export function buildParked(world) {
   // parked aircraft: A320neos and 737 MAXs, and a few A350s and 777s where they fit. A wide-body needs more room than one
   // stand: the stands beside it that it would touch are kept empty (for the moving traffic too).
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
-  const own = STANDS.find((s) => s.id === OWN_STAND), put = [], closed = new Set(), wanted = Math.max(2, Math.min(8, Math.round(STANDS.length * 0.09))), ownPlan = own && planLines(own, 'a320');
-  const near = (s) => (own ? Math.hypot(s.stop[0] - own.stop[0], s.stop[1] - own.stop[1]) : 0);
-  // the nearest stands to yours first, so there is a wide-body or two in sight
-  let big = 0; for (const s of STANDS.filter((x) => x !== own).sort((a, b) => near(a) - near(b))) {
-    if (big >= wanted) break; if (closed.has(s.id)) continue; const type = big % 2 ? 'b777' : 'a350', P = planLines(s, type), back = Math.hypot(s.laneAt[0] - s.stop[0], s.laneAt[1] - s.stop[1]);
-    if (back < SIZE[type][0] + 20 || (ownPlan && clearance(P, ownPlan) < 6) || put.some((o) => clearance(P, o.P) < 5)) continue;
-    const beside = STANDS.filter((o) => o !== s && o !== own && Math.hypot(o.stop[0] - s.stop[0], o.stop[1] - s.stop[1]) < 130 && clearance(P, planLines(o, 'b737')) < 4); if (beside.length > 2) continue;
-    if (put.length && Math.min(...put.map((o) => Math.hypot(o.s.stop[0] - s.stop[0], o.s.stop[1] - s.stop[1]))) < 150 && big > 1) continue;
-    put.push({ s, type, P }); beside.forEach((o) => closed.add(o.id)); closed.add(s.id); big++;
-  }
-  STANDS.forEach((s) => { if (s === own || closed.has(s.id) || rnd() >= 0.62) return; put.push({ s, type: rnd() < 0.5 ? 'a320' : 'b737' }); });
+  const { put, closed } = parkedPlan();
   const list = put.map(({ s, type }) => ({ type, m4: m4.compose(new THREE.Vector3(s.stop[0], 0, -s.stop[1]), q.setFromAxisAngle(Y, (-s.hdg * Math.PI) / 180), one).clone(), col: new THREE.Color(...LIVERIES[(rnd() * LIVERIES.length) | 0]) }));
   const counts = {}; for (const l of list) counts[l.type] = (counts[l.type] || 0) + 1;
   const fleet = new Fleet(world, counts); fleet.setList(list); fleet.group.userData.stands = [...new Set([...put.map((p) => p.s.id), ...closed])]; fleet.group.userData.fleet = fleet; fleet.group.userData.types = Object.fromEntries(put.map((p) => [p.s.id, p.type]));
