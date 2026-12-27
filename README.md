@@ -98,6 +98,7 @@ The US airports (`src/world/apt/k???.js`) are made from [FlightGear](https://www
 
 ## Credits
 
+- Smart ATC (optional, off by default): WebLLM 0.2.89 (`vendor/llm`, Apache-2.0) running Qwen3.5 2B (Alibaba Qwen team; converted by MLC AI), downloaded from Hugging Face by the browser when you switch it on.
 Aircraft and cockpit design: **Airbus** (A320neo). All geometry in this repository is
 original, modelled in code from real-aircraft references; no third-party model files,
 meshes or textures are included.
