@@ -773,6 +773,8 @@ const H = {
   readyDep(t, stn) {
     const f = this.f; if (!this.c.onGround) return H.land.call(this, t, stn);
     if (stn !== 'tower') return { say: this.line('wrongToTower', this.vars(stn)) };
+    // standing on a runway already: that one is yours, whatever was planned
+    const at = this.onRwy(); if (at && at.r !== this.R()) { const E = [at.r.le, at.r.he].map((e) => runwayEnd(e)).sort((a, b) => Math.abs(angDiff(this.c.hdg, a.hdg)) - Math.abs(angDiff(this.c.hdg, b.hdg)))[0]; f.rwy = E.end; if (f.phase === 'takeoff') f.phase = 'tower'; }
     if (f.phase === 'takeoff') return { say: this.line('tkoAgain', this.vars(stn)) };
     if (this.onRwy() && this.onRwy().r === this.R()) return H.linedUp.call(this, t, stn);
     const q = this.asked(t); if (q?.end && q.end !== f.rwy) { const [, d] = runway(q.end).S(this.c.p); if (Math.abs(d) < HOLD(runway(q.end)) + 90) f.rwy = q.end; }

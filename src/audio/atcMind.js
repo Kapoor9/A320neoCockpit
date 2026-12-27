@@ -117,7 +117,7 @@ export class AtcMind {
   plainly(t, brain, x) {
     const f = brain.f, out = [], q = /\b(why|how come|who|did you|do you|remember|have you|is he|are they|was)\b/.test(t); if (q) return out; const city = cityIn(t);
     if (x.onGround) {
-      if (!f.clr && ((city && /\b(to|for|going|fly|flying|route|clearance|destination)\b/.test(t)) || /\b(request|need|get|give|ready for|looking for)\b.*\bclearance\b/.test(t))) out.push({ do: 'clearance', arg: city || '' });
+      if (!f.clr && !/\btake ?off\b/.test(t) && ((city && /\b(to|for|going|fly|flying|route|clearance|destination)\b/.test(t)) || /\b(request|need|get|give|ready for|looking for)\b.*\bclearance\b/.test(t))) out.push({ do: 'clearance', arg: city || '' });
       if (!f.pushOk && /\bpush(ed)?\b.*\b(back|us|start)\b|\bpushback\b/.test(t)) out.push({ do: 'pushback' });
       if (/\b(start|chalu|on kar)\w*\b.*\bengines?\b|\bengines?\b.*\b(start|chalu|on kar)/.test(t) && !f.startup) out.push({ do: 'start_engines' });
       if (/\b(request|ready|want|wanna|need|can we|could we|may we|give us|gimme|permission)\b.*\btaxi\b/.test(t) && !/\bgate\b/.test(t)) out.push({ do: 'taxi' });
@@ -127,6 +127,8 @@ export class AtcMind {
   }
   // the everyday calls, said the usual way: answered at once from the live picture, no thinking needed -> what the brain calls it
   standard(t, x) {
+    // take-off is never left to the model, however it is asked for: the runway itself is looked at
+    if (x.onGround && /\b(take ?off|departure|lined up|line up|on (the |a )?runway|ready to (go|roll|depart))\b/.test(t) && /\b(request\w*|ready|want|wanna|need|give|clear(ed|ance)?|waiting|can|could|may|lined up|let|lets|permission|on (the |a )?runway)\b/.test(t) && !/\b(after|how long|when|what number|until|before|behind|cross|route|vacat\w*|landed|push\w*|taxi)\b/.test(t)) return 'readyDep';
     const n = t.split(/\s+/).length; if (n > 20) return null; const q = t.replace(/^(\w+ ){0,2}(approach|departure|tower|ground)\b\s*/, ''), ask = /\b(request(ing)?|want|wanna|need|like|give|get|can|could|may|bring|take|set|ready|have)\b/.test(q), us = /\b(we|us|our|i|me|my|am)\b/.test(q), about = /\b(why do|did you|do you|have you|were you|usually|normally|ever|favou?rite)\b/.test(q);
     if (about && !/\bdid (i|we)\b/.test(q)) return null; const is = (re) => re.test(q);
     if (is(/\b(sick|ill|chest pain|heart attack|unconscious|unresponsive|fainted|bleeding|not breathing|seizure|medical (help|assistance|emergency|attention))\b/) && is(/\b(passengers?|crew|copilot|first officer|captain|someone|somebody|have|need|request|lady|man|child|baby)\b/) && !is(/\?|\bdid you\b/)) return 'medical'; if (is(/\b(low|minimum|short|emergency)\b.*\bfuel\b|\bfuel\b.*\b(low|minimum|emergency)\b/)) return 'fuel';

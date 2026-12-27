@@ -183,14 +183,18 @@ export class AtcPilot {
   // with the browser's own AI switched on it hears the call first (atcMind.js); without it, or if it is slow or fails, the standard controller answers
   async answer(text, pos, brain, live = null) {
     if (this.leaving()) return { say: this.left.say };   // still on the last airport's frequency
-    if (!this.smart && this.waking) await Promise.race([this.waking, wait(60000)]);   // it is still getting ready: it answers, a little later
-    if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { return await this.mind.ask(text, pos, brain, () => this.ctx(), live); } catch (e) { console.warn('atc ai', e); } finally { this.busy = false; } }
+    let want = false; try { want = localStorage.getItem('a320atcai') === 'on'; } catch { /* no storage */ }
+    if (this.smart || (want && !this.noSmart)) {   // the smart controller is the only one: nobody else answers while it loads or stumbles
+      if (!this.smart) this.say('note', 'Smart ATC is still loading. It answers as soon as it is ready.');
+      for (let i = 0; i < 600 && !(this.smart && this.mind?.state === 'ready') && !this.noSmart; i++) await wait(200);
+      if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { for (let k = 0; k < 2; k++) try { return await this.mind.ask(text, pos, brain, () => this.ctx(), live); } catch (e) { console.warn('atc ai', e); } return { say: `${brain.f.cs?.say || 'Station calling'}, stand by, say again in a moment.` }; } finally { this.busy = false; } }
+      this.say('note', 'Smart ATC could not start. Press Smart to try again.'); return null;
+    }
     return brain.handle(text, pos, this.ctx());
   }
-  leaving() { return !!this.left && parseFloat(this.txStation().f) === parseFloat(this.left.f); }
-  setSmart(on) { this.smart = on && this.mind?.state === 'ready'; if (!on) this.mind?.unload(); try { localStorage.setItem('a320atcai', on ? 'on' : ''); } catch { /* no storage */ } this.show(); }
+  setSmart(on) { this.noSmart = false; this.smart = on && this.mind?.state === 'ready'; if (!on) this.mind?.unload(); try { localStorage.setItem('a320atcai', on ? 'on' : ''); } catch { /* no storage */ } this.show(); }
   // switched on in an earlier visit: on again by itself, as long as the model is still on this computer
-  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on') return; if (gpuLosses() > 1) { this.say('note', 'Smart ATC is resting because the graphics stopped twice. The standard controller answers for now. Press Smart to bring it back.'); return; } const a = await AtcMind.available(); if (a === 'download') this.say('note', 'Smart ATC has a new, more talkative model (1.7 GB, once). Click Smart, then Switch on.'); if (a !== 'here') return; this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { console.warn('atc ai', e); } }
+  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on') return; if (gpuLosses() > 3) { this.noSmart = true; this.say('note', 'Smart ATC is off because the graphics keep stopping. Quit Chrome, open it again, then load the cockpit.'); return; } const a = await AtcMind.available(); if (a === 'download') this.say('note', 'Smart ATC has a new, more talkative model (1.7 GB, once). Click Smart, then Switch on.'); if (a !== 'here') { this.noSmart = true; return; } this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { this.noSmart = true; console.warn('atc ai', e); } }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
   // the recogniser listens out a little more for this flight's words (callsign, destination, squawk, runway)
   tellEars() { try { const w = this.brain?.contextWords?.() || []; this.ears?.postMessage({ type: 'context', words: Object.fromEntries(w.map((x) => [x, 2])) }); } catch (e) { console.warn('radio ears', e); } }
