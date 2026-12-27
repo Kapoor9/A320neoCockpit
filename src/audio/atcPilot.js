@@ -67,10 +67,17 @@ export class AtcPilot {
     if (this.ears) return;
     try {
       this.ears = new Worker(new URL('./sttWorker.js', import.meta.url), { type: 'module' });
-      this.earsPct = 0; this.ears.onmessage = (e) => { const m = e.data; if (m.type === 'ready') { this.earsReady = true; this.show(); this.tellEars(); return; } if (m.type === 'progress') { this.earsPct = m.pct; return; } if (m.type === 'pro') { this.pro = m; if (m.state === 'failed') console.warn('radio ears', m.msg); if (m.state === 'ready') this.say('note', 'Better speech recognition is ready.'); this.show(); return; } if (m.type === 'error' && !m.id) { this.earsFailed = m.msg; console.warn('radio ears', m.msg); return; } const j = this.jobs.get(m.id); if (!j) { if (m.type === 'error') console.warn('radio ears', m.msg); return; } this.jobs.delete(m.id); j(m.type === 'text' ? m.text : ''); };
-      const pro = canPro() ? (window.__sttPro || PRO) : null; if (pro) navigator.storage?.persist?.().catch(() => {});
+      this.earsPct = 0; this.ears.onmessage = (e) => { const m = e.data; if (m.type === 'ready') { this.earsReady = true; this.earsFailed = null; if (this.earsTry) this.say('note', 'Speech recognition is back. Hold Space to talk.'); this.show(); this.tellEars(); return; } if (m.type === 'progress') { this.earsPct = m.pct; return; } if (m.type === 'pro') { this.pro = m; if (m.state === 'failed') console.warn('radio ears', m.msg); if (m.state === 'ready') this.say('note', 'Better speech recognition is ready.'); this.show(); return; } if (m.type === 'error' && !m.id) { this.earsDown(m.msg); return; } const j = this.jobs.get(m.id); if (!j) { if (m.type === 'error') console.warn('radio ears', m.msg); return; } this.jobs.delete(m.id); j(m.type === 'text' ? m.text : ''); };
+      this.ears.onerror = (e) => { e.preventDefault?.(); this.earsDown(e.message || 'it stopped'); };
+      const pro = canPro() && (this.earsTry || 0) < 2 ? (window.__sttPro || PRO) : null;   // (twice in trouble: the small one, which needs far less memory)
+      if (pro) navigator.storage?.persist?.().catch(() => {});
       this.ears.postMessage({ type: 'init', ort: ORT, base: STT, pro });
-    } catch (e) { console.warn('radio ears', e); }
+    } catch (e) { this.earsDown(e.message); }
+  }
+  // it could not load, or stopped (a dropped connection, memory short for a moment): started again by itself
+  earsDown(why) {
+    console.warn('radio ears', why); this.ears?.terminate(); this.ears = null; this.earsReady = false; this.pro = null; this.earsFailed = String(why || 'unknown'); for (const j of this.jobs.values()) j(''); this.jobs.clear();
+    this.earsTry = (this.earsTry || 0) + 1; if (this.earsTry < 5) setTimeout(() => this.loadEars(), 1500 * this.earsTry);
   }
   hear(pcm) {
     this.loadEars(); const id = ++this.seq;
@@ -105,11 +112,10 @@ export class AtcPilot {
     if (this.tx) return;
     const ch = this.txStation(); this.show(ch);
     if (!ch.pw) { this.say('note', 'Radio not powered: switch the batteries on.'); return; }
-    if (this.micFailed) { this.chat?.focus(); return; }
     this.sys.sound?.init?.();
-    const ok = await this.ensureMic(); if (!ok) { this.micFailed = true; this.say('note', 'Microphone not available: type your call instead.'); this.chat?.focus(); return; }
-    if (this.earsFailed) { this.say('note', 'Speech recognition could not load here; type your call instead.'); this.micFailed = true; this.chat?.focus(); return; }
-    if (!this.earsReady) this.say('note', `Speech recognition still loading (${this.earsPct || 0}%), first visit only. Your call will be answered once it is ready.`);
+    const ok = await this.ensureMic(); if (!ok) { this.say('note', 'Microphone not available: type your call instead.'); this.chat?.focus(); return; }
+    if (this.earsFailed && !this.ears) { if (this.earsTry >= 5) this.earsTry = 2; this.loadEars(); this.say('note', `Speech recognition stopped (${this.earsFailed.slice(0, 90)}). Restarting it: keep talking, you will be answered when it is back.`); }
+    else if (!this.earsReady) this.say('note', `Speech recognition still loading (${this.earsPct || 0}%), first visit only. Your call will be answered once it is ready.`);
     this.tx = { ch, chunks: (this.ring || []).splice(0), t: performance.now() }; this.hud.classList.add('on');
     if (ch.pos) this.radio?.holdFor(ch.pos, 30000);   // frequency busy while you talk (capped)
     this.duck(true); this.live();
