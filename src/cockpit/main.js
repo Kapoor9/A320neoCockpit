@@ -31,6 +31,7 @@ import { Car } from '../world/car.js';
 import { Convoy } from '../world/escort.js';
 import { Guide } from '../world/guide.js';
 import { TaxiMap } from './taxiMap.js';
+import { AtcChat } from './atcChat.js';
 import { openAtcTest } from './atcTest.js';
 import { Replay } from './replay.js';
 import { makeSeeThrough } from './seeThrough.js';
@@ -599,6 +600,7 @@ const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
 systems.atc = new AtcPilot(sim, systems, world);   // hold SPACE to talk to Ground / Tower
 own = new Ownship(world, sim, systems); systems.own = own;
+try { window.cockpit.chat = new AtcChat(systems.atc); } catch (e) { console.error('atc chat', e); }   // the transcript, and typing to ATC (Y)
 let taxiMap = null; try { taxiMap = window.cockpit.taxiMap = new TaxiMap(world, own, systems.atc); } catch (e) { console.error('taxi map', e); }   // the airport map with your cleared route (T)
 try { replay = new Replay({ own, systems, sim, world, drone, setTime }); window.cockpit.replay = replay; const b = document.createElement('button'); b.id = 'replay-btn'; b.textContent = 'Replay'; b.title = 'Watch your flight again, from any camera: play, pause, rewind, speed'; b.onclick = () => (replay.on ? replay.close() : replay.open()); document.getElementById('drone-btn')?.after(b); replay.btn = b; } catch (e) { console.error('replay', e); }
 try { handover = window.cockpit.handover = new Handover({ world, own, systems, replay, drone }); simRate = window.cockpit.simRate = new SimRate({ own, handover }); } catch (e) { console.error('handover', e); }
@@ -619,7 +621,7 @@ stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; s
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
-const BUILD = '27-Dec-f';
+const BUILD = '27-Dec-g';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);

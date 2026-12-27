@@ -29,7 +29,6 @@ const CSS = `
 #atc-hud .cs{color:#7fd3ff}#atc-hud .lines{margin-top:4px}
 #atc-hud .lines div{background:rgba(18,21,24,.75);border-radius:3px;padding:3px 8px;margin-top:3px;transition:opacity .6s}
 #atc-hud .you b{color:#ffd76a}#atc-hud .atc b{color:#8be28b}
-#atc-type{position:fixed;left:12px;bottom:calc(110px + var(--bh,0px));z-index:7;display:none;width:min(460px,calc(100vw - 24px));font:13px "B612",Arial;padding:8px;border-radius:4px;border:1px solid #3a4248;background:#121518;color:#e4e6e1}
 `;
 
 export class AtcPilot {
@@ -40,8 +39,6 @@ export class AtcPilot {
     this.hud = document.createElement('div'); this.hud.id = 'atc-hud';
     this.hud.innerHTML = '<div class="bar"><span class="tx">● TX</span><span class="fq"></span><span class="cs"></span></div><div class="lines"></div>';
     document.body.appendChild(this.hud);
-    this.box = document.createElement('input'); this.box.id = 'atc-type'; this.box.placeholder = 'Type your radio call, Enter to send (no microphone)'; document.body.appendChild(this.box);
-    this.box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const t = this.box.value.trim(); this.box.value = ''; this.box.style.display = 'none'; this.box.blur(); if (t) this.call(t, this.txStation()); } else if (e.key === 'Escape') { this.box.style.display = 'none'; this.box.blur(); } e.stopPropagation(); });
     window.addEventListener('keydown', (e) => this.key(e, true), { capture: true });
     window.addEventListener('keyup', (e) => this.key(e, false), { capture: true });
     window.addEventListener('radio-voice-ready', () => setTimeout(() => this.loadEars(), 3000), { once: true });   // speech recognition loads after the voices
@@ -103,10 +100,10 @@ export class AtcPilot {
     if (this.tx) return;
     const ch = this.txStation(); this.show(ch);
     if (!ch.pw) { this.say('note', 'Radio not powered: switch the batteries on.'); return; }
-    if (this.micFailed) { this.box.style.display = 'block'; this.box.focus(); return; }
+    if (this.micFailed) { this.chat?.focus(); return; }
     this.sys.sound?.init?.();
-    const ok = await this.ensureMic(); if (!ok) { this.micFailed = true; this.say('note', 'Microphone not available: type your call instead (Space opens the box).'); this.box.style.display = 'block'; this.box.focus(); return; }
-    if (this.earsFailed) { this.say('note', 'Speech recognition could not load here; type your call instead.'); this.micFailed = true; this.box.style.display = 'block'; this.box.focus(); return; }
+    const ok = await this.ensureMic(); if (!ok) { this.micFailed = true; this.say('note', 'Microphone not available: type your call instead.'); this.chat?.focus(); return; }
+    if (this.earsFailed) { this.say('note', 'Speech recognition could not load here; type your call instead.'); this.micFailed = true; this.chat?.focus(); return; }
     if (!this.earsReady) this.say('note', `Speech recognition still loading (${this.earsPct || 0}%), first visit only. Your call will be answered once it is ready.`);
     if (this.smart && ch.pos) try { this.mind.listen(this.brain, ch.pos, this.ctx()); } catch (e) { console.warn('atc ai', e); }   // it looks at its screen while you talk
     this.tx = { ch, chunks: (this.ring || []).splice(0), t: performance.now() }; this.hud.classList.add('on');
@@ -146,15 +143,22 @@ export class AtcPilot {
   }
 
   // what you said -> the controller's answer, spoken on that station
+  // the call typed in the panel (atcChat.js); false: it could not be sent, the text stays
+  typed(text) {
+    const ch = this.txStation(); if (!ch.pw) { this.say('note', 'Radio not powered: switch the batteries on.'); return false; }
+    if (!ch.pos && !ch.talk) { this.say('note', `Nobody listens on ${ch.f || 'this frequency'}. Tune ${PLACE.ground} ${PLACE.freq.ground}, Tower ${PLACE.freq.tower} or Departure ${PLACE.freq.departure}.`); return false; }
+    (async () => { try { await this.sys.sound?.init?.(); } catch { /* text only */ } for (let i = 0; i < 30 && !this.brain; i++) await wait(150); this.call(text, ch); })(); return true;   // (the first thing you do may be typing: the radio starts with it)
+  }
+  typing() { const h = this.mind?.heard; if (this.smart && !this.busy && (!h || performance.now() - h.t > 30000)) try { this.mind.listen(this.brain, this.txStation().pos, this.ctx()); } catch (e) { console.warn('atc ai', e); } }
   async call(text, ch, took = 0) {
     if (text) this.say('you', text);
     const pos = ch.pos, brain = this.brain;
     if (ch.talk && text) { const A = { CAB: 'Cabin: "Copied, captain."', INT: this.sys.s.nav?.onGround ? 'Ground: "Roger, cockpit."' : null, PA: null }[ch.talk]; if (A) setTimeout(() => this.sys.own?.say?.(A), 1500); return; }
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
     this.radio.holdFor(pos, 20000);
-    let r = null;
+    let r = null; this.chat?.wait(true);
     try { r = await this.answer(text, pos, brain); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
-    this.show(ch); this.tellEars();
+    this.chat?.wait(false); this.show(ch); this.tellEars();
     const cs = brain.f.cs?.say && plain(brain.f.cs.say) + ',';   // both controllers get your callsign ready: replies start at once
     if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower', 'approach']) this.radio.prime(p, cs); }
     if (!r?.say) { this.release(pos, QUIET_AFTER); return; }
@@ -221,7 +225,8 @@ export class AtcPilot {
     this.hud.querySelector('.fq').textContent = `${ch.name} ${ch.f || ''}${name ? '  ' + name : ''}`;
     this.hud.querySelector('.cs').textContent = (this.b?.callsign ? this.b.callsign : 'Hold Space to talk') + (this.smart ? ' · Smart ATC' : '') + (this.pro?.state === 'loading' ? ` · better hearing ${this.pro.pct}%` : '');
   }
-  say(who, text) {
+  say(who, text) {   // into the transcript (atcChat.js); while that is slid away only the notes still show for a moment
+    if (this.chat) { const p = this.chat.line(who, text); if (!this.chat.away || who !== 'note') return p; }
     const lines = this.hud.querySelector('.lines'), d = document.createElement('div'); d.className = who;
     const b = document.createElement('b'); b.textContent = who === 'you' ? 'YOU  ' : who === 'atc' ? 'ATC  ' : ''; d.append(b, document.createTextNode(text));
     lines.appendChild(d); while (lines.children.length > 3) lines.firstChild.remove();
