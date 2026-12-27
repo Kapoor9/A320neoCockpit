@@ -275,17 +275,19 @@ export class AtcBrain {
       twr: freq(TOWER), gnd: freq(GROUND), dep: freq(DEPARTURE), depf: freq(DEPARTURE), bye: pick(['good day', BYE2, 'bye bye', 'have a good flight']), next: '', hi: f.greet === 'namaste' ? 'namaste, ' : f.greet ? `good ${f.greet === 'day' ? 'day' : f.greet}, ` : '', ...extra };
   }
 
+  setName(t) {
+    const c = parseCallsign(t); if (!c) return false; const words = c.name.split(' ').map((w) => SPOKEN[w] || w[0].toUpperCase() + w.slice(1)).join(' ');
+    this.f.cs = { display: words + ' ' + c.num.toUpperCase(), say: S(words) + ' ' + c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' '), num: c.num }; return true;
+  }
+  // the smart ATC does not insist on a callsign: "Airbus 320" until you give one
+  name(t) { const f = this.f; if ((!f.cs || f.cs.guess) && !this.setName(t) && !f.cs) { this.setName('airbus 320'); f.cs.guess = true; } }
   // the pilot's call -> {say, after?} ; ctx: live aircraft facts
   handle(raw, stn, ctx, dry = false) { this.c = ctx; return this.run(() => this.handle0(raw, stn, ctx, dry)); }
   handle0(raw, stn, ctx, dry) {
     const t = understand(raw); const f = this.f;
     if (!t) return null;
     const gm = t.match(/\bgood (morning|afternoon|evening|day)\b|\bnamaste\b/); if (gm) f.greet = gm[1] || 'namaste';
-    if (!f.cs) {   // first call of the flight: the callsign is whatever the pilot says
-      const c = parseCallsign(t); if (!c) return { say: this.line('noCallsign', {}) };
-      const words = c.name.split(' ').map((w) => SPOKEN[w] || w[0].toUpperCase() + w.slice(1)).join(' ');
-      f.cs = { display: words + ' ' + c.num.toUpperCase(), say: S(words) + ' ' + c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' ') };
-    }
+    if (!f.cs && !this.setName(t)) return { say: this.line('noCallsign', {}) };   // first call of the flight: the callsign is whatever the pilot says
     if (!dry) f.stn = stn;
     let intent = (f.pending && this.isReadback(t)) ? 'readback' : (INTENTS.find(([, re]) => re.test(t))?.[0] || null);
     if (!intent) intent = this.guess(t, stn);

@@ -43,7 +43,7 @@ export class AtcPilot {
     window.addEventListener('keyup', (e) => this.key(e, false), { capture: true });
     window.addEventListener('radio-voice-ready', () => setTimeout(() => this.loadEars(), 3000), { once: true });   // speech recognition loads after the voices
     setTimeout(() => this.loadEars(), 15000);   // ...or 15 s after page open in any case
-    setTimeout(() => this.wakeMind(), 25000);   // (after the staged start)
+    setTimeout(() => (this.waking = this.wakeMind().finally(() => { this.waking = null; })), 12000);   // (after the staged start)
     setInterval(() => { this.tick(); if (!this.tx) this.show(); }, 500);
   }
   get radio() { return this.sys.sound?.radio; }
@@ -105,7 +105,6 @@ export class AtcPilot {
     const ok = await this.ensureMic(); if (!ok) { this.micFailed = true; this.say('note', 'Microphone not available: type your call instead.'); this.chat?.focus(); return; }
     if (this.earsFailed) { this.say('note', 'Speech recognition could not load here; type your call instead.'); this.micFailed = true; this.chat?.focus(); return; }
     if (!this.earsReady) this.say('note', `Speech recognition still loading (${this.earsPct || 0}%), first visit only. Your call will be answered once it is ready.`);
-    if (this.smart && ch.pos) try { this.mind.listen(this.brain, ch.pos, this.ctx()); } catch (e) { console.warn('atc ai', e); }   // it looks at its screen while you talk
     this.tx = { ch, chunks: (this.ring || []).splice(0), t: performance.now() }; this.hud.classList.add('on');
     if (ch.pos) this.radio?.holdFor(ch.pos, 30000);   // frequency busy while you talk (capped)
     this.duck(true); this.live();
@@ -149,13 +148,12 @@ export class AtcPilot {
     if (!ch.pos && !ch.talk) { this.say('note', `Nobody listens on ${ch.f || 'this frequency'}. Tune ${PLACE.ground} ${PLACE.freq.ground}, Tower ${PLACE.freq.tower} or Departure ${PLACE.freq.departure}.`); return false; }
     (async () => { try { await this.sys.sound?.init?.(); } catch { /* text only */ } for (let i = 0; i < 30 && !this.brain; i++) await wait(150); this.call(text, ch); })(); return true;   // (the first thing you do may be typing: the radio starts with it)
   }
-  typing() { const h = this.mind?.heard; if (this.smart && !this.busy && (!h || performance.now() - h.t > 30000)) try { this.mind.listen(this.brain, this.txStation().pos, this.ctx()); } catch (e) { console.warn('atc ai', e); } }
   async call(text, ch, took = 0) {
     if (text) this.say('you', text);
     const pos = ch.pos, brain = this.brain;
     if (ch.talk && text) { const A = { CAB: 'Cabin: "Copied, captain."', INT: this.sys.s.nav?.onGround ? 'Ground: "Roger, cockpit."' : null, PA: null }[ch.talk]; if (A) setTimeout(() => this.sys.own?.say?.(A), 1500); return; }
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
-    this.radio.holdFor(pos, 20000);
+    this.radio.holdFor(pos, 30000);
     let r = null; this.chat?.wait(true);
     try { r = await this.answer(text, pos, brain); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
     this.chat?.wait(false); this.show(ch); this.tellEars();
@@ -169,12 +167,13 @@ export class AtcPilot {
   }
   // with the browser's own AI switched on it hears the call first (atcMind.js); without it, or if it is slow or fails, the standard controller answers
   async answer(text, pos, brain) {
+    if (!this.smart && this.waking) await Promise.race([this.waking, wait(60000)]);   // it is still getting ready: it answers, a little later
     if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { return await this.mind.ask(text, pos, brain, () => this.ctx()); } catch (e) { console.warn('atc ai', e); } finally { this.busy = false; } }
     return brain.handle(text, pos, this.ctx());
   }
   setSmart(on) { this.smart = on && this.mind?.state === 'ready'; if (!on) this.mind?.unload(); try { localStorage.setItem('a320atcai', on ? 'on' : ''); } catch { /* no storage */ } this.show(); }
   // switched on in an earlier visit: on again by itself, as long as the model is still on this computer
-  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on' || (await AtcMind.available()) !== 'here') return; this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { console.warn('atc ai', e); } }
+  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on') return; const a = await AtcMind.available(); if (a === 'download') this.say('note', 'Smart ATC has a new, more talkative model (1.7 GB, once). Click Smart, then Switch on.'); if (a !== 'here') return; this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; this.show(); } catch (e) { console.warn('atc ai', e); } }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
   // the recogniser listens out a little more for this flight's words (callsign, destination, squawk, runway)
   tellEars() { try { const w = this.brain?.contextWords?.() || []; this.ears?.postMessage({ type: 'context', words: Object.fromEntries(w.map((x) => [x, 2])) }); } catch (e) { console.warn('radio ears', e); } }
