@@ -12,6 +12,7 @@ const CSS = `
 #atc-hud .log{height:clamp(96px,calc(100vh - 680px),260px);overflow-y:auto;overscroll-behavior:contain;padding:9px 12px;box-sizing:border-box;user-select:text}#atc-hud .log p{margin:0 0 7px;overflow-wrap:anywhere}#atc-hud .log b{font-weight:700;color:var(--gn);margin-right:7px}#atc-hud .log .you b{color:var(--cy)}#atc-hud .log .note{color:var(--am)}#atc-hud .log .hint{color:var(--tx2)}
 #atc-hud form{display:flex;gap:6px;padding:7px;border-top:1px solid var(--ln);margin:0}#atc-hud input{all:unset;box-sizing:border-box;flex:1;min-width:0;padding:7px 9px;border-radius:6px;background:var(--sf);border:1px solid var(--ln);font:13px/1.3 var(--ui);color:var(--tx);cursor:text}#atc-hud input:focus{border-color:var(--cy)}#atc-hud input::placeholder{color:var(--tx2)}
 #atc-hud form button{all:unset;box-sizing:border-box;cursor:pointer;border-radius:6px;padding:7px 11px;font:700 12px/1.2 var(--ui);background:var(--cy);color:#06222d}#atc-hud form button[disabled]{opacity:.45;cursor:default}#atc-hud form .smart{background:var(--sf2);color:var(--tx2);font-weight:400}#atc-hud form .smart.on{color:var(--gn)}#atc-hud form button:focus-visible{outline:2px solid var(--cy);outline-offset:1px}
+#atc-hud .log{scrollbar-width:thin;scrollbar-color:var(--ln) transparent}#atc-hud .bar span{white-space:nowrap}#atc-hud .fq{overflow:hidden;text-overflow:ellipsis;min-width:0}#atc-hud .cs{flex:none}
 @media (prefers-reduced-motion:reduce){#atc-hud .talk{transition:none!important}}`;
 
 export class AtcChat {
