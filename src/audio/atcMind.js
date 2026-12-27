@@ -8,7 +8,7 @@
 // It is one running conversation, so each call only adds what is new (the lines of the sheet that changed, and your words):
 // that is what keeps it quick. When it grows too long it starts afresh with the last few exchanges and what matters (`facts`).
 import { plain } from './atcPhrases.js';
-import { understand } from './atcBrain.js';
+import { understand, cityIn } from './atcBrain.js';
 import { PLACE, RUNWAYS, DEP, ARR, NET } from '../world/airport.js';
 
 export const MODEL = 'Llama-3.2-3B-Instruct-q4f16_1-MLC';
@@ -16,7 +16,7 @@ export const MODEL = 'Llama-3.2-3B-Instruct-q4f16_1-MLC';
 const NM = 1852, m10 = (d) => (d < 950 ? `${Math.max(10, Math.round(d / 10) * 10)} m` : d < 3700 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / NM)} miles`);
 // what needs a clearance: what the model is told it means, and the call atcBrain.js understands
 const DO = {
-  clearance: ['CITY (route clearance to a city)', (a) => `request clearance to ${a}`], pushback: ['', () => 'request pushback'], start_engines: ['', () => 'request startup'], taxi: ['(to the runway)', () => 'request taxi'], change_runway: ['22R', (a) => `request runway ${a}`], back_to_gate: ['', () => 'request taxi to the gate'], cross_runway: ['', () => 'request to cross'], takeoff: ['(he is ready to go)', () => 'ready for departure'],
+  clearance: ['CITY (route clearance to a city)', (a) => (a ? `request clearance to ${a}` : 'request clearance')], pushback: ['', () => 'request pushback'], start_engines: ['', () => 'request startup'], taxi: ['(to the runway)', () => 'request taxi'], change_runway: ['22R', (a) => `request runway ${a}`], back_to_gate: ['', () => 'request taxi to the gate'], cross_runway: ['', () => 'request to cross'], takeoff: ['(he is ready to go)', () => 'ready for departure'],
   land: ['', () => 'request landing'], approach: ['(vectors or ILS)', () => 'request vectors'], altitude: ['4000', (a) => (a === 'lower' ? 'request descend' : a ? `request climb ${+a < 100 ? a + '000' : +a < 1000 ? 'flight level ' + a : a}` : 'request climb')], heading: ['270', (a) => `request heading ${a}`],
 };
 const ARG = { clearance: 'city', change_runway: 'rwy', altitude: 'num', heading: 'num' }, AIR = ['land', 'approach', 'altitude', 'heading'];
@@ -52,7 +52,7 @@ export class AtcMind {
     this.w = new Worker(new URL('./mindWorker.js', import.meta.url), { type: 'module' });
     this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (!j) return; if (m.pct !== undefined) { j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
     this.w.onerror = (e) => { for (const j of this.jobs.values()) j.rej(new Error(e.message || 'the AI stopped')); this.jobs.clear(); };
-    return (this.ready = this.job({ op: 'load', model: MODEL }, (m) => this.onPct?.(m)).then(async () => { this.state = 'warming'; await this.chat([...PRE, { role: 'user', content: 'PILOT: hello' }], grammar(false), 4); await this.chat([...PRE, { role: 'user', content: 'PILOT: hello' }], grammar(true), 4); this.reset(); this.state = 'ready'; this.tidy(); }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (trial runs: the graphics programs are built now, not on your first call)
+    return (this.ready = this.job({ op: 'load', model: MODEL }, (m) => this.onPct?.(m)).then(async () => { this.state = 'warming'; await this.chat([...PRE, { role: 'user', content: 'PILOT: hello' }], grammar(false), 4); this.reset(); const u = { role: 'user', content: 'PILOT: hello tower guys' }, r = await this.chat([...PRE, u], grammar(true), 24); this.h.push(u, { role: 'assistant', content: r.out }); this.state = 'ready'; this.tidy(); }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (trial runs: the graphics programs are built now, not on your first call)
   }
   // models of earlier versions are deleted from this computer
   async tidy() { try { const c = await caches.open('webllm/model'); for (const k of await c.keys()) if (/Qwen3\.5-2B|gemma-2-2b/.test(k.url)) await c.delete(k); } catch { /* nothing to tidy */ } }
@@ -64,7 +64,7 @@ export class AtcMind {
   // ------------------------------------------------------------------ the controller's screen, in words
   sheet(brain, stn, x) {
     const c = brain.ctl, f = brain.f, L = [], P = (t) => plain(t), me = f.cs?.display || 'callsign not given yet', w = c.windNow(), name = { ground: PLACE.ground, tower: PLACE.tower, approach: PLACE.departure }[stn];
-    L.push(`You are on: ${P(name)}`);
+    L.push(`You are on: ${P(name)}, ${PLACE.city}`);
     L.push(`Pilot: ${me}, ` + (x.onGround ? `${x.gate ? 'parked at the gate' : 'on ' + P(c.whereAmI(x.p))}, ${x.v < 1 ? 'stopped' : Math.round(x.v) + ' knots'}, ${x.engines ? x.engines + ' engine' + (x.engines > 1 ? 's' : '') + ' running' : 'engines off'}` : `flying, ${Math.round(x.ft / 100) * 100} feet, heading ${Math.round(x.hdg)}, ${m10(Math.hypot(...x.p))} from the airport`));
     brain.c = x; const a = f.rt ? brain.along() : null, done = [f.clr && `flight to ${f.dest || 'destination'}`, f.pushOk && !f.taxiOk && 'pushback', f.rt && f.route && `taxi ${f.rt.stand ? 'to the gate' : 'to runway ' + f.rwy} via ${P(f.route)}`, f.phase === 'holdShort' && 'hold short', f.phase === 'luw' && 'line up and wait', f.phase === 'takeoff' && 'take-off', f.phase === 'land' && 'landing'].filter(Boolean);
     L.push(`Cleared: ${done.join('; ') || 'nothing yet'}. Planned runway ${f.rwy}`);
@@ -86,6 +86,18 @@ export class AtcMind {
       if (raw[0] !== '#') return { actions: [], reply: /[.!?]$/.test(raw) ? raw : raw.replace(/([.!?])[^.!?]*$/, '$1'), ms };
       return { actions: raw.slice(1).split('+').map((q) => { const i = q.indexOf(' '); return i < 0 ? { do: q } : { do: q.slice(0, i), arg: q.slice(i + 1).trim() }; }).filter((q) => DO[q.do]).map((q) => this.fix(q, text)), reply: '', ms };
     } finally { clearTimeout(T); }
+  }
+  // asked for in so many words: a clearance is never lost in small talk
+  plainly(t, brain, x) {
+    const f = brain.f, out = [], q = /\b(why|how come|who|did you|do you|remember|have you|is he|are they|was)\b/.test(t); if (q) return out; const city = cityIn(t);
+    if (x.onGround) {
+      if (!f.clr && ((city && /\b(to|for|going|fly|flying|route|clearance|destination)\b/.test(t)) || /\b(request|need|get|give|ready for|looking for)\b.*\bclearance\b/.test(t))) out.push({ do: 'clearance', arg: city || '' });
+      if (!f.pushOk && /\bpush(ed)?\b.*\b(back|us|start)\b|\bpushback\b/.test(t)) out.push({ do: 'pushback' });
+      if (/\b(start|chalu|on kar)\w*\b.*\bengines?\b|\bengines?\b.*\b(start|chalu|on kar)/.test(t) && !f.startup) out.push({ do: 'start_engines' });
+      if (/\b(request|ready|want|wanna|need|can we|could we|may we|give us|gimme|permission)\b.*\btaxi\b/.test(t) && !/\bgate\b/.test(t)) out.push({ do: 'taxi' });
+      if (/\bready\b.*\b(departure|takeoff|to (go|roll))\b/.test(t) && f.taxiOk) out.push({ do: 'takeoff' });
+    }
+    return out;
   }
   // a small model can make up a number: only what the pilot really said counts
   fix(q, text) {
@@ -109,7 +121,7 @@ export class AtcMind {
     const t = understand(text) || ''; brain.name(t);   // (a callsign if you give one; you need not)
     if (this.readsBack(t, brain) && brain.isReadback(t)) { const r = brain.handle(text, stn, getCtx()); this.given.push(`He read back your clearance: "${text}"` + (r?.say ? `, you answered: ${plain(r.say)}` : '')); return r; }   // read-backs are checked, not interpreted
     if (URGENT.test(t) || FIRE.test(text.toLowerCase())) { const r = brain.handle(URGENT.test(t) ? text : 'mayday', stn, getCtx()); this.given.push(`He called: "${text}", you answered: ${plain(r?.say || '')}`); return r; }
-    const x = getCtx(), o = await this.think(text, this.sheet(brain, stn, x), { ground: x.onGround }), out = [], cs = brain.f.cs.say; this.note(text);
+    const x = getCtx(), sure = this.plainly(t, brain, x); if (sure.length) this.given.push(`The pilot asked: "${text}"`); const o = sure.length ? { actions: sure, reply: '' } : await this.think(text, this.sheet(brain, stn, x), { ground: x.onGround }), out = [], cs = brain.f.cs.say; this.note(text);
     for (const a of o.actions) { if (a.do === 'ask_runway') { out.push(`${cs}, sure, which runway would you like?`); continue; } if (brain.f.pending) brain.accept(brain.f.pending); const r = brain.handle(DO[a.do][1](a.arg || ''), stn, getCtx()); if (r?.say) out.push(r.say); }
     if (out.length) this.given.push('You just told him: ' + plain(out.join(' ')));
     const own = o.reply && this.safe(o.reply); if (own) out.push(own); if (!out.length) out.push(`${cs}, sorry, say that once more?`);

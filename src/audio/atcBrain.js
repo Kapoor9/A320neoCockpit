@@ -94,7 +94,7 @@ function parseCallsign(t) {
   let num = w[i]; const k = w[i + 1]; if (k && TWY.map((x) => x.toLowerCase()).includes(k)) num += ' ' + k;
   return { name: name.join(' '), num };
 }
-const cityIn = (t) => CITIES.find((c) => t.includes(c.toLowerCase()));
+export const cityIn = (t) => CITIES.find((c) => t.includes(c.toLowerCase()));
 
 // ------------------------------------------------------------------ intents, checked in order
 const INTENTS = [
@@ -280,7 +280,7 @@ export class AtcBrain {
     this.f.cs = { display: words + ' ' + c.num.toUpperCase(), say: S(words) + ' ' + c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' '), num: c.num }; return true;
   }
   // the smart ATC does not insist on a callsign: "Airbus 320" until you give one
-  name(t) { const f = this.f; if ((!f.cs || f.cs.guess) && !this.setName(t) && !f.cs) { this.setName('airbus 320'); f.cs.guess = true; } }
+  name(t) { const f = this.f, c = (!f.cs || f.cs.guess) && parseCallsign(t), ok = c && /\d{2}/.test(c.num) && !/\b(runway|way|gate|heading|squawk|level|to|feet|taxiway|the|of|is|at|left|right|seat)\b/.test(c.name); if (ok) this.setName(t); else if (!f.cs) { this.setName('airbus 320'); f.cs.guess = true; } }
   // the pilot's call -> {say, after?} ; ctx: live aircraft facts
   handle(raw, stn, ctx, dry = false) { this.c = ctx; return this.run(() => this.handle0(raw, stn, ctx, dry)); }
   handle0(raw, stn, ctx, dry) {
