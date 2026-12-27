@@ -272,15 +272,15 @@ export class Ownship {
     { const fs = this.fm.fs || [0, 0, -9.81], H = this.head || (this.head = { p: [0, 0, 0, 0, 0], v: [0, 0, 0, 0, 0] }), w = this.fm.w;
       // surge (speeding up / slowing down) is felt through the seat back or the harness: the body settles into it over
       // a few tenths of a second, not instantly, so it's low-passed first; then the head rides it on a soft, well-damped
-      // neck - pushed gently back and tilted up a touch on the take-off roll, eased forward under braking and reverse
-      H.ax = (H.ax ?? 0) + (fs[0] - (H.ax ?? 0)) * Math.min(1, dt / 0.3);
+      // neck - pushed straight back on the take-off roll (the view stays level), eased forward under braking and reverse
+      H.ax = (H.ax ?? 0) + (fs[0] - (H.ax ?? 0)) * Math.min(1, dt / 0.18);
       H.ay = (H.ay ?? 0) + (fs[1] - (H.ay ?? 0)) * Math.min(1, dt / 0.25);
       // vertical g and the rotation rates are low-passed too: at rest the gear springs' buzz must not reach the head
       H.az = (H.az ?? fs[2]) + (fs[2] - (H.az ?? fs[2])) * Math.min(1, dt / 0.15);
       H.w0 = (H.w0 ?? 0) + (w[0] - (H.w0 ?? 0)) * Math.min(1, dt / 0.12); H.w1 = (H.w1 ?? 0) + (w[1] - (H.w1 ?? 0)) * Math.min(1, dt / 0.12);
       const still = I.onGround && sp < 0.3 ? 0 : 1;
-      const tgt = [clamp(-H.ay * 0.012, -0.05, 0.05) * still, clamp((H.az + 9.81) * 0.0042, -0.07, 0.07) * still, clamp(H.ax * 0.045, -0.14, 0.14),
-        clamp(H.ax * 0.5 - (H.w1 * 57.3) * 0.06 * still, -3, 3), clamp(-(H.w0 * 57.3) * 0.07 * still - H.ay * 0.12 * still, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
+      const tgt = [clamp(-H.ay * 0.012, -0.05, 0.05) * still, clamp((H.az + 9.81) * 0.0042, -0.07, 0.07) * still, clamp(H.ax * 0.055, -0.14, 0.17),
+        clamp(Math.min(0, H.ax) * 0.5 - (H.w1 * 57.3) * 0.06 * (I.onGround && H.ax > 0.4 && I.ias < 100 ? 0 : still), -3, 3), clamp(-(H.w0 * 57.3) * 0.07 * still - H.ay * 0.12 * still, -2.5, 2.5)];   // x, y, z (m), pitch, roll (deg)
       const OM = [6, 7, 3.8, 3.8, 6], ZE = [0.7, 0.65, 0.5, 0.5, 0.7];   // fore-aft: a little under-damped, so when the push or the braking ends the body eases back past centre and settles
       // touchdown: the mains hit and the whole airframe jolts - the seat drops out and pushes back up, the nose dips,
       // a slight sideways rock, a short shudder through the structure; a firmer landing jolts harder. A second,

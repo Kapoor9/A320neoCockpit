@@ -10,7 +10,7 @@
 import { AtcGen, crewVoice, controllerVoices, plain, aloud } from './atcPhrases.js';
 import { FLOW, PLACE, onAirport } from '../world/airport.js';
 
-export let STATIONS; onAirport(() => { STATIONS = { [PLACE.freq.ground]: 'ground', [PLACE.freq.tower]: 'tower', [PLACE.freq.departure]: 'approach' }; });   // frequency (MHz, as the RMP shows it) -> position
+export let STATIONS; onAirport(() => { const k = (f) => String(parseFloat(f)); STATIONS = { [k(PLACE.freq.ground)]: 'ground', [k(PLACE.freq.tower)]: 'tower', [k(PLACE.freq.departure)]: 'approach' }; });   // frequency (MHz, as the RMP shows it) -> position
 const rnd = (a, b) => a + Math.random() * (b - a);
 const TTS = new URL('../../vendor/tts/', import.meta.url).href;
 const [cg, ct, ca] = controllerVoices();

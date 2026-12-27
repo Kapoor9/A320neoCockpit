@@ -136,7 +136,9 @@ export class FlightModel {
     const M = V > 1 ? [qbar * S * B * Cl, qbar * S * CBAR * Cm, qbar * S * B * Cn] : [0, 0, 0];
     // ---- engines: under the wings, below the centre of gravity
     const T1 = inp.thrust[0] * this.lapse(A), T2 = inp.thrust[1] * this.lapse(A);
-    F[0] += T1 + T2; M[1] += 1.1 * (T1 + T2); M[2] += 5.75 * (T1 - T2);
+    // the nose wheel stays planted while the thrust comes up and through the take-off roll, until you pull to rotate
+    this.arm = approach(this.arm ?? 1, this.wow[0] && inp.stickY < 0.015 ? 0.08 : 1, 1.2, dt);
+    F[0] += T1 + T2; M[1] += 1.1 * this.arm * (T1 + T2); M[2] += 5.75 * (T1 - T2);
     // ---- landing gear and the ground
     const Fn = [0, 0, MASS * G], Mb = [...M];
     const fb = irot(this.q, Fn); for (let i = 0; i < 3; i++) F[i] += fb[i];

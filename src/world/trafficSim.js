@@ -116,6 +116,7 @@ export class TrafficSim {
   addArrival(D0 = 15500) {
     if (this.ac.length >= this.N) return null; const end = pick(ARR), E = runwayEnd(end); const thr = E.r.P(E.sThr, 0), dir = [E.r.u[0] * E.dir, E.r.u[1] * E.dir];
     for (const o of this.ac) if (o.state === 'final' && o.E.r === E.r && Math.abs(o.d - D0) < 9000) return null;
+    const u = this.ownArr; if (u && u.r === E.r.id && u.run > D0 - 9000 && u.run < D0 + 14000) return null;   // your place in the landing order: nobody is put just in front of you or on your tail
     const a = this.mk({ kind: 'arr', state: 'final', E, thr, dir, d: D0, v: 72, hdg: E.hdg, pitch: 2.5, ownRwy: E.r.id }); a.m = [thr[0] - dir[0] * D0, thr[1] - dir[1] * D0]; a.alt = D0 * Math.tan(3 * RAD); this.tell('final', a); return a;
   }
   // exit, taxi route and gate, booked on the approach
