@@ -400,7 +400,7 @@ export class AtcBrain {
     const p = this.f.pending; const keys = p.keys.map((k) => ({ ...k, re: new RegExp(k.src) }));
     const own = this.f.cs?.num?.split(' ')[0], all = numbers(t).filter((n) => n !== own);
     for (const k of keys) { const nums = k.item === 'heading' ? all.filter((n) => +n <= 360) : k.item === 'altitude' ? all.filter((n) => +n % 100 === 0 && +n >= 1000) : all;
-      if (k.item === 'direction') { const opp = k.val === 'east' ? 'west' : 'east'; if (new RegExp(`\\b${opp}\\b`).test(t) && !new RegExp(`\\b${k.val}\\b`).test(t)) return { wrong: k }; continue; }
+      if (k.item === 'direction') { if (new RegExp(`\\bfac(?:e|ing) (?:to )?(?:the )?${OPP[k.val]}\\b|\\btail ${k.val}\\b`).test(t)) return { wrong: k }; continue; }
       if (k.hard === 'num' && /^\d+[LRC]$/.test(k.val)) { const m = t.match(new RegExp(`\\b0?${parseInt(k.val)} ?(left|right|center|centre)\\b`)); if (m && m[1][0].toUpperCase() !== k.val.slice(-1)) return { wrong: k }; }
       if (k.re.test(t)) continue;
       if (k.hard === 'num') {   // a different number where this one belongs: wrong
