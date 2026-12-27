@@ -505,9 +505,12 @@ export class AtcBrain {
   altSay(alt) { const d = this.c.ft - alt; return `${d > 250 ? 'descend and maintain' : d < -250 ? 'climb and maintain' : 'maintain'} ${lvl(alt)}`; }
   // slower as you get closer, said once each
   spdSay(v) { const f = this.f, k = this.c.ias || 0; if (v.run < 30000 && k > 195 && f.spd !== 180) { f.spd = 180; return ', reduce speed to one eight zero knots'; } if (v.run < 75000 && k > 230 && !f.spd) { f.spd = 210; return ', reduce speed to two one zero knots'; } return ''; }
+  // a read-back that comes late, after something else was said, is still checked against what you were given
+  late(t) { const f = this.f; if (f.phase !== 'vector' || f.pending || !f.vh || !/\b(heading|descend\w*|climb\w*|maintain\w*)\b/.test(t) || /\b(request|requesting|can|could|may|want|need|like)\b/.test(t)) return false; this.expect('vec', this.vecKeys()); return true; }
+  vecKeys() { const f = this.f; return [['heading', String(f.vh).padStart(3, '0'), `\\b0?${f.vh}\\b`, 'num'], ['altitude', String(f.va), `\\b${f.va}\\b` + (f.va >= 10000 ? `|level ${f.va / 100}\\b` : ''), 'num']]; }
   give(v) {   // this heading and height are now yours; they are to be read back
-    const f = this.f, h = String(v.hdg).padStart(3, '0'); Object.assign(f, { leg: v.leg, side: v.side ?? f.side, wide: v.wide, vh: v.hdg, va: v.alt, vt: Date.now(), vd: null });
-    this.expect('vec', [['heading', h, `\\b0?${v.hdg}\\b`, 'num'], ['altitude', String(v.alt), `\\b${v.alt}\\b` + (v.alt >= 10000 ? `|level ${v.alt / 100}\\b` : ''), 'num']]);
+    const f = this.f; Object.assign(f, { leg: v.leg, side: v.side ?? f.side, wide: v.wide, vh: v.hdg, va: v.alt, vt: Date.now(), vd: null });
+    this.expect('vec', this.vecKeys());
   }
   startVectors(end) {
     const f = this.f, first = !f.radar; Object.assign(f, { arr: end, rwy: end, phase: 'vector', leg: null, side: null, wide: false, res: null, ils: false, va: null, spd: null, radar: true, req: { kind: 'approach', rwy: end } });
