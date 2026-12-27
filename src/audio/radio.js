@@ -7,7 +7,7 @@
 // goes ahead of the background traffic.
 // Each transmission gets its own radio sound: carrier hiss and squelch, band-limited overdriven voice, signal
 // strength, fading on weak signals, squelch tail.
-import { AtcGen, crewVoice, controllerVoices, plain } from './atcPhrases.js';
+import { AtcGen, crewVoice, controllerVoices, plain, aloud } from './atcPhrases.js';
 import { FLOW, PLACE, onAirport } from '../world/airport.js';
 
 export let STATIONS; onAirport(() => { STATIONS = { [PLACE.freq.ground]: 'ground', [PLACE.freq.tower]: 'tower', [PLACE.freq.departure]: 'approach' }; });   // frequency (MHz, as the RMP shows it) -> position
@@ -151,7 +151,7 @@ export class RadioChatter {
     cancelBackground();
     const t0 = performance.now(), q = []; let done = false, wake = null;
     const poke = () => { const w = wake; wake = null; w?.(); };
-    speak(text, st.atc, 2, true, (c) => { q.push(c); if (c.last) done = true; poke(); }, () => { done = true; poke(); });
+    speak(aloud(text), st.atc, 2, true, (c) => { q.push(c); if (c.last) done = true; poke(); }, () => { done = true; poke(); });
     const next = (ms) => new Promise((r) => { if (q.length || done) { r(); return; } wake = r; setTimeout(r, ms); });
     await wait(thinkMs);   // the controller keying the mic; the voice is already being made
     while (!q.length && !done && performance.now() - t0 < 20000) await next(250);   // first visit: the voice may still be loading
@@ -181,7 +181,7 @@ export class RadioChatter {
       }
       if (!k) return 0; const dur = k.end(); this.timing = { live: true, firstMs: first, left: +dur.toFixed(2) }; st.hold = Date.now() + dur * 1000 + 2000; await wait(dur * 1000); return dur;
     })();
-    return { say: (t) => { open++; speak(t, st.atc, 2, true, (c) => { q.push(c); poke(); }, () => { open--; poke(); }); }, end: () => { over = true; poke(); return run; } };
+    return { say: (t) => { open++; speak(aloud(t), st.atc, 2, true, (c) => { q.push(c); poke(); }, () => { open--; poke(); }); }, end: () => { over = true; poke(); return run; } };
   }
 
   // a phrase the controller will start his replies with (your callsign), made ahead and kept by the voice

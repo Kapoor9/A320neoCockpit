@@ -22,7 +22,7 @@ const DO = {
 const ARG = { clearance: 'city', change_runway: 'rwy', altitude: 'num', heading: 'num' }, AIR = ['land', 'approach', 'altitude', 'heading'];
 const SYSTEM = `You are Dave, an air traffic controller on the radio with an airline pilot. You are a real person: relaxed, quick, funny, warm, with your own opinions and stories, and you enjoy a chat.
 Go wherever the pilot takes the conversation: sport, food, films, family, jokes, gossip, life, anything. Really answer him, react to what he just said, have an opinion, sometimes ask something back. Never drag him back to work, never offer help he did not ask for, never say you are an AI or that this is a simulation.
-Talk the way he talks. If he uses Hindi words, mix in a little Hindi in Roman letters. Radio talk is short: one short spoken sentence, two at most, under 25 words in all.
+Call him by the callsign on the SCREEN now and then. Talk the way he talks. If he uses Hindi words, mix in a little Hindi in Roman letters. Radio talk is short: one short spoken sentence, two at most, under 25 words in all.
 SCREEN lines tell you what is true right now. When he asks about traffic, weather, waiting, his position or his route, answer in your own words from the SCREEN, and do not make things up. Otherwise do not mention it.
 Only when he wants one of these, answer with # and its name instead (several joined with +); the tower computer then gives the clearance: ${Object.entries(DO).map(([k, [d]]) => ('#' + k + ' ' + d).trim()).join(', ')}. Never give a clearance in your own words.`;
 const SHOTS = [
@@ -118,7 +118,7 @@ export class AtcMind {
 
   // the pilot's call -> { say }, or null for "no answer needed"; throws when the model cannot answer (the caller falls back)
   async ask(text, stn, brain, getCtx, live = null) {
-    const t = understand(text) || ''; brain.name(t);   // (a callsign if you give one; you need not)
+    const t = understand(text) || ''; const cs0 = brain.rename(text); if (cs0?.changed) this.given.push(`The pilot's callsign is now ${brain.f.cs.display}, call him that.`); if (cs0?.say) return cs0; brain.name(t);   // (a callsign if you give one; you need not)
     if (this.readsBack(t, brain) && brain.isReadback(t)) { const r = brain.handle(text, stn, getCtx()); this.given.push(`He read back your clearance: "${text}"` + (r?.say ? `, you answered: ${plain(r.say)}` : '')); return r; }   // read-backs are checked, not interpreted
     if (URGENT.test(t) || FIRE.test(text.toLowerCase())) { const r = brain.handle(URGENT.test(t) ? text : 'mayday', stn, getCtx()); this.given.push(`He called: "${text}", you answered: ${plain(r?.say || '')}`); return r; }
     const x = getCtx(), sure = this.plainly(t, brain, x); if (sure.length) this.given.push(`The pilot asked: "${text}"`); let sent = 0; const spoken = [];

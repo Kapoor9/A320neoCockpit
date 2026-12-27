@@ -15,6 +15,13 @@ const digw = (s) => [...String(s)].map((c) => D[c] ?? c).join(' ');
 export const dig = (s) => S(digw(s));
 export const rwy = (r) => { const m = String(r).match(/^(\d+)([LRC]?)$/) || [0, String(r), '']; return S(digw(m[1].padStart(2, '0')) + ({ L: ' left', R: ' right', C: ' center' }[m[2]] || '')); };
 export const freq = (f, short) => { const [a, b] = f.split('.'); return S(digw(a) + (short ? ' ' : US ? ' point ' : ' decimal ') + digw(b)); };
+// Numbers as they are said on the radio: one figure at a time ("Indigo 245" -> two four five, "31L" -> three one left). Only
+// round heights and distances keep their thousands and hundreds, as in real life; small everyday numbers stay as they are.
+const SMALL = 'zero one two three four five six seven eight nine ten eleven twelve'.split(' ');
+export const aloud = (t) => String(t).replace(/(\d),(\d{3})\b/g, '$1$2')
+  .replace(/\b(\d{1,2})000(?=\s*(?:feet|ft|foot|meters|metres|miles)\b)/gi, (_, a) => (a.length > 1 ? digw(a) : SMALL[+a]) + ' thousand').replace(/\b(\d{1,2})([1-9])00(?=\s*(?:feet|ft|foot|meters|metres|miles)\b)/gi, (_, a, b) => `${a.length > 1 ? digw(a) : SMALL[+a]} thousand ${SMALL[+b]} hundred`).replace(/\b([1-9])00(?=\s*(?:feet|ft|foot|meters|metres|miles|m)\b)/gi, (_, a) => SMALL[+a] + ' hundred').replace(/ hundred m\b/g, ' hundred meters')
+  .replace(/\b(\d{1,2}) ?([LRC])\b/g, (_, n, s) => digw(n) + { L: ' left', R: ' right', C: ' center' }[s]).replace(/\b(\d+)\.(\d+)\b/g, (_, a, b) => `${digw(a)} point ${digw(b)}`)
+  .replace(/\b(runway|heading|gate|stand|wind|squawk|flight|level|number)( (?:at|from|is))? (\d{1,2})\b/gi, (_, w, x, n) => `${w}${x || ''} ${digw(n)}`).replace(/([A-Za-z])?(\d{3,})/g, (_, a, n) => (a ? a + ' ' : '') + digw(n)).replace(/(\d)([A-Za-z])/g, '$1 $2');
 let RNG = Math.random;
 export const setRng = (f) => { RNG = f || Math.random; };   // the ATC brain plugs in its own seeded generator
 const R = () => RNG(), pick = (a) => a[Math.floor(R() * a.length)], chance = (p) => R() < p, int = (a, b) => a + Math.floor(R() * (b - a + 1));

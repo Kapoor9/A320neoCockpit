@@ -275,9 +275,25 @@ export class AtcBrain {
       twr: freq(TOWER), gnd: freq(GROUND), dep: freq(DEPARTURE), depf: freq(DEPARTURE), bye: pick(['good day', BYE2, 'bye bye', 'have a good flight']), next: '', hi: f.greet === 'namaste' ? 'namaste, ' : f.greet ? `good ${f.greet === 'day' ? 'day' : f.greet}, ` : '', ...extra };
   }
 
-  setName(t) {
-    const c = parseCallsign(t); if (!c) return false; const words = c.name.split(' ').map((w) => SPOKEN[w] || w[0].toUpperCase() + w.slice(1)).join(' ');
-    this.f.cs = { display: words + ' ' + c.num.toUpperCase(), say: S(words) + ' ' + c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' '), num: c.num }; return true;
+  setCs(c) {
+    const words = c.name.split(' ').map((w) => SPOKEN[w] || w[0].toUpperCase() + w.slice(1)).join(' '), n = c.num ? ' ' : '';
+    this.f.cs = { display: words + n + c.num.toUpperCase(), say: S(words) + n + (c.num ? c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' ') : ''), num: c.num };
+  }
+  setName(t) { const c = parseCallsign(t); if (!c) return false; this.setCs(c); return true; }
+  // "change my callsign to Indigo 245", "call me Maverick", or simply calling in as somebody else -> { say }, or null when it is about something else
+  rename(raw) {
+    const f = this.f, r = String(raw).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/'/g, '').replace(/\s+/g, ' ').trim(), asked = f.askCs; f.askCs = false; let m, tail = null, loose = false;
+    if (/\b(what|whats|which|say|confirm|remember|know|forgot)\b.*\bcall ?sign/.test(r)) return f.cs ? { say: `Your callsign is ${f.cs.say}.` } : null;
+    if ((m = r.match(/\b(?:to|as)\s+(.+?)\s+call ?signs?\b/)) || (m = r.match(/\bcall ?signs?\b\s*(?:(?:should be|will be|to|is|as|now|be|into|from now on)\s+)*(.*)$/)) || (m = r.match(/\bcall (?:me|us)\s+(?:as\s+)?(?!back|later|when|if|at|in|again|on|a\b|the\b)(.+)$/))) { tail = m[1]; loose = true; }
+    else if (m = r.match(/^(?:\w+ )?(?:ground|tower|departure|approach)\s+(?:this is\s+)?(.+)$/) || r.match(/\b(?:this is|we are now|we re now|i am now|im now)\s+(.+)$/)) tail = m[1];
+    else if (asked) { tail = r; loose = true; } else return null;
+    tail = tail.replace(/\b(please|pls|ok|okay|from now on|thanks|thank you|bro|now|instead|man|yaar|only)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const t = understand(tail) || '', w = t.split(' ').filter(Boolean), i = w.findIndex((x) => /^\d{1,5}[a-z]?$/.test(x)); let c = null;
+    if (i > 0 && i < 4 && (loose || (/\d{2}/.test(w[i]) && !w.slice(0, i).some((x) => STOP.test(x) || /^(way|level|heading|squawk|to|feet|seat)$/.test(x))))) c = { name: w.slice(0, i).join(' '), num: w[i].replace(/^(\d+)([a-z])$/, '$1 $2') };
+    else if (loose && i < 0 && tail && tail.split(' ').length < 4 && !/^(it|that|this|change|new|different|another|my|something)\b/.test(tail)) c = { name: tail, num: '' };
+    if (!c) { if (loose && /\b(change|new|different|another|set|update|switch|want)\b/.test(r)) { f.askCs = true; return { say: 'Sure, what callsign would you like?' }; } return null; }
+    const was = f.cs?.display, had = f.cs && !f.cs.guess; this.setCs(c); if (this.f.cs.display === was) return loose ? { say: `${this.f.cs.say}, that is what I have for you.` } : null;
+    this.save(); return loose ? { say: `Roger, you are ${this.f.cs.say} from now on.`, changed: true } : had ? { changed: true } : null;
   }
   // the smart ATC does not insist on a callsign: "Airbus 320" until you give one
   name(t) { const f = this.f, c = (!f.cs || f.cs.guess) && parseCallsign(t), ok = c && /\d{2}/.test(c.num) && !/\b(runway|way|gate|heading|squawk|level|to|feet|taxiway|the|of|is|at|left|right|seat)\b/.test(c.name); if (ok) this.setName(t); else if (!f.cs) { this.setName('airbus 320'); f.cs.guess = true; } }
@@ -287,6 +303,7 @@ export class AtcBrain {
     const t = understand(raw); const f = this.f;
     if (!t) return null;
     const gm = t.match(/\bgood (morning|afternoon|evening|day)\b|\bnamaste\b/); if (gm) f.greet = gm[1] || 'namaste';
+    if (!dry) { const n = this.rename(raw); if (n?.say) return n; }
     if (!f.cs && !this.setName(t)) return { say: this.line('noCallsign', {}) };   // first call of the flight: the callsign is whatever the pilot says
     if (!dry) f.stn = stn;
     let intent = (f.pending && this.isReadback(t)) ? 'readback' : (INTENTS.find(([, re]) => re.test(t))?.[0] || null);
