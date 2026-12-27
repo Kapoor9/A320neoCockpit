@@ -507,12 +507,18 @@ setQuality(true);
   if (photoPrefs.on) world.photo.start(renderer, qName); }
 let tPrev = performance.now(), sysAcc = 0, frameMs = 16;
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
+// While the smart ATC thinks (a second or two) it shares the graphics chip with the picture. Pictures piled up in the chip's queue
+// make every word wait behind them, so meanwhile the next one is begun only when the last is really finished, with a short gap.
+let aiFence = null, aiDrew = 0; const aiGl = renderer.getContext();
 renderer.setAnimationLoop((shown) => {
+  const thinking = !!systems?.atc?.mind?.thinking;
+  if (thinking && aiFence) { const st = aiGl.clientWaitSync(aiFence, 0, 0); if (st === aiGl.TIMEOUT_EXPIRED && performance.now() - aiDrew < 250) return; aiGl.deleteSync(aiFence); aiFence = null; }
+  if (thinking && performance.now() - aiDrew < (window.__aiGap ?? 40)) return;
   // time is counted from picture to picture on the screen, not from when this code got its turn: that comes a little
   // early or late each time, and at flying speed the ground then moves in uneven steps
   const now = performance.now(), at = shown > now - 250 && shown <= now ? shown : now, dt = Math.max(0, Math.min(0.1, (at - tPrev) / 1000)); tPrev = at;
   // a slow computer: the contact-shadow pass (the costliest) is dropped so the world keeps moving smoothly
-  frameMs = frameMs * 0.97 + dt * 1000 * 0.03;
+  if (!thinking) frameMs = frameMs * 0.97 + dt * 1000 * 0.03;   // (these slower moments say nothing about the picture: its sharpness stays)
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   // dynamic resolution, as console games do: when frames get slow (heavy clouds, a big window, a weak laptop) the
   // picture is drawn at fewer pixels until it is smooth again (~45+ fps), and sharpened back up when there is room
@@ -569,6 +575,7 @@ renderer.setAnimationLoop((shown) => {
   seeThrough(renderer, composer ? composer.renderTarget1 : null);
   if (composer) composer.render();
   else { renderer.clear(); renderer.render(world.scene, world.camera); if (world.cabinView || world.carIn) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
+  if (thinking) { aiFence = aiGl.fenceSync(aiGl.SYNC_GPU_COMMANDS_COMPLETE, 0); aiGl.flush(); aiDrew = performance.now(); }
   dirty = Math.max(0, dirty - 1);
 });
 { const l = document.getElementById('loading'); if (l) { l.classList.add('gone'); setTimeout(() => l.remove(), 700); } }
@@ -621,7 +628,7 @@ stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; s
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
-const BUILD = '27-Dec-j';
+const BUILD = '27-Dec-k';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);

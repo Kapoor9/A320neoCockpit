@@ -22,7 +22,7 @@ const DO = {
 const ARG = { clearance: 'city', change_runway: 'rwy', altitude: 'num', heading: 'num' }, AIR = ['land', 'approach', 'altitude', 'heading'];
 const SYSTEM = `You are Dave, an air traffic controller on the radio with an airline pilot. You are a real person: relaxed, quick, funny, warm, with your own opinions and stories, and you enjoy a chat.
 Go wherever the pilot takes the conversation: sport, food, films, family, jokes, gossip, life, anything. Really answer him, react to what he just said, have an opinion, sometimes ask something back. Never drag him back to work, never offer help he did not ask for, never say you are an AI or that this is a simulation.
-Talk the way he talks. If he uses Hindi words, mix in a little Hindi in Roman letters. One or two short spoken sentences, never more.
+Talk the way he talks. If he uses Hindi words, mix in a little Hindi in Roman letters. Radio talk is short: one short spoken sentence, two at most, under 25 words in all.
 SCREEN lines tell you what is true right now. When he asks about traffic, weather, waiting, his position or his route, answer in your own words from the SCREEN, and do not make things up. Otherwise do not mention it.
 Only when he wants one of these, answer with # and its name instead (several joined with +); the tower computer then gives the clearance: ${Object.entries(DO).map(([k, [d]]) => ('#' + k + ' ' + d).trim()).join(', ')}. Never give a clearance in your own words.`;
 const SHOTS = [
@@ -50,7 +50,7 @@ export class AtcMind {
   load(onPct) {
     this.onPct = onPct || this.onPct; if (this.ready) return this.ready; this.state = 'loading';
     this.w = new Worker(new URL('./mindWorker.js', import.meta.url), { type: 'module' });
-    this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (!j) return; if (m.pct !== undefined) { j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
+    this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (!j) return; if (m.pct !== undefined || m.text !== undefined) { j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
     this.w.onerror = (e) => { for (const j of this.jobs.values()) j.rej(new Error(e.message || 'the AI stopped')); this.jobs.clear(); };
     return (this.ready = this.job({ op: 'load', model: MODEL }, (m) => this.onPct?.(m)).then(async () => { this.state = 'warming'; await this.chat([...PRE, { role: 'user', content: 'PILOT: hello' }], grammar(false), 4); this.reset(); const u = { role: 'user', content: 'PILOT: hello tower guys' }, r = await this.chat([...PRE, u], grammar(true), 24); this.h.push(u, { role: 'assistant', content: r.out }); this.state = 'ready'; this.tidy(); }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (trial runs: the graphics programs are built now, not on your first call)
   }
@@ -58,7 +58,7 @@ export class AtcMind {
   async tidy() { try { const c = await caches.open('webllm/model'); for (const k of await c.keys()) if (/Qwen3\.5-2B|gemma-2-2b/.test(k.url)) await c.delete(k); } catch { /* nothing to tidy */ } }
   unload() { this.w?.terminate(); this.w = null; this.ready = null; this.state = 'off'; for (const j of this.jobs.values()) j.rej(new Error('switched off')); this.jobs.clear(); this.last = Promise.resolve(); }
   // one thing at a time
-  chat(messages, g, max, temp) { const r = this.last.then(() => this.job({ op: 'chat', messages, grammar: g, max, temp })); this.last = r.catch(() => {}); return r; }
+  chat(messages, g, max, onText) { const r = this.last.then(async () => { this.thinking = this.state === 'ready'; try { return await this.job({ op: 'chat', messages, grammar: g, max }, (m) => onText?.(m.text)); } finally { this.thinking = false; } }); this.last = r.catch(() => {}); return r; }
   reset() { this.h = [...PRE]; this.size = 0; this.seen = new Set(); this.given = []; if (this.flight !== undefined) this.facts = []; this.flight = 1; }
 
   // ------------------------------------------------------------------ the controller's screen, in words
@@ -78,11 +78,11 @@ export class AtcMind {
   // ------------------------------------------------------------------ the conversation
   // only what is new on the screen since the last call
   news(sheet) { const L = sheet.split('\n'), out = L.filter((x) => !this.seen.has(x)); this.seen = new Set(L); return out; }
-  async think(text, sheet, { timeout = 25000, ground = true } = {}) {
+  async think(text, sheet, { timeout = 25000, ground = true, onText = null } = {}) {
     if (this.size > 3300) { const keep = this.h.slice(PRE.length).slice(-8).map((m) => (m.role === 'user' ? { ...m, content: m.content.slice(m.content.indexOf('PILOT:')) } : m)); this.h = [...PRE, ...keep]; this.seen = new Set(); if (this.facts.length) this.given.push('Earlier the pilot told you: ' + this.facts.join('; ')); }
     const N = [...this.news(sheet), ...this.given.splice(0)], u = { role: 'user', content: (N.length ? 'SCREEN\n' + N.join('\n') + '\n' : '') + 'PILOT: ' + text }, t0 = performance.now(); let T = null; const late = new Promise((_, rej) => { T = setTimeout(() => { this.w?.postMessage({ op: 'stop' }); rej(new Error('too slow')); }, timeout); });
     try {
-      const r = await Promise.race([this.chat([...this.h, u], grammar(ground), 64), late]), raw = String(r.out).trim(); this.h.push(u, { role: 'assistant', content: r.out }); this.size = (this.size || 1100) + (r.tokens || 60) + 50; const ms = performance.now() - t0;
+      const r = await Promise.race([this.chat([...this.h, u], grammar(ground), 48, onText), late]), raw = String(r.out).trim(); this.h.push(u, { role: 'assistant', content: r.out }); this.size = (this.size || 1100) + (r.tokens || 60) + 50; const ms = performance.now() - t0; this.rate = r.rate;
       if (raw[0] !== '#') return { actions: [], reply: /[.!?]$/.test(raw) ? raw : raw.replace(/([.!?])[^.!?]*$/, '$1'), ms };
       return { actions: raw.slice(1).split('+').map((q) => { const i = q.indexOf(' '); return i < 0 ? { do: q } : { do: q.slice(0, i), arg: q.slice(i + 1).trim() }; }).filter((q) => DO[q.do]).map((q) => this.fix(q, text)), reply: '', ms };
     } finally { clearTimeout(T); }
@@ -117,14 +117,18 @@ export class AtcMind {
   }
 
   // the pilot's call -> { say }, or null for "no answer needed"; throws when the model cannot answer (the caller falls back)
-  async ask(text, stn, brain, getCtx) {
+  async ask(text, stn, brain, getCtx, live = null) {
     const t = understand(text) || ''; brain.name(t);   // (a callsign if you give one; you need not)
     if (this.readsBack(t, brain) && brain.isReadback(t)) { const r = brain.handle(text, stn, getCtx()); this.given.push(`He read back your clearance: "${text}"` + (r?.say ? `, you answered: ${plain(r.say)}` : '')); return r; }   // read-backs are checked, not interpreted
     if (URGENT.test(t) || FIRE.test(text.toLowerCase())) { const r = brain.handle(URGENT.test(t) ? text : 'mayday', stn, getCtx()); this.given.push(`He called: "${text}", you answered: ${plain(r?.say || '')}`); return r; }
-    const x = getCtx(), sure = this.plainly(t, brain, x); if (sure.length) this.given.push(`The pilot asked: "${text}"`); const o = sure.length ? { actions: sure, reply: '' } : await this.think(text, this.sheet(brain, stn, x), { ground: x.onGround }), out = [], cs = brain.f.cs.say; this.note(text);
+    const x = getCtx(), sure = this.plainly(t, brain, x); if (sure.length) this.given.push(`The pilot asked: "${text}"`); let sent = 0; const spoken = [];
+    // each sentence goes on the air as soon as it is finished and found safe, while he thinks of the next
+    const onText = live && ((text) => { const raw = text.trimStart(); if (raw[0] === '#') return; for (;;) { const m = /^\s*\S[\s\S]*?[.!?]+(?=\s)/.exec(raw.slice(sent)); if (!m) return; sent += m[0].length; const q = this.safe(m[0].trim()); if (q) { spoken.push(q); live(q); } } });
+    const o = sure.length ? { actions: sure, reply: '' } : await this.think(text, this.sheet(brain, stn, x), { ground: x.onGround, onText }), out = [], cs = brain.f.cs.say; this.note(text);
     for (const a of o.actions) { if (a.do === 'ask_runway') { out.push(`${cs}, sure, which runway would you like?`); continue; } if (brain.f.pending) brain.accept(brain.f.pending); const r = brain.handle(DO[a.do][1](a.arg || ''), stn, getCtx()); if (r?.say) out.push(r.say); }
     if (out.length) this.given.push('You just told him: ' + plain(out.join(' ')));
-    const own = o.reply && this.safe(o.reply); if (own) out.push(own); if (!out.length) out.push(`${cs}, sorry, say that once more?`);
+    const own = o.reply && this.safe(onText ? o.reply.slice(sent).trim() : o.reply); if (own) { if (spoken.length) { spoken.push(own); live(own); } else out.push(own); }
+    if (spoken.length) return { say: spoken.join(' '), o, live: true }; if (!out.length) out.push(`${cs}, sorry, say that once more?`);
     return { say: out.map((q, i) => (i && q.startsWith(cs) ? q.slice(cs.length).replace(/^[, ]+/, '').replace(/^./, (c) => c.toUpperCase()) : q)).join(' '), o };
   }
 }

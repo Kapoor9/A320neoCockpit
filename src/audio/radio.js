@@ -170,6 +170,20 @@ export class RadioChatter {
     await wait(dur * 1000); return dur;
   }
 
+  // the same, for an answer that is still being thought of: say(sentence) as each one is ready, end() when there are no more
+  atcLive(pos) {
+    this.start(); const st = this.stations[pos], q = []; let open = 0, over = false, wake = null; const poke = () => { const w = wake; wake = null; w?.(); };
+    st.hold = Date.now() + 30000; if (st.bg && st.bgUntil > this.ctx.currentTime) { st.bg.cut(); st.bg = null; } cancelBackground(); const t0 = performance.now();
+    const run = (async () => {
+      let k = null, first = 0; for (;;) {
+        if (q.length) { if (!k) { first = Math.round(performance.now() - t0); k = this.carrier(st, { strength: rnd(0.85, 1), rate: rnd(0.99, 1.02) }); } const c = q.shift(); k.voice(this.toBuf(c), gapAfter(c.text)); continue; }
+        if ((over && !open) || performance.now() - t0 > 45000) break; await new Promise((r) => { wake = r; setTimeout(r, 200); }); st.hold = Date.now() + 5000;
+      }
+      if (!k) return 0; const dur = k.end(); this.timing = { live: true, firstMs: first, left: +dur.toFixed(2) }; st.hold = Date.now() + dur * 1000 + 2000; await wait(dur * 1000); return dur;
+    })();
+    return { say: (t) => { open++; speak(t, st.atc, 2, true, (c) => { q.push(c); poke(); }, () => { open--; poke(); }); }, end: () => { over = true; poke(); return run; } };
+  }
+
   // a phrase the controller will start his replies with (your callsign), made ahead and kept by the voice
   prime(pos, text) { this.start(); const st = this.stations[pos]; if (st && text) speak(text, st.atc, 1, true, () => {}, () => {}); }
 

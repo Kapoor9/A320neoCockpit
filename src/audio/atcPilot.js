@@ -155,10 +155,13 @@ export class AtcPilot {
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
     this.radio.holdFor(pos, 30000);
     let r = null; this.chat?.wait(true);
-    try { r = await this.answer(text, pos, brain); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
+    // a longer answer is spoken and written sentence by sentence, as it is thought of
+    let air = null, row = null; const live = (q) => { if (!air) { this.chat?.wait(false); row = this.say('atc', q); air = this.radio.atcLive(pos); } else if (row) row.append(' ' + q); air.say(q); };
+    try { r = await this.answer(text, pos, brain, live); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
     this.chat?.wait(false); this.show(ch); this.tellEars();
     const cs = brain.f.cs?.say && plain(brain.f.cs.say) + ',';   // both controllers get your callsign ready: replies start at once
     if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower', 'approach']) this.radio.prime(p, cs); }
+    if (air) { this.busy = true; try { await Promise.race([air.end(), wait(60000)]); } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(pos, QUIET_AFTER); } return; }
     if (!r?.say) { this.release(pos, QUIET_AFTER); return; }
     this.busy = true; this.say('atc', plain(r.say));
     try {
@@ -166,9 +169,9 @@ export class AtcPilot {
     } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(pos, QUIET_AFTER); }
   }
   // with the browser's own AI switched on it hears the call first (atcMind.js); without it, or if it is slow or fails, the standard controller answers
-  async answer(text, pos, brain) {
+  async answer(text, pos, brain, live = null) {
     if (!this.smart && this.waking) await Promise.race([this.waking, wait(60000)]);   // it is still getting ready: it answers, a little later
-    if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { return await this.mind.ask(text, pos, brain, () => this.ctx()); } catch (e) { console.warn('atc ai', e); } finally { this.busy = false; } }
+    if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { return await this.mind.ask(text, pos, brain, () => this.ctx(), live); } catch (e) { console.warn('atc ai', e); } finally { this.busy = false; } }
     return brain.handle(text, pos, this.ctx());
   }
   setSmart(on) { this.smart = on && this.mind?.state === 'ready'; if (!on) this.mind?.unload(); try { localStorage.setItem('a320atcai', on ? 'on' : ''); } catch { /* no storage */ } this.show(); }
