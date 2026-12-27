@@ -18,16 +18,16 @@ const NM = 1852, m10 = (d) => (d < 950 ? `${Math.max(10, Math.round(d / 10) * 10
 const DO = {
   request_clearance: ['CITY = wants the route clearance to a city', (a) => `request clearance to ${a}`], request_pushback: ['= wants to be pushed back', () => 'request pushback'], start_engines: ['= wants to start engines', () => 'request startup'], request_taxi: ['= wants to taxi to the runway', () => 'request taxi'],
   change_runway: ['22R = wants a different runway', (a) => `request runway ${a}`], back_to_gate: ['= wants to return to the gate or park', () => 'request taxi to the gate'], cross_runway: ['= wants to cross a runway', () => 'request to cross'], ready_for_takeoff: ['= ready to go', () => 'ready for departure'], request_landing: ['= wants to land', () => 'request landing'],
-  request_approach: ['= wants vectors or the ILS', () => 'request vectors'], change_altitude: ['4000 = wants to climb or descend', (a) => `request climb ${+a < 100 ? a + '000' : a}`], change_heading: ['270 = wants a heading or turn', (a) => `request heading ${a}`], go_around: ['= says he goes around', () => 'going around'], stop_takeoff: ['= says he rejects the take-off', () => 'rejecting takeoff'], mayday: ['= an engine fire, engine failure or other emergency of the aircraft', () => 'mayday'],
+  request_approach: ['= wants vectors or the ILS', () => 'request vectors'], change_altitude: ['4000 = wants to climb or descend', (a) => (a === 'lower' ? 'request descend' : a ? `request climb ${+a < 100 ? a + '000' : a}` : 'request climb')], change_heading: ['270 = wants a heading or turn', (a) => `request heading ${a}`], go_around: ['= says he goes around', () => 'going around'], stop_takeoff: ['= says he rejects the take-off', () => 'rejecting takeoff'], mayday: ['= an engine fire, engine failure or other emergency of the aircraft', () => 'mayday'],
   next_turn: ['= lost, or asks where to turn', () => 'which way next turn'], where_am_i: ['= asks which taxiway he is on', () => 'where are we'], why_waiting: ['= asks why he has to wait', () => 'why are we waiting'], how_long: ['= asks how long it takes', () => 'how long'], who_is: ['ahead = asks which aircraft is ahead / behind / left / right', (a) => `who is that traffic ${a}`],
-  weather: ['= asks about weather, wind or rain', () => 'request weather'], say_again: ['= wants your last message repeated', () => 'say again'], radio_check: ['= asks if you hear him', () => 'radio check'], readback: ['= only repeats or acknowledges your instruction', null],
+  weather: ['= asks about weather, wind or rain', () => 'request weather'], say_again: ['= wants your last message repeated', () => 'say again'], radio_check: ['= asks if you hear him', () => 'radio check'], which_runway: ['= asks which runway he gets', () => 'what runway in use'], readback: ['= only repeats or acknowledges your instruction', null],
 };
 const SYSTEM = `You are an air traffic controller. You read what the pilot says on the radio and decide what he wants. Pilots talk casually, sometimes in Hinglish.
 Output one or more of these requests, joined with " + ":
 ${Object.entries(DO).map(([k, [d]]) => `${k} ${d}`).join('\n')}
-Or, for anything else (problems, questions, chat), output: say: and one or two short, friendly, helpful sentences, using the SHEET. Never give a clearance there.`;
+Or, for anything else (problems, questions, chat), output: say: and one or two short, friendly, helpful sentences, using the SHEET. Never give a clearance there. You are a real person in the tower: never mention a simulation.`;
 const SHOTS = [
-  ['captain wants to go back and park, forgot something', 'back_to_gate'], ['bhaiya engine chalu kar du kya', 'start_engines'], ['sorry what was that', 'say_again'], ['why are we stuck here bro', 'why_waiting'], ['we have a drunk guy fighting in the back', 'say: Understood, that sounds unpleasant. I can have police meet you at the gate, just tell me what you need.'],
+  ['captain wants to go back and park, forgot something', 'back_to_gate'], ['bhaiya engine chalu kar du kya', 'start_engines'], ['sorry what was that', 'say_again'], ['man why am i sitting here doing nothing', 'why_waiting'], ['we have a drunk guy fighting in the back', 'say: Understood, that sounds unpleasant. I can have police meet you at the gate, just tell me what you need.'],
   ['gimme taxi and which way do i go', 'request_taxi + next_turn'], ['our passenger just fainted man', 'say: Sorry to hear that, I am calling medical for you now. Do you want to go back to the gate?'], ['bhai 31 left bahut door hai, 22 right de do', 'change_runway 22R'], ['kidhar mudna hai abhi', 'next_turn'], ['ok hold short of 31 left, jetblue 12', 'readback'],
   ['we wanna go to chicago, and push us please', 'request_clearance Chicago + request_pushback'], ['you guys having a good shift?', 'say: Not bad at all, thanks for asking. How is your day going up there?'], ['how come we are not moving', 'why_waiting'],
 ];
@@ -93,9 +93,17 @@ export class AtcMind {
     const run = async () => {
       const h = this.heard, m = await (h && performance.now() - h.t < 40000 && (sheet === null || h.sheet === sheet) ? h.p : this.read(sheet)); this.heard = null; const t0 = performance.now(), old = this.recall(text);
       const r = await this.chat([...m, { role: 'user', content: (old.length ? `Earlier the pilot said: ${old.join(' / ')}\n` : '') + 'PILOT: ' + text }], grammar(ground), 70), raw = bare(r.out);
-      return raw.startsWith('say:') ? { actions: [], reply: raw.slice(4).trim().replace(/([.!?])[^.!?]*$/, '$1'), ms: performance.now() - t0 } : { actions: raw.split(' + ').map((q) => { const i = q.indexOf(' '); return i < 0 ? { do: q } : { do: q.slice(0, i), arg: q.slice(i + 1) }; }).filter((q) => DO[q.do]), reply: '', ms: performance.now() - t0 };
+      return raw.startsWith('say:') ? { actions: [], reply: raw.slice(4).trim().replace(/([.!?])[^.!?]*$/, '$1'), ms: performance.now() - t0 } : { actions: raw.split(' + ').map((q) => { const i = q.indexOf(' '); return i < 0 ? { do: q } : { do: q.slice(0, i), arg: q.slice(i + 1) }; }).filter((q) => DO[q.do]).map((q) => this.fix(q, text)), reply: '', ms: performance.now() - t0 };
     };
     try { return await Promise.race([run(), late]); } finally { clearTimeout(T); }
+  }
+  // a small model can make up a number or a side: only what the pilot really said counts
+  fix(q, text) {
+    const t = ` ${understand(text) || ''} `, d = String(q.arg || '').replace(/\D/g, '').replace(/^0+/, '');
+    if (q.do === 'who_is') { const m = t.match(/\b(left|right|behind|ahead|front)\b/); return { ...q, arg: m ? (m[1] === 'front' ? 'ahead' : m[1]) : q.arg }; }
+    if (q.do === 'change_runway' && (/\b(what|which) runway\b/.test(t) || !new RegExp(`\\b0?${d}(?!\\d)`).test(t))) return { do: 'which_runway' };
+    if (q.do === 'change_altitude' && !new RegExp(`\\b${d}(0|\\b)`).test(t)) return { do: 'change_altitude', arg: /\b(down|lower|descend|descent)\b/.test(t) ? 'lower' : '' };
+    return q;
   }
   // what you tell him that is not a request is worth keeping: a sick passenger, low fuel, a hurry
   note(text, o, said) { if (o?.reply && !/\?\s*$/.test(text) && text.trim().split(/\s+/).length > 4 && !/^(what|who|why|how|when|where|can|could|do|does|is|are|any)\b/i.test(text)) { this.facts.push(text.trim().slice(0, 100)); if (this.facts.length > 6) this.facts.shift(); } this.log.push(['pilot', text]); if (said) this.log.push(['you', plain(said)]); if (this.log.length > 400) this.log.splice(0, 100); }
