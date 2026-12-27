@@ -57,7 +57,7 @@ export class AtcPilot {
     this.home = STANDS.find((s) => s.id === OWN_STAND); const old = this.b; this.b = null; this.ctl = null; const r = this.radio; if (!r) return; r.flow = FLOW; r.gen = new AtcGen(FLOW); r.ctl = null; this.primed = null;
     const b = this.brain; if (!b) return; const f = b.fresh(), o = old?.f;
     // the controller you leave hands you over, on his own frequency, which stays alive until you have changed
-    if (from?.freq && o?.cs) { this.left = { f: from.freq.departure, say: `${o.cs.say}, contact ${PLACE.departure.replace(/(Departure|Radar)$/, 'Approach')} ${freq(PLACE.freq.departure)}, good day.` }; if (!STATIONS[from.freq.departure]) STATIONS[from.freq.departure] = 'approach'; this.hand = o.radar; } Object.assign(f, { cs: old?.f.cs || null, greet: old?.f.greet, dest: old?.f.dest, mem: old?.f.mem, req: old?.f.req, clr: true, pushOk: true, taxiOk: true, startup: true, phase: 'departed', air: true, stn: 'approach', arrv: true }); if (f.req) f.req = { kind: 'approach', rwy: null }; b.f = f; b.save(); this.show(); this.tellEars();
+    if (from?.freq && o?.cs) { this.left = { f: String(parseFloat(from.freq.departure)), say: `${o.cs.say}, contact ${PLACE.departure.replace(/(Departure|Radar)$/, 'Approach')} ${freq(PLACE.freq.departure)}, good day.` }; STATIONS[this.left.f] ||= 'approach'; this.hand = o.radar; } Object.assign(f, { cs: old?.f.cs || null, greet: old?.f.greet, dest: old?.f.dest, mem: old?.f.mem, req: old?.f.req, clr: true, pushOk: true, taxiOk: true, startup: true, phase: 'departed', air: true, stn: 'approach', arrv: true }); if (f.req) f.req = { kind: 'approach', rwy: null }; b.f = f; b.save(); this.show(); this.tellEars();
   }
   newFlight() { this.mind?.reset(); this.b?.reset(); this.show(); this.tellEars(); }
 
@@ -157,7 +157,7 @@ export class AtcPilot {
     const pos = ch.pos, brain = this.brain;
     if (ch.talk && text) { const A = { CAB: 'Cabin: "Copied, captain."', INT: this.sys.s.nav?.onGround ? 'Ground: "Roger, cockpit."' : null, PA: null }[ch.talk]; if (A) setTimeout(() => this.sys.own?.say?.(A), 1500); return; }
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
-    this.radio.holdFor(pos, 30000); brain.log('Pilot', pos, text);
+    this.radio.holdFor(pos, 30000); brain.log('Pilot', pos, text); this.lastCall = performance.now();
     const due = brain.f.pending; let r = null; this.chat?.wait(true);
     // a longer answer is spoken and written sentence by sentence, as it is thought of
     let air = null, row = null; const live = (q) => { if (!air) { this.chat?.wait(false); row = this.say('atc', q); air = this.radio.atcLive(pos); } else if (row) row.append(' ' + q); air.say(q); };
@@ -194,7 +194,7 @@ export class AtcPilot {
     const brain = this.radio && this.brain; if (!brain || this.tx || this.busy) return;
     let p = null; if (this.left && !this.leaving() && !this.hand) { delete STATIONS[this.left.f]; this.left = null; }
     if (this.hand) { this.hand = false; if (this.leaving()) p = { stn: 'approach', say: this.left.say }; }
-    if (!p) try { p = brain.tick(this.ctx()); if (p && this.leaving()) p = null; } catch (e) { console.warn('atc', e); } if (!p) return;
+    if (!p) try { const x = this.ctx(); if (this.smart && performance.now() - (this.lastCall || 0) > 6000) this.mind.idle(brain, brain.f.stn || 'ground', x); p = brain.tick(x); if (p && this.leaving()) p = null; } catch (e) { console.warn('atc', e); } if (!p) return;
     brain.log('You', p.stn, p.say); this.busy = true; this.radio.holdFor(p.stn, 30000); await wait(rnd(300, 900));
     if (this.txStation().pos === p.stn) this.say('atc', plain(p.say));
     try { await Promise.race([this.radio.atcSay(p.stn, p.say), wait(60000)]); } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(p.stn, QUIET_AFTER); }

@@ -796,7 +796,7 @@ const H = {
     if (f.phase === 'vector') { f.radar = true; return { say: this.line('onVec', this.vars(stn, { h: dig(String(f.vh).padStart(3, '0')), alt: lvl(f.va), rwy: rwy(f.arr) })) }; }
     if (['inbound', 'final', 'land'].includes(f.phase)) return { say: this.line('isNow', this.vars(stn, { now: this.nowFull() })) };
     // coming in, or an approach already asked for: straight on with it, nothing to ask you twice
-    if (f.arrv || (f.req && !f.req.icao) || (f.up && c.to?.icao === APT)) return this.startVectors(f.req?.rwy || ARR[0]);
+    if (f.arrv || f.phase === 'new' || (f.req && !f.req.icao) || (f.up && c.to?.icao === APT)) return this.startVectors(f.req?.rwy || ARR[0]);
     f.radar = true; const at = lvl(Math.round(c.ft / 100) * 100); if (f.phase === 'departed' && !f.up) { f.up = firstAlt() >= 9000 ? 12000 : 10000; return { say: this.line('radar', this.vars(stn, { alt: lvl(f.up), at })) }; }
     return { say: this.line('radarIn', this.vars(stn, { mi: nm(Math.hypot(...c.p)), dir: compass(hdgOf(...c.p)), at })) };
   },
