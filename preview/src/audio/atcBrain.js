@@ -330,7 +330,7 @@ export class AtcBrain {
     if (!dry) { const n = this.rename(raw); if (n?.say) return n; }
     if (!f.cs && !this.setName(t)) return { say: this.line('noCallsign', {}) };   // first call of the flight: the callsign is whatever the pilot says
     if (!dry) f.stn = stn;
-    let intent = (f.pending && this.isReadback(t)) ? 'readback' : (INTENTS.find(([, re]) => re.test(t))?.[0] || null);
+    let intent = (f.pending && this.isReadback(t, stn)) ? 'readback' : (INTENTS.find(([, re]) => re.test(t))?.[0] || null);
     if (!intent) intent = this.guess(t, stn);
     f.count[intent] = (f.count[intent] || 0) + 1;
     const out = (H[intent] || H.unknown).call(this, t, stn, ctx);
@@ -377,7 +377,8 @@ export class AtcBrain {
   }
 
   // readbacks: the pilot repeats the instruction's numbers / key words
-  isReadback(t) {
+  isReadback(t, stn = null) {
+    const to = { [TOWER]: 'tower', [GROUND]: 'ground', [DEPARTURE]: 'approach' }; if (this.f.pending?.kind === 'freq' && stn && stn === to[this.f.pending.keys[0].val]) { this.accept(this.f.pending); return false; }
     if (/\b(mayday|pan pan|reject(ing)?|abort(ing)?|stopping|going around|emergency)\b/.test(t)) return false;   // urgent calls always come first
     const p = this.f.pending, own = this.f.cs?.num?.split(' ')[0];
     const nums = numbers(t).filter((n) => n !== own);   // the callsign's own digits are not a readback
