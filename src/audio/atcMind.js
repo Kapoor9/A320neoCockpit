@@ -58,7 +58,7 @@ export class AtcMind {
     this.w = new Worker(new URL('./mindWorker.js', import.meta.url), { type: 'module' });
     this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (!j) return; if (m.pct !== undefined) { j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
     this.w.onerror = (e) => { for (const j of this.jobs.values()) j.rej(new Error(e.message || 'the AI stopped')); this.jobs.clear(); };
-    return (this.ready = this.job({ op: 'load', model: MODEL }, (m) => this.onPct?.(m)).then(async () => { await this.read('You: Ground'); this.heard = null; this.state = 'ready'; }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (one trial run: the graphics programs are built now, not on your first call)
+    return (this.ready = this.job({ op: 'load', model: MODEL }, (m) => this.onPct?.(m)).then(async () => { this.state = 'warming'; for (const ground of [true, false]) await this.think('radio check', 'You: Ground', { ground, timeout: 60000 }); this.heard = null; this.state = 'ready'; }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (one trial run: the graphics programs are built now, not on your first call)
   }
   unload() { this.w?.terminate(); this.w = null; this.ready = null; this.heard = null; this.state = 'off'; for (const j of this.jobs.values()) j.rej(new Error('switched off')); this.jobs.clear(); this.last = Promise.resolve(); }
   // one thing at a time
@@ -100,12 +100,14 @@ export class AtcMind {
   // a small model can make up a number or a side: only what the pilot really said counts
   fix(q, text) {
     const t = ` ${understand(text) || ''} `, d = String(q.arg || '').replace(/\D/g, '').replace(/^0+/, '');
-    if (q.do === 'who_is') { const m = t.match(/\b(ahead|front|behind)\b/) || t.match(/\b(left|right)\b/); return { ...q, arg: m ? (m[1] === 'front' ? 'ahead' : m[1]) : q.arg }; }
+    if (q.do === 'who_is') { const m = t.match(/\b(ahead|front|behind)\b/) || t.match(/\b(left|right)\b/); return { ...q, arg: m ? (m[1] === 'front' ? 'ahead' : m[1]) : '' }; }
     if (q.do === 'how_long' && /\bhow far\b.*\b(airport|field|miles|out)\b/.test(t)) return { do: 'how_far' };
     if (q.do === 'change_runway' && (/\b(what|which) runway\b/.test(t) || !new RegExp(`\\b0?${d}(?!\\d)`).test(t))) return { do: 'which_runway' };
     if (q.do === 'change_altitude' && !new RegExp(`\\b${d}(0|\\b)`).test(t)) return { do: 'change_altitude', arg: /\b(down|lower|descend|descent)\b/.test(t) ? 'lower' : '' };
     return q;
   }
+  // repeating what was just said, or "roger" - not every sentence with a number in it
+  readsBack(t, brain) { const p = brain.f.pending; return !!p && !!t && (p.keys.some((k) => new RegExp(k.src).test(t)) || /\b(wilco|roger|copied|copy)\b/.test(t) || (/\b\d{2,4}\b/.test(t.replace(brain.f.cs?.num || '#', '')) && t.split(/\s+/).length < 14)); }
   // what you tell him that is not a request is worth keeping: a sick passenger, low fuel, a hurry
   note(text, o, said) { if (o?.reply && !/\?\s*$/.test(text) && text.trim().split(/\s+/).length > 4 && !/^(what|who|why|how|when|where|can|could|do|does|is|are|any)\b/i.test(text)) { this.facts.push(text.trim().slice(0, 100)); if (this.facts.length > 6) this.facts.shift(); } this.log.push(['pilot', text]); if (said) this.log.push(['you', plain(said)]); if (this.log.length > 400) this.log.splice(0, 100); }
   // its own words are spoken only if they give no clearance and name nothing that is not here
@@ -114,7 +116,7 @@ export class AtcMind {
   // the pilot's call -> { say }, or null for "no answer needed"; throws when the model cannot answer (the caller falls back)
   async ask(text, stn, brain, getCtx) {
     const t = understand(text) || ''; if (!brain.f.cs) { this.heard = null; return brain.handle(text, stn, getCtx()); }   // the first call: who are you
-    if (brain.f.pending && t && brain.isReadback(t)) { this.heard = null; const r = brain.handle(text, stn, getCtx()); this.note(text, null, r?.say); return r; }   // read-backs are checked, not interpreted
+    if (this.readsBack(t, brain) && brain.isReadback(t)) { this.heard = null; const r = brain.handle(text, stn, getCtx()); this.note(text, null, r?.say); return r; }   // read-backs are checked, not interpreted
     if (URGENT.test(t) || FIRE.test(text.toLowerCase())) { this.heard = null; const r = brain.handle(URGENT.test(t) ? text : 'mayday', stn, getCtx()); this.note(text, null, r?.say); return r; }
     const x = getCtx(), o = await this.think(text, this.heard ? null : this.sheet(brain, stn, x), { ground: x.onGround }), out = [], cs = brain.f.cs.say; let quiet = false;
     for (const a of o.actions) { if (a.do === 'readback') { quiet = true; if (brain.f.pending) brain.accept(brain.f.pending); continue; } if (brain.f.pending) brain.accept(brain.f.pending); const r = brain.handle(DO[a.do][1](a.arg || ''), stn, getCtx()); if (r?.say) out.push(r.say); }
