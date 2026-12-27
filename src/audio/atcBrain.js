@@ -76,8 +76,11 @@ function fixWord(w) {
   for (const v of VOCAB) { if (v.length < 4 || v.includes(' ')) continue; const d = lev(w, v); if (d < bd || (d === bd && best === w && d <= (w.length >= 7 ? 2 : 1))) { if (d <= (w.length >= 7 ? 2 : 1)) { best = v; bd = d; } } }
   fixCache.set(w, best); return best;
 }
+const HEARD = [[/\brun ?with (?=\d)/g, 'runway '], [/\b(taxi|taxiing) (wire|why|buy|by|wear)\b/g, '$1 via'], [/\btaxi (?:with|way) (?=(alpha|bravo|charlie|delta|echo|foxtrot|golf|hotel|juliet|kilo|lima|mike|november|papa|quebec|romeo|sierra|tango|uniform|victor|whiskey|yankee|zulu)\b)/g, 'taxiway '], [/\blever\b/g, 'lima'], [/^(old|hole|whole) short\b/g, 'hold short'], [/\bholding possession\b/g, 'holding position'], [/\b(individual|india|and (?:you )?go(?: to)?|in the go) (?=\d{3,4}\b)/g, 'indigo '], [/\bline ?up\b/g, 'line up'], [/\bdate of (our|my|the) clearance\b/g, 'status of $1 clearance']];
 export function understand(raw) {
   let t = normalize(raw);
+  // what the recogniser makes of radio words now and then
+  for (const [re, to] of HEARD) t = t.replace(re, to);
   for (const [re, to] of PHRASES) t = t.replace(re, to);
   t = t.split(' ').map(fixWord).join(' ');
   for (const [re, to] of PHRASES) t = t.replace(re, to);
@@ -523,6 +526,7 @@ export class AtcBrain {
   seq() { const { D, E } = this.final(this.f.arr || this.f.rwy), L = this.ctl.finals(E.r).filter((o) => o.d < Math.max(D, 0)); return { n: L.length + 1, a: L.at(-1) }; }
   // what you are doing now on the controller's word: for "are we cleared", and for the smart ATC's screen
   nowFull() {
+    if (this.c.onGround && this.onRwy() && !['takeoff', 'luw', 'landed', 'new'].includes(this.f.phase)) return `you are on runway ${rwy(this.f.rwy)}, no take off clearance yet, call ready for departure`;
     const f = this.f, r = rwy(f.rwy), rt = f.route ? ` via ${f.route}` : '';
     switch (f.phase) {
       case 'vector': return `you are on vectors for the I L S runway ${rwy(f.arr)}, assigned heading ${dig(String(f.vh).padStart(3, '0'))}, maintain ${lvl(f.va)}` + (f.ils ? `, cleared for the approach` : ', not yet cleared for the approach');
@@ -638,7 +642,7 @@ export class AtcBrain {
     return null;
   }
   approvePush() {
-    const f = this.f; f.face = pushFace(OWN_STAND, f.rwy); f.pushOk = true; f.startup = true; f.phase = 'push'; this.expect('push', [['direction', f.face, `\\b${f.face}\\b|\\bpush`, false]]);
+    const f = this.f; f.face = pushFace(OWN_STAND, f.rwy); f.pushOk = true; f.startup = true; f.phase = 'push'; this.expect('push', [['direction', f.face, `\\b${f.face}\\b|\\b${OPP[f.face]}\\b|\\bpush`, false]]);
     return { say: this.line('push', this.vars('ground', { face: f.face, tail: OPP[f.face] })) };
   }
   // why you are (not) waiting, right now
@@ -680,6 +684,15 @@ const H = {
   medical(t, stn) { const f = this.f; f.askPrio = !this.c.onGround && !f.prio; return { say: this.line('dist', this.vars(stn, { what: `roger, medical assistance will be standing by at the gate${f.askPrio ? ', do you require priority handling?' : ''}` })) }; },
   fuel(t, stn) { this.f.prio = true; return { say: this.line('dist', this.vars(stn, { what: 'roger, low fuel, you have priority, say fuel remaining in minutes and persons on board' })) }; },
   priority(t, stn) { const f = this.f, yes = !/\b(no|negative|not)\b/.test(t); f.askPrio = false; f.prio = yes; return { say: this.line('dist', this.vars(stn, { what: yes ? 'roger, priority handling, expect no delay' : 'roger, advise if that changes' })) }; },
+  // "what are we supposed to do now?", or simply telling him you are at the runway
+  next(t, stn) { const c = this.c, a = c.onGround && this.along(); return c.onGround && (this.onRwy() || (a && a.left < 120)) ? H.readyDep.call(this, t, stn) : H.status.call(this, t, stn); },
+  arrivals(t, stn) { const L = this.ctl.finals(null).slice(0, 2); return { say: this.line('dist', this.vars(stn, { what: L.length ? L.map((o) => `${this.ctl.who(o)} on ${miles(o.d)} final runway ${rwy(o.E.end)}`).join(', then ') : 'no arrivals on final right now' })) }; },
+  // anybody on the taxiways of your route, ahead of you?
+  onWay(t, stn) {
+    const P = this.path(), a = this.along(), L = P && a ? this.ctl.sim.ac.filter((o) => o.alt < 3 && !['parked', 'final', 'takeoff'].includes(o.state)).map((o) => { const s = P.nearest(o.m); return { o, d: s - a.s, off: dist(P.at(s), o.m) }; }).filter((q) => q.off < 30 && q.d > 20).sort((x, y) => x.d - y.d) : null;
+    if (!L) return H.traffic.call(this, t, stn); const q = L[0];
+    return { say: this.line('dist', this.vars(stn, { what: q ? `affirm, ${this.ctl.who(q.o)} ahead of you on your route, ${metres(q.d)}, ${this.ctl.doing(q.o)}${L.length > 1 ? `, and ${dig(L.length - 1)} more in front of it` : ''}` : 'negative, your route is clear all the way to the runway' })) };
+  },
   status(t, stn) { return { say: this.line('isNow', this.vars(stn, { now: this.nowFull() })) }; },
   distance(t, stn) {
     const f = this.f, c = this.c; if (c.onGround) { const a = this.along(); return a ? { say: this.line('dist', this.vars(stn, { what: `${metres(Math.max(0, a.left))} of taxi to go` })) } : H.where.call(this, t, stn); }
