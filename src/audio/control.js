@@ -108,6 +108,7 @@ export class Control {
   judge(end, landing = false) {
     const r = runway(end); if (!r) return { ok: false, why: `there is no runway ${rwy(end)} at ${PLACE.name}` };
     const E = runwayEnd(end), t = this.tail(E.end), use = landing ? ARR : DEP, active = [...DEP, ...ARR];
+    if (r.len < 1700) return { ok: false, end: E.end, why: `runway ${rwy(E.end)} is too short for you` };
     if (use.includes(E.end)) return { ok: true, end: E.end };
     const opp = E.fromLe ? r.he : r.le;
     if (t > 10) return { ok: false, end: E.end, why: `you would have ${dig(Math.round(t))} knots of tailwind` };
@@ -123,8 +124,13 @@ export class Control {
   // ------------------------------------------------------------------ taxi routes for you, from wherever you are
   // -> { names, pts, holdS, len, cross:[{id,end,hold,clear}], end }
   taxiTo(p, hdg, end) {
-    const E = runwayEnd(end), r = E.r, goals = entries(E);
+    const E = runwayEnd(end), r = E.r; let goals = entries(E); if (!goals.length) goals = this.sideEntries(E);
     return this.plan(p, hdg, goals, r, E);
+  }
+  // some mapped entries stop at the runway's edge, or leave a little less than the traffic likes: good enough for you
+  sideEntries(E) {
+    const L = NET.nodes.map((n) => { const [s, d] = E.r.S(n.p); return { id: n.id, along: (s - E.sStart) * E.dir, d: Math.abs(d), n }; }).filter((g) => g.d < 42 && g.along > -130 && E.r.len - g.along > 1650 && g.n.edges.some((e) => !['runway', 'stand'].includes(NET.edges[e].kind)));
+    const m = Math.min(...L.map((g) => g.along)); return L.filter((g) => g.along < m + 150).map((g) => ({ id: g.id, cost: Math.max(0, g.along) * 1.6 + g.d }));
   }
   freeStand(p) {   // back to your own gate if it is yours still, else the nearest free one
     const own = STANDS.find((s) => s.id === OWN_STAND); return own || this.sim.freeStands().sort((a, b) => dist(a.stop, p) - dist(b.stop, p))[0] || STANDS[0];
@@ -133,9 +139,9 @@ export class Control {
   plan(p, hdg, goals, r, E, tail = []) {
     if (!goals.length) return null;
     // where to join: the junctions around, the ones ahead first
-    const N = NET.nodes.filter((n) => n.edges.some((e) => !['stand', 'runway'].includes(NET.edges[e].kind)) && dist(n.p, p) < 700).map((n) => { const d = dist(n.p, p), b = Math.abs(angDiff(hdg, hdgOf(n.p[0] - p[0], n.p[1] - p[1]))); return { n, w: d + (d > 25 && b > 70 ? 160 + b : 0), h: d > 25 ? hdgOf(n.p[0] - p[0], n.p[1] - p[1]) : hdg }; }).sort((a, b) => a.w - b.w).slice(0, 5);
+    const N = NET.nodes.filter((n) => n.edges.some((e) => !['stand', 'runway'].includes(NET.edges[e].kind)) && dist(n.p, p) < 700).map((n) => { const d = dist(n.p, p), b = Math.abs(angDiff(hdg, hdgOf(n.p[0] - p[0], n.p[1] - p[1]))); return { n, w: d + (d > 25 && b > 70 ? 160 + b : 0), h: d > 25 ? hdgOf(n.p[0] - p[0], n.p[1] - p[1]) : hdg }; }).sort((a, b) => a.w - b.w);
     const booked = this.sim.booked(), block = (e, from) => booked.has(e) && booked.get(e) !== from; let best = null;
-    for (const strict of [true, false]) { for (const c of N) { const R = findRoute(c.n.id, goals, { h0: strict ? c.h : null, block: strict ? block : null }); if (!R) continue; const len = c.w + R.reduce((s, x) => s + NET.edges[x.edge].len, 0); if (!best || len < best.len) best = { len, R }; } if (best) break; }
+    for (const [strict, n] of [[true, 5], [false, 5], [false, 60]]) { for (const c of N.slice(0, n)) { const R = findRoute(c.n.id, goals, { h0: strict ? c.h : null, block: strict ? block : null }); if (!R) continue; const len = c.w + R.reduce((s, x) => s + NET.edges[x.edge].len, 0); if (!best || len < best.len) best = { len, R }; } if (best) break; }
     if (!best) return null;
     const pts = [p, ...routePts(best.R), ...tail], path = new Path(pts), out = { id: Math.random(), names: routeNames(best.R), pts, len: path.len, end: E?.end || null, cross: [] };
     out.holdS = path.len; if (r) { let h = path.len; while (h > 0 && Math.abs(r.S(path.at(h))[1]) < HOLD(r)) h -= 4; out.holdS = Math.max(0, h); }
@@ -143,7 +149,8 @@ export class Control {
       for (let q = 0; q <= path.len; q += 8) { const [rs, d] = x.S(path.at(q)), inX = rs > -40 && rs < x.len + 40;
         if (last != null && inX && Math.sign(d) !== Math.sign(last) && Math.abs(d) < 60) { let h = q, c = q; while (h > 0 && Math.abs(x.S(path.at(h))[1]) < HOLD(x)) h -= 5; while (c < path.len && Math.abs(x.S(path.at(c))[1]) < HOLD(x)) c += 5; out.cross.push({ id: x.id, end: this.near(x, path.at(q)), hold: Math.max(0, h), clear: c + 30 }); }
         last = d; } }
-    out.cross.sort((a, b) => a.hold - b.hold); out.steps = this.steps(best.R, path); return out;
+    out.cross.sort((a, b) => a.hold - b.hold); for (let i = 1; i < out.cross.length; i++) { const u = out.cross.slice(0, i).reverse().find((k) => k.id === out.cross[i].id), v = out.cross[i]; if (u && v.hold <= u.clear + 5) { u.clear = Math.max(u.clear, v.clear); out.cross.splice(i--, 1); } }   // along a runway for a while: one crossing, not several
+    out.steps = this.steps(best.R, path); return out;
   }
   // the turns along a route: { s, name, dir }
   steps(R, path) { const out = []; let s = 0, prev = null; for (const st of R) { const n = NET.nodes[st.from].p; s = path.nearest(n, s); const nm = routeNames([st])[0]; if (nm && nm !== prev) { const d = angDiff(path.hdg(Math.max(0, s - 35)), path.hdg(Math.min(path.len, s + 45))); out.push({ s, name: nm, dir: Math.abs(d) < 25 ? 'straight ahead' : d < 0 ? 'left' : 'right' }); prev = nm; } } return out; }

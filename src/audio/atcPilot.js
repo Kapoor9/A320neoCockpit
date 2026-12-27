@@ -9,6 +9,7 @@ import { STATIONS, voiceState } from './radio.js';
 import { plain } from './atcPhrases.js';
 import { PLACE, FLOW, STANDS, OWN_STAND } from '../world/airport.js';
 import { Control } from './control.js';
+import { AtcMind } from './atcMind.js';
 import { U } from '../world/shade.js';
 import { RAIN_U } from '../world/weather.js';
 
@@ -45,6 +46,7 @@ export class AtcPilot {
     window.addEventListener('keyup', (e) => this.key(e, false), { capture: true });
     window.addEventListener('radio-voice-ready', () => setTimeout(() => this.loadEars(), 3000), { once: true });   // speech recognition loads after the voices
     setTimeout(() => this.loadEars(), 15000);   // ...or 15 s after page open in any case
+    setTimeout(() => this.wakeMind(), 25000);   // (after the staged start)
     setInterval(() => { this.tick(); if (!this.tx) this.show(); }, 500);
   }
   get radio() { return this.sys.sound?.radio; }
@@ -57,7 +59,7 @@ export class AtcPilot {
     this.home = STANDS.find((s) => s.id === OWN_STAND); const old = this.b; this.b = null; this.ctl = null; const r = this.radio; if (!r) return; r.flow = FLOW; r.gen = new AtcGen(FLOW); r.ctl = null; this.primed = null;
     const b = this.brain; if (!b) return; const f = b.fresh(); Object.assign(f, { cs: old?.f.cs || null, greet: old?.f.greet, dest: old?.f.dest, clr: true, pushOk: true, taxiOk: true, startup: true, phase: 'departed', air: true, stn: 'approach' }); b.f = f; b.save(); this.show(); this.tellEars();
   }
-  newFlight() { this.b?.reset(); this.show(); this.tellEars(); }
+  newFlight() { this.mind?.reset(); this.b?.reset(); this.show(); this.tellEars(); }
 
   // ---------------------------------------------------------------- speech recognition worker
   loadEars() {
@@ -150,7 +152,7 @@ export class AtcPilot {
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
     this.radio.holdFor(pos, 20000);
     let r = null;
-    try { r = brain.handle(text, pos, this.ctx()); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
+    try { r = await this.answer(text, pos, brain); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
     this.show(ch); this.tellEars();
     const cs = brain.f.cs?.say && plain(brain.f.cs.say) + ',';   // both controllers get your callsign ready: replies start at once
     if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower', 'approach']) this.radio.prime(p, cs); }
@@ -160,6 +162,14 @@ export class AtcPilot {
       await Promise.race([this.radio.atcSay(pos, r.say, Math.max(0, rnd(350, 750) - took)), wait(60000)]);   // voicing starts now; the pause is the controller keying the mic
     } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(pos, QUIET_AFTER); }
   }
+  // with the browser's own AI switched on it hears the call first (atcMind.js); without it, or if it is slow or fails, the standard controller answers
+  async answer(text, pos, brain) {
+    if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { return await this.mind.ask(text, pos, brain, () => this.ctx()); } catch (e) { console.warn('atc ai', e); } finally { this.busy = false; } }
+    return brain.handle(text, pos, this.ctx());
+  }
+  setSmart(on) { this.smart = on; try { localStorage.setItem('a320atcai', on ? 'on' : ''); } catch { /* no storage */ } }
+  // switched on in an earlier visit: ready again without asking, as long as the model is still on this computer
+  async wakeMind() { try { if (localStorage.getItem('a320atcai') !== 'on' || (await AtcMind.available()) !== 'available') return; this.mind ??= new AtcMind(); await this.mind.load(); this.smart = true; } catch (e) { console.warn('atc ai', e); } }
   release(pos, ms) { if (pos) this.radio?.holdFor(pos, ms); }
   // the recogniser listens out a little more for this flight's words (callsign, destination, squawk, runway)
   tellEars() { try { const w = this.brain?.contextWords?.() || []; this.ears?.postMessage({ type: 'context', words: Object.fromEntries(w.map((x) => [x, 2])) }); } catch (e) { console.warn('radio ears', e); } }

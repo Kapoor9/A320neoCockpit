@@ -30,6 +30,8 @@ import { footstep } from '../world/walk.js';
 import { Car } from '../world/car.js';
 import { Convoy } from '../world/escort.js';
 import { Guide } from '../world/guide.js';
+import { TaxiMap } from './taxiMap.js';
+import { openAtcTest } from './atcTest.js';
 import { Replay } from './replay.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
@@ -597,6 +599,7 @@ const interaction = new Interaction(sim, camera, canvas, scene);
 systems.sound = new CockpitSound(sim, systems);
 systems.atc = new AtcPilot(sim, systems, world);   // hold SPACE to talk to Ground / Tower
 own = new Ownship(world, sim, systems); systems.own = own;
+let taxiMap = null; try { taxiMap = window.cockpit.taxiMap = new TaxiMap(world, own, systems.atc); } catch (e) { console.error('taxi map', e); }   // the airport map with your cleared route (T)
 try { replay = new Replay({ own, systems, sim, world, drone, setTime }); window.cockpit.replay = replay; const b = document.createElement('button'); b.id = 'replay-btn'; b.textContent = 'Replay'; b.title = 'Watch your flight again, from any camera: play, pause, rewind, speed'; b.onclick = () => (replay.on ? replay.close() : replay.open()); document.getElementById('drone-btn')?.after(b); replay.btn = b; } catch (e) { console.error('replay', e); }
 try { handover = window.cockpit.handover = new Handover({ world, own, systems, replay, drone }); simRate = window.cockpit.simRate = new SimRate({ own, handover }); } catch (e) { console.error('handover', e); }
 let flyPanel = null; try { flyPanel = makeFlyPanel({ sim, systems, own, stick, drone }); } catch (e) { console.error('fly panel', e); }
@@ -616,7 +619,7 @@ stick.airTime = () => own.fm.airT; stick.pitchNow = () => own.fm.info().pitch; s
 applyPreset(sim, systems, 'cold');
 setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
-const BUILD = '26-Dec-j';
+const BUILD = '27-Dec-a';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
@@ -642,7 +645,8 @@ const BUILD = '26-Dec-j';
   }, 500);
 }
 
-try { window.cockpit.menu = makeMenu({ own, drone, simRate, fmap, flyPanel, handover, build: BUILD }); } catch (e) { console.error('menu', e); }
+if (/[?&]atctest\b/.test(location.search)) setTimeout(() => openAtcTest(systems.atc), 1500);
+try { window.cockpit.menu = makeMenu({ own, drone, simRate, fmap, flyPanel, handover, taxiMap, atc: systems.atc, build: BUILD }); } catch (e) { console.error('menu', e); }
 // ---- staged start: the cockpit first, then the effects and the world one piece every 0.15 s (~7 s in all), so the
 // graphics card never gets every texture, model and shader of the whole airport in its first few frames. All at once,
 // Chrome on Apple M-series Macs reset the GPU ("context lost") within a second of loading and then blocked 3D for the

@@ -374,6 +374,10 @@ export class AtcBrain {
   along() { const P = this.path(); if (!P) return null; const s = P.nearest(this.c.p); return { s, off: dist(P.at(s), this.c.p), left: this.f.rt.holdS - s }; }
   R() { return runway(this.f.rwy); }
   // you on a runway? -> { r, d, s }
+  // runways so close together that there is no room to stop between them are crossed in one go: all free, or hold before the first
+  crossGroup(k) { const L = this.f.rt.cross, G = [k]; let end = k.clear; for (const q of L.slice(L.indexOf(k) + 1)) { if (q.hold > end + 45) break; G.push(q); end = Math.max(end, q.clear); } return G; }
+  crossUser(k) { for (const q of this.crossGroup(k)) { const u = this.ctl.user(runway(q.end), 5200); if (u) return u; } return null; }
+  crossOpen(k) { const G = this.crossGroup(k); for (const q of G) q.ok = true; return [...new Set(G.map((q) => q.end))].map((e) => rwy(e)).join(' and '); }
   onRwy(margin = 0) { for (const r of RUNWAYS) { const [s, d] = r.S(this.c.p); if (s > -150 && s < r.len + 150 && Math.abs(d) < r.w / 2 + margin) return { r, s, d }; } return null; }
   // distance to the threshold of your landing runway, and how far off its centreline
   final(end = this.f.rwy) { const E = runwayEnd(end), [s, d] = E.r.S(this.c.p); return { D: (E.sThr - s) * E.dir, y: d, E }; }
@@ -488,7 +492,7 @@ export class AtcBrain {
         const k = rt.cross.find((q) => !q.done);
         if (k) { const r = runway(k.end), left = k.hold - a.s;
           if (k.ok) { f.res = r.id; if (a.s > k.clear) { k.done = true; f.res = null; } }
-          else if (left < 220) { const u = c.user(r, 5200); if (!u) { k.ok = true; f.res = r.id; if (f.pending?.kind === 'crossHold') f.pending = null; this.expect('cross', [['runway', k.end, RW(k.end) + '|\\bcross', false]]); return say(GT, 'crossOk', { x: rwy(k.end) }); } if (!k.told && left < 160) { k.told = true; this.expect('crossHold', [['hold short', 'runway ' + rwy(k.end), '\\bhold|\\bshort', false]]); return say(GT, 'crossHold', { x: rwy(k.end), why: c.reason(u, k.end, true) }); } } }
+          else if (left < 220) { const u = this.crossUser(k); if (!u) { const x = this.crossOpen(k); f.res = r.id; if (f.pending?.kind === 'crossHold') f.pending = null; this.expect('cross', [['runway', k.end, RW(k.end) + '|\\bcross', false]]); return say(GT, 'crossOk', { x }); } if (!k.told && left < 160) { k.told = true; this.expect('crossHold', [['hold short', 'runway ' + rwy(k.end), '\\bhold|\\bshort', false]]); return say(GT, 'crossHold', { x: rwy(k.end), why: c.reason(u, k.end, true) }); } } }
         // somebody about to cross in front of you
         if (gs > 1 && !(k && k.hold - a.s < 260)) { const m = c.conflict(P, a.s, gs); if (m && f.gave?.id !== m.a.id && once('give', 25000)) { f.gave = { id: m.a.id, t: now }; return say(GT, 'giveWay', { w: c.who(m.a), side: c.side(x.p, x.hdg, m.a.m) }); } }
         if (f.gave && !f.gave.done && now - f.gave.t > 8000) { const o = c.sim.ac.find((q) => q.id === f.gave.id), m = o && c.conflict(P, a.s, 5); if (!m || m.a.id !== f.gave.id) { f.gave.done = true; if (gs < 1) return say(GT, 'carryOn'); } }
@@ -650,8 +654,8 @@ const H = {
   cross(t, stn) {
     const f = this.f, a = this.along(), k = f.rt?.cross.find((q) => !q.done); if (!k) return { say: this.line('crossNone', this.vars(stn, { route: f.route || 'your route' })) };
     if (k.ok) return { say: this.line('crossOk', this.vars(stn, { x: rwy(k.end) })) };
-    const u = this.ctl.user(runway(k.end), 5200); if (u || a.s < k.hold - 400) { k.told = true; return { say: this.line('crossHold', this.vars(stn, { x: rwy(k.end), why: u ? this.ctl.reason(u, k.end, true) : 'I will call you when you get there' })) }; }
-    k.ok = true; f.res = runway(k.end).id; return { say: this.line('crossOk', this.vars(stn, { x: rwy(k.end) })) };
+    const u = this.crossUser(k); if (u || a.s < k.hold - 400) { k.told = true; return { say: this.line('crossHold', this.vars(stn, { x: rwy(k.end), why: u ? this.ctl.reason(u, k.end, true) : 'I will call you when you get there' })) }; }
+    const x = this.crossOpen(k); f.res = runway(k.end).id; return { say: this.line('crossOk', this.vars(stn, { x })) };
   },
   readyDep(t, stn) {
     const f = this.f; if (!this.c.onGround) return H.land.call(this, t, stn);
@@ -715,7 +719,7 @@ const H = {
 
   readback(t, stn) {
     const f = this.f, p = f.pending, r = this.checkReadback(t);
-    if ((r.wrong || r.missing) && (f.rbTries = (f.rbTries || 0) + 1) <= 2) {   // corrected at most twice, then accepted
+    if ((r.wrong || r.missing?.item === 'hold short') && (f.rbTries = (f.rbTries || 0) + 1) <= 1) {   // only a wrong number, or a runway to hold short of left out, is put right; once, then accepted
       const k = r.wrong || r.missing; const fix = k.item === 'hold short' ? `hold short of ${k.val}` : k.item === 'direction' ? `facing ${k.val}` : k.item === 'squawk' ? `squawk ${dig(k.val)}` : k.item.includes('runway') ? `runway ${rwy(k.val)}` : `${k.item} ${/\u2039/.test(k.val) ? k.val : S(k.val)}`;
       return { say: this.line(r.wrong ? 'rbWrong' : 'rbMissing', this.vars(stn, { fix, item: k.item })) };
     }

@@ -5,6 +5,7 @@
 // code - cyan is what you select, green is what is active, amber wants your attention.
 import { AIRPORTS, APT } from '../world/airport.js';
 import { dist } from '../world/nav.js';
+import { openAtcTest } from './atcTest.js';
 
 const I = {   // 24 x 24 line icons
   plane: 'M12 2.6c.9 0 1.5 1.2 1.5 3v3.6l7.6 4.7v2l-7.6-2.4v4.1l2.3 1.7v1.6L12 19.8l-3.8 1.1v-1.6l2.3-1.7v-4.1l-7.6 2.4v-2l7.6-4.7V5.6c0-1.8.6-3 1.5-3Z',
@@ -81,7 +82,7 @@ body.in-person :is(#menu-btn,#views,#toast,#sim-rate,#fma-strip){display:none!im
 
 export function menuStyle() { const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st); }
 
-export function makeMenu({ own, drone, simRate, fmap, flyPanel, handover, build }) {
+export function makeMenu({ own, drone, simRate, fmap, flyPanel, handover, taxiMap, atc, build }) {
   const root = document.getElementById('views'), state = document.getElementById('state'), kids = [...root.children, ...state.children], held = document.createElement('div'), $ = (id) => document.getElementById(id) || held.querySelector('#' + id);
   const btn = document.createElement('button'); btn.id = 'menu-btn'; btn.dataset.ic = 'plane'; btn.title = 'Menu (H)'; btn.setAttribute('aria-label', 'Menu'); btn.setAttribute('aria-expanded', 'false'); document.body.appendChild(btn);
   const rail = document.createElement('div'); rail.className = 'rail'; rail.setAttribute('role', 'tablist'); held.append(...kids); root.appendChild(rail); state.remove(); document.getElementById('top')?.remove(); root.setAttribute('aria-label', 'Menu');
@@ -102,7 +103,7 @@ export function makeMenu({ own, drone, simRate, fmap, flyPanel, handover, build 
     g = grid(p, 'Look at in the cockpit'); for (const b of kids.filter((k) => k.dataset?.view)) take(g, b, null); say(p, 'Drag to look around, scroll to zoom. Double-click anything to look closer.'); }
   // ---------------------------------------------------------------- the flight
   { const p = page('fly', 'Flight', 'route'); let g = grid(p);
-    take(g, by(/^Map/), 'map', 'M', 'Map and flight plan').classList.add('wide'); take(g, $('stick-btn'), 'stick', 'V', 'Mouse sidestick'); take(g, $('replay-btn'), 'replay', null, 'Replay');
+    take(g, by(/^Map/), 'map', 'M', 'Map and flight plan').classList.add('wide'); if (taxiMap) add(g, 'Airport map', 'pin', () => { open(false); taxiMap.toggle(true); }, { key: 'T', title: 'Taxiway names, traffic and your cleared taxi route' }).classList.add('wide'); take(g, $('stick-btn'), 'stick', 'V', 'Mouse sidestick'); take(g, $('replay-btn'), 'replay', null, 'Replay');
     const h = document.createElement('h3'); h.textContent = 'Simulation speed'; p.appendChild(h); const seg = document.createElement('div'); seg.className = 'seg'; p.appendChild(seg); rates(seg); say(p, 'Works in flight while the autopilot is on. It goes back to 1x by itself before the descent and for the approach. Keys: ] faster, [ slower.');
     g = grid(p, 'Start again from'); add(g, 'Gate, cold and dark', 'gate', () => own.resetTo('gate'), { key: '⇧R' }).classList.add('wide'); add(g, 'Runway', 'runway', () => own.resetTo('runway')); add(g, 'Final approach', 'final', () => own.resetTo('final')); }
   // ---------------------------------------------------------------- airports
@@ -128,8 +129,8 @@ export function makeMenu({ own, drone, simRate, fmap, flyPanel, handover, build 
   { const p = page('ac', 'Aircraft', 'panel'); let g = grid(p); add(g, 'Controls panel', 'gear', () => { open(false); flyPanel.open(true); }, { key: 'K', title: 'Thrust, engines, flaps, gear, brakes and lights' }).classList.add('wide'); take(g, by(/^Checklist/), 'check').addEventListener('click', () => open(false)); take(g, $('wiper-btn'), 'wiper'); take(g, $('ckpt-lt-btn'), 'lamp').classList.add('wide');
     g = grid(p, 'Set the aircraft to'); take(g, by(/^Cold/), 'power', null, 'Cold and dark'); take(g, by(/^Ready/), 'key'); take(g, by(/^Engines/), 'engine').classList.add('wide'); }
   // ---------------------------------------------------------------- settings
-  { const p = page('set', 'Settings', 'gear'); const g = grid(p); for (const [re, ic] of [[/^Sound/, 'sound'], [/^Quality/, 'quality'], [/^Scenery/, 'scenery']]) take(g, by(re), ic)?.classList.add('wide'); const h = document.createElement('h3'); h.textContent = 'Keys'; p.appendChild(h);
-    const k = say(p, ''); k.innerHTML = 'Q and A thrust, F flaps, G gear, S speed brake<br>Shift brakes, Shift+B parking brake, Z and X steer<br>P push-back, Space talk to ATC<br>1 to 0 cameras, C drone, V mouse sidestick<br>K controls, M map, H this menu, ] and [ sim speed'; say(p, `Build ${build}. Press I for scenery details.`); }
+  { const p = page('set', 'Settings', 'gear'); const g = grid(p); for (const [re, ic] of [[/^Sound/, 'sound'], [/^Quality/, 'quality'], [/^Scenery/, 'scenery']]) take(g, by(re), ic)?.classList.add('wide'); add(g, 'ATC AI: test and switch on', 'sound', () => { open(false); openAtcTest(atc); }, { cls: 'wide' }); const h = document.createElement('h3'); h.textContent = 'Keys'; p.appendChild(h);
+    const k = say(p, ''); k.innerHTML = 'Q and A thrust, F flaps, G gear, S speed brake<br>Shift brakes, Shift+B parking brake, Z and X steer<br>P push-back, Space talk to ATC<br>1 to 0 cameras, C drone, V mouse sidestick<br>T airport map, K controls, M flight map, H this menu, ] and [ sim speed'; say(p, `Build ${build}. Press I for scenery details.`); }
   for (const k of kids) if (!k.isConnected && k.tagName !== 'SELECT') console.info('menu: left out', k.textContent);
 
   // ---------------------------------------------------------------- the speed of the simulation, here and beside the readouts
