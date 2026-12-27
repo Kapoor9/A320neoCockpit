@@ -544,6 +544,7 @@ export class AtcBrain {
   tick(ctx) {
     this.c = ctx; const f = this.f; if (!f.cs || !ctx.p) { this.ctl.sim.ownRes = f.cs ? f.res || null : null; return null; }
     const r = this.run(() => this.watch(Date.now(), ctx)); this.ctl.sim.ownRes = f.res || null;
+    this.ctl.sim.ownArr = !ctx.onGround && ['vector', 'inbound', 'final', 'land'].includes(this.f.phase) ? { r: runway(this.f.arr || this.f.rwy).id, run: this.f.phase === 'vector' ? this.vector().run : this.final().D } : null;
     if (r) this.save(); return r;
   }
   watch(now, x) {
