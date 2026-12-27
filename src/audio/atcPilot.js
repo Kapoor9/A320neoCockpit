@@ -206,7 +206,9 @@ export class AtcPilot {
     let p = null; if (this.left && !this.leaving() && !this.hand) { delete STATIONS[this.left.f]; this.left = null; }
     if (this.hand) { this.hand = false; if (this.leaving()) p = { stn: 'approach', say: this.left.say }; }
     if (!p) try { const x = this.ctx(); if (this.smart && performance.now() - (this.lastCall || 0) > 6000) this.mind.idle(brain, brain.f.stn || 'ground', x); p = brain.tick(x); if (p && this.leaving()) p = null; } catch (e) { console.warn('atc', e); } if (!p) return;
-    brain.log('You', p.stn, p.say); this.busy = true; this.radio.holdFor(p.stn, 30000); await wait(rnd(300, 900));
+    this.busy = true; this.radio.holdFor(p.stn, 30000);
+    let mine = false; if (this.smart && this.mind?.state === 'ready' && !/go around|immediately|alert|\bstop\b|cleared (for )?take ?off/i.test(plain(p.say))) { const v = await this.mind.voice('', p.say, p.stn, brain, this.ctx()); p = { ...p, say: v.say }; mine = !!v.ai; } else await wait(rnd(300, 900));
+    brain.log('You', p.stn, p.say, mine);
     if (this.txStation().pos === p.stn) this.say('atc', plain(p.say));
     try { await Promise.race([this.radio.atcSay(p.stn, p.say), wait(60000)]); } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(p.stn, QUIET_AFTER); }
   }
