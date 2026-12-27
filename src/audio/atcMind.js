@@ -20,7 +20,7 @@ const DO = {
   change_runway: ['22R = wants a different runway', (a) => `request runway ${a}`], back_to_gate: ['= wants to return to the gate or park', () => 'request taxi to the gate'], cross_runway: ['= wants to cross a runway', () => 'request to cross'], ready_for_takeoff: ['= ready to go', () => 'ready for departure'], request_landing: ['= wants to land', () => 'request landing'],
   request_approach: ['= wants vectors or the ILS', () => 'request vectors'], change_altitude: ['4000 = wants to climb or descend', (a) => (a === 'lower' ? 'request descend' : a ? `request climb ${+a < 100 ? a + '000' : +a < 1000 ? 'flight level ' + a : a}` : 'request climb')], change_heading: ['270 = wants a heading or turn', (a) => `request heading ${a}`], go_around: ['= says he goes around', () => 'going around'], stop_takeoff: ['= says he rejects the take-off', () => 'rejecting takeoff'], mayday: ['= an engine fire, engine failure or other emergency of the aircraft', () => 'mayday'],
   next_turn: ['= lost, or asks where to turn', () => 'which way next turn'], where_am_i: ['= asks which taxiway he is on', () => 'where are we'], why_waiting: ['= asks why he has to wait', () => 'why are we waiting'], how_long: ['= asks how long it takes', () => 'how long'], who_is: ['ahead = asks which aircraft is ahead / behind / left / right', (a) => `who is that traffic ${a}`],
-  weather: ['= asks about weather, wind or rain', () => 'request weather'], say_again: ['= wants your last message repeated', () => 'say again'], radio_check: ['= asks if you hear him', () => 'radio check'], which_runway: ['= asks which runway he gets', () => 'what runway in use'], readback: ['= only repeats or acknowledges your instruction', null],
+  weather: ['= asks about weather, wind or rain', () => 'request weather'], say_again: ['= wants your last message repeated', () => 'say again'], radio_check: ['= asks if you hear him', () => 'radio check'], how_far: ['= asks how many miles he is from the airport', () => 'position check'], which_runway: ['= asks which runway he gets', () => 'what runway in use'], readback: ['= only repeats or acknowledges your instruction', null],
 };
 const SYSTEM = `You are an air traffic controller. You read what the pilot says on the radio and decide what he wants. Pilots talk casually, sometimes in Hinglish.
 Output one or more of these requests, joined with " + ":
@@ -34,7 +34,7 @@ const SHOTS = [
 const PRE = [{ role: 'system', content: SYSTEM }, ...SHOTS.flatMap(([u, a]) => [{ role: 'user', content: 'PILOT: ' + u }, { role: 'assistant', content: a }])];
 const ARG = { request_clearance: 'city', change_runway: 'rwy', change_altitude: 'num', change_heading: 'num', who_is: 'side' };
 // on the ground only what makes sense on the ground, in the air only what makes sense there
-const AIR = ['request_landing', 'request_approach', 'change_altitude', 'change_heading', 'go_around'], GND = ['request_clearance', 'request_pushback', 'start_engines', 'request_taxi', 'back_to_gate', 'cross_runway', 'ready_for_takeoff', 'stop_takeoff', 'next_turn', 'where_am_i'];
+const AIR = ['request_landing', 'request_approach', 'change_altitude', 'change_heading', 'go_around', 'how_far'], GND = ['request_clearance', 'request_pushback', 'start_engines', 'request_taxi', 'back_to_gate', 'cross_runway', 'ready_for_takeoff', 'stop_takeoff', 'next_turn', 'where_am_i'];
 const grammar = (ground) => `root ::= act | act " + " act | act " + " act " + " act | "say: " txt
 act ::= ${Object.keys(DO).filter((k) => !(ground ? AIR : GND).includes(k)).map((k) => (ARG[k] ? `"${k} " ${ARG[k]}` : `"${k}"`)).join(' | ')}
 side ::= "ahead" | "behind" | "left" | "right"
@@ -46,7 +46,7 @@ txt ::= [A-Z] [A-Za-z0-9 ,.?!'-]{8,220}`;
 const URGENT = /\b(mayday|pan pan|going around|go around|missed approach|reject(ing|ed)?|abort(ing|ed)?|stopping)\b/, FIRE = /\b(engine|wing|cabin|cockpit)\b.*\b(fire|failed|failure|smoke)\b|\bon fire\b|\blost (an?|both|one|our|the)( \w+)? engines?\b/;
 const bare = (t) => String(t).replace(/<think>[\s\S]*?<\/think>\s*/, '').trim();
 // words that would be a clearance: only atcBrain.js gives those
-const CLEARS = /\bclear(ed|ance)?\b.*\b(take ?-?off|land|cross|taxi|approach|push)\b|\b(line up|taxi (to|via)|cross runway|push ?back approved|climb|descend|turn (left|right)|fly heading|squawk|go ahead and (cross|taxi|push|take))\b/i;
+const CLEARS = /\bhold short\b|\bclear(ed|ance)?\b.*\b(take ?-?off|land|cross|taxi|approach|push)\b|\b(line up|taxi (to|via)|cross runway|push ?back approved|climb|descend|turn (left|right)|fly heading|squawk|go ahead and (cross|taxi|push|take))\b/i;
 
 export class AtcMind {
   constructor() { this.log = []; this.facts = []; this.state = 'off'; this.n = 0; this.jobs = new Map(); this.last = Promise.resolve(); }
@@ -100,7 +100,8 @@ export class AtcMind {
   // a small model can make up a number or a side: only what the pilot really said counts
   fix(q, text) {
     const t = ` ${understand(text) || ''} `, d = String(q.arg || '').replace(/\D/g, '').replace(/^0+/, '');
-    if (q.do === 'who_is') { const m = t.match(/\b(left|right|behind|ahead|front)\b/); return { ...q, arg: m ? (m[1] === 'front' ? 'ahead' : m[1]) : q.arg }; }
+    if (q.do === 'who_is') { const m = t.match(/\b(ahead|front|behind)\b/) || t.match(/\b(left|right)\b/); return { ...q, arg: m ? (m[1] === 'front' ? 'ahead' : m[1]) : q.arg }; }
+    if (q.do === 'how_long' && /\bhow far\b.*\b(airport|field|miles|out)\b/.test(t)) return { do: 'how_far' };
     if (q.do === 'change_runway' && (/\b(what|which) runway\b/.test(t) || !new RegExp(`\\b0?${d}(?!\\d)`).test(t))) return { do: 'which_runway' };
     if (q.do === 'change_altitude' && !new RegExp(`\\b${d}(0|\\b)`).test(t)) return { do: 'change_altitude', arg: /\b(down|lower|descend|descent)\b/.test(t) ? 'lower' : '' };
     return q;
