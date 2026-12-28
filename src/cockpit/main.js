@@ -512,7 +512,7 @@ setQuality(true);
       return s; }));
   }, 500);
   if (photoPrefs.on) world.photo.start(renderer, qName); }
-let slowFor = 0, tPrev = performance.now(), sysAcc = 0, frameMs = 16;
+let slowFor = 0, dynMin = 0.85, tPrev = performance.now(), sysAcc = 0, frameMs = 16;
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
 // While the smart ATC thinks (a second or two) it shares the graphics chip with the picture. Pictures piled up in the chip's queue
 // make every word wait behind them, so meanwhile the next one is begun only when the last is really finished, with a short gap.
@@ -530,10 +530,10 @@ renderer.setAnimationLoop((shown) => {
   // dynamic resolution, as console games do: when frames get slow (heavy clouds, a big window, a weak laptop) the
   // picture is drawn at fewer pixels until it is smooth again (~45+ fps), and sharpened back up when there is room
   // still slow at the smallest size: the clouds, the costliest thing in the picture, are worked out a little coarser (they are soft anyway)
-  if (diag?.done && !thinking && world.clouds && !world.clouds.eased && dynScale <= 0.85 && frameMs > 21.5) { slowFor += dt; if (slowFor > 4) world.clouds.ease(); } else slowFor = 0;
+  if (diag?.done && !thinking && dynScale <= dynMin + 0.001 && frameMs > 21.5 && dynMin > 0.73) { slowFor += dt; if (slowFor > 4) { slowFor = 0; if (world.clouds && !world.clouds.eased) world.clouds.ease(); else if (frameMs > 24) dynMin = 0.72; } } else slowFor = 0;   // (and last, a slightly softer picture: still more than one pixel per point on a retina screen)
   if (diag?.done && now - dynT > 700) { dynT = now; // aim for smooth: under about 47 frames a second, straight to the size that brings it back (never below 85 %). It grows
     // again only while there is time to spare, and not straight back to a size that has just proved too much
-    let want = dynScale; if (frameMs > 21.5 && dynScale > 0.85) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(0.85, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
+    let want = dynScale; if (frameMs > 21.5 && dynScale > dynMin + 0.001) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(dynMin, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
     else if (frameMs < 17.6 && dynScale < 1 && now - dynUp > 6000) { if (now > dynCapT) dynCap = 1; want = Math.min(dynCap, dynScale + 0.05); if (want < dynScale + 0.03) want = dynScale; dynUp = now; }
     if (want !== dynScale) { dynScale = want; if (world.clouds) world.clouds.grow = 1 / dynScale; setQuality(true); } }
   const rate = own && !replay?.on ? simRate?.now(dt) || 1 : 1;   // the simulation's speed (autopilot flying only): so many steps in each picture
@@ -641,7 +641,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-z';
+const BUILD = '28-Dec-za';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
