@@ -53,14 +53,14 @@ export class TaxiMap {
     if ((R?.id ?? null) !== this.rid) { this.rid = R?.id ?? null; this.P = R && new Path(R.pts); this.s = 0; this.path = R && R.pts.map((q, i) => [q[0], q[1], this.P.cum[i]]); this.ribbon();
       this.mine = new Set(); if (R) for (const E of NET.edges) { if (!E.name) continue; const q = E.pts[E.pts.length >> 1], o = this.P.at(this.P.nearest(q)); if (Math.hypot(o[0] - q[0], o[1] - q[1]) < 8) this.mine.add(E.id); } }
     this.R = R; const m = (this.m = [p.e - Math.sin(h) * 8, p.n - Math.cos(h) * 8]); this.at = null; if (this.air) { const q = R.pts, i = Math.min(q.length - 1, 1), e = [(q[0][0] + q[q.length - 1][0]) / 2, (q[0][1] + q[q.length - 1][1]) / 2]; this.at = { m: e, hdg: (Math.atan2(q[i][0] - q[0][0], q[i][1] - q[0][1]) / D + 360) % 360, span: clamp(Math.max(...q.map((o) => Math.hypot(o[0] - e[0], o[1] - e[1]))) * 2.5, 900, 6000) }; }
-    if (R) { this.s = this.P.nearest(m); const a = this.P.at(this.s); this.off = Math.hypot(a[0] - m[0], a[1] - m[1]); }
+    if (R) { this.s = this.air ? 0 : this.P.nearest(m); const a = this.P.at(this.s); this.off = Math.hypot(a[0] - m[0], a[1] - m[1]); }
     if (this.mesh) { this.mesh.visible = this.line && !!R; this.mesh.material.uniforms.s0.value = this.s || 0; }
     if (!on) return; this.words(f, B); this.draw();
   }
   words(f, B) {
     const R = this.R, s = this.s; let ic = 'here', b, i, cl = '';
     const here = plain(Control.prototype.whereAmI(this.m)), Here = 'You are on ' + here;
-    if (this.plan && R.exit && (this.air || s < 5 || Control.prototype.whereAmI(this.m).startsWith('runway'))) { const x = R.exit, l = this.air ? 0 : R.steps[0]?.s - s; ic = x.dir; b = `Exit ${x.dir}${x.name ? ' on ' + x.name : ''}` + (l > 30 ? ` in ${far(l)}` : ''); i = `${this.air ? `Landing ${R.rwy}. ` : ''}${plain(f.gate || '')}`.replace(/(^|\. )(gate|stand)/, (q) => q.replace(/[gs]/, (z) => z.toUpperCase())); }
+    if (this.plan && R.exit && (this.air || s < 5 || Control.prototype.whereAmI(this.m).startsWith('runway'))) { const x = R.exit, l = this.air ? 0 : R.steps[0]?.s - s; ic = x.dir; b = `Exit ${x.dir}${x.name ? ' on ' + x.name : ''}` + (l > 30 ? ` in ${far(l)}` : ''); i = `${this.air ? `Landing ${R.rwy}. ` : ''}${/stand/.test(f.gate) ? 'Stand' : 'Gate'} ${R.stand}`; }
     else if (!R) { b = this.ground ? Here : 'Airport map'; i = f?.taxiOk || !this.ground ? '' : 'Your route appears here when Ground clears you to taxi'; }
     else {
       const x = R.cross.find((k) => !k.done && k.clear > s), end = R.end ? R.holdS - s : R.len - s, t = R.steps.find((q) => q.s > s + 12 && q.dir !== 'straight ahead'), wait = f.phase === 'holdShort';
