@@ -578,7 +578,7 @@ renderer.setAnimationLoop((shown) => {
   if (!diag?.done) diagFrame(now);   // staged start (see the end of this file)
   world.scene.updateMatrixWorld(); world.scene.matrixWorldAutoUpdate = false;   // where everything is, once for all the passes of this picture (each used to work it out again: thousands of parts, five times)
   world.reflections?.render(renderer, world.camera, qName);
-  occluder ??= makeOccluder(scene, camera, world); const hide = diag?.done && scene.visible && !world.cabinView && !world.debugView && !NO_OCC ? occluder.update(renderer, true) : (occluder.update(renderer, false), winOcc ??= makeWindowOccluder(world), diag?.done && !NO_OCC ? winOcc.update(renderer) : null);
+  occluder ??= makeOccluder(scene, camera, world); const hide = diag?.done && scene.visible && !world.cabinView && !world.debugView && !NO_OCC ? (winOcc && (winOcc.group.visible = false), occluder.update(renderer, true)) : (occluder.update(renderer, false), winOcc ??= makeWindowOccluder(world), diag?.done && !NO_OCC ? winOcc.update(renderer) : null);
   world.clouds?.render(renderer, world.camera, hide);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
   if (diag?.shadows && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);   // shadows join the staged start as one of its steps
@@ -641,7 +641,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-y';
+const BUILD = '28-Dec-z';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
