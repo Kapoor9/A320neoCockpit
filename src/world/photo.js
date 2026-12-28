@@ -5,7 +5,7 @@
 // If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
 import * as THREE from 'three';
 import { CITY_MAP, CITY_SPAN, loadCityRoads } from './cityRoads.js';
-import { ORIGIN, toEN, RUNWAYS, APT, geoid } from './airport.js';
+import { ORIGIN, toEN, RUNWAYS, APT, geoid, BOUNDARY } from './airport.js';
 import { U, CLOUD_SH_GLSL } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
 import { airfieldMask } from './airfieldMask.js';
@@ -114,6 +114,7 @@ vec3 cityLights(vec3 base, vec3 wp){
 }
 ${CITY_GLSL}`;
 const FRAG_BODY = /* glsl */`
+#ifndef CITY_FAR
 // inside the fence the photo mesh's ground goes (our own graded airfield is under it); its buildings stay: walls
 // (steep faces) and anything well above the ground. A dithered edge, so there is no seam line at the fence
 { vec2 uv = vec2((vTW.x + ${SPAN / 2}.0) / ${SPAN}.0, (vTW.z + ${SPAN / 2}.0) / ${SPAN}.0);
@@ -126,6 +127,7 @@ const FRAG_BODY = /* glsl */`
     if (!building && fence > dz) discard;
     if (building && vTW.y < 1.2 && fence > 0.5) discard;   // the walls' feet in the old lumpy ground
   } }
+#endif
 { vec3 base = gl_FragColor.rgb;
   // the photos' baked sunlight: dimmed under clouds; at night only moonlight and skyglow remain (cool, faint) - enough to
   // make out roofs, streets and blocks, as from a real aircraft on a moonlit night
@@ -150,6 +152,21 @@ export function startCityLights() {   // fetch the city's roads once (first time
   loadCityRoads(toEN, ORIGIN).then((n) => { CITY_ON.value = 1; console.info('city lights: ' + n + ' roads'); }).catch((e) => console.warn('city lights', e));
 }   // photos already hold their light; this undoes the brightening of the tone mapping
 const matCache = new WeakMap();
+// How sharp each tile has to be, in a fraction of the library's time (it tested every tile against every camera, seven of them,
+// in every picture). One camera stands for the whole circle round you: for it only the distance counts. The view itself is
+// inside that circle and just as sharp, so it is tested only when you zoom in.
+function quickErrors(t) {
+  t.calculateTileViewError = function (tile, out) {
+    const B = tile.engineData.boundingVolume, C = this.cameras, I = this.cameraInfo, ge = tile.geometricError; let all = -1; for (let i = 0; i < C.length; i++) if (C[i].userData.all) { all = i; break; }
+    let inV = false, err = 0, dist = Infinity, e0 = 0, d0 = Infinity;
+    for (let i = 0; i < C.length; i++) {
+      const Q = I[i]; if (i !== all && all >= 0 && !C[i].userData.ahead && Q.sseDenominator >= I[all].sseDenominator * 0.98) continue;
+      const d = B.distanceToPoint(Q.position), e = d === 0 ? Infinity : ge / (d * Q.sseDenominator); if (e > e0) e0 = e; if (d < d0) d0 = d;
+      if (i === all ? d < C[i].far : B.intersectsFrustum(Q.frustum)) { inV = true; if (e > err) err = e; if (d < dist) dist = d; }
+    }
+    out.inView = inV; out.error = inV ? err : e0; out.distanceFromCamera = inV ? dist : d0;
+  };
+}
 function photoMaterial(src) {
   if (matCache.has(src)) return matCache.get(src);
   if (!MASK.value) MASK.value = airfieldMask();
@@ -160,7 +177,7 @@ function photoMaterial(src) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
     sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + FRAG_HEAD).replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + FRAG_BODY);
   };
-  m.customProgramCacheKey = () => 'a320-photo';
+  m.customProgramCacheKey = () => 'a320-photo'; m.defines = {};
   matCache.set(src, m); return m;
 }
 
@@ -191,6 +208,9 @@ export class PhotoScenery {
       const draco = new DRACOLoader(); draco.setWorkerLimit(Math.max(2, Math.min(6, (navigator.hardwareConcurrency || 4) - 2))); draco.setDecoderPath(new URL('../../vendor/three/addons/libs/draco/gltf/', import.meta.url).href);
       tiles.registerPlugin(new lib.GLTFExtensionsPlugin({ dracoLoader: draco }));
       // ECEF -> our frame: east = +x, up = +y, north = -z, origin at the airport reference point
+      tiles.autoDisableRendererCulling = false;   // the scouts keep the tiles all the way round loaded; only the ones in view are drawn
+      quickErrors(tiles); this._up = null;
+      { const L = tiles.lruCache, f = L.unloadUnusedContent.bind(L); L.unloadUnusedContent = () => { if (tiles._busy) L.scheduled || setTimeout(() => L.unloadUnusedContent(), 60); else f(); }; }   // (nothing is thrown away halfway through a choice)
       this.lib = lib; this.tiles = tiles; this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0);
       tiles.addEventListener('load-model', ({ scene }) => {
         scene.traverse((c) => { if (c.material) { c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; c.layers.enable(PHOTO_LAYER); } });
@@ -274,8 +294,7 @@ export class PhotoScenery {
     // in use, so they are not dropped (tiles nobody needs are what the cache throws away, and their pending loads)
     const spec = { high: { k: 1, down: true, ahead: true }, medium: { k: 0.75, down: true, ahead: true }, low: { k: 0.45, down: false, ahead: true } }[q] ?? { k: 0.75, down: true, ahead: true };
     const far = this.world.camera.far, mk = (yaw, pitch, fov = 90) => { const c = new THREE.PerspectiveCamera(fov, 1, 1.5, far); c.userData = { yaw, pitch }; return c; };
-    this.scouts = [0, 90, 180, 270].map((y) => mk(y, -8));
-    if (spec.down) this.scouts.push(mk(0, -90));
+    { const c = mk(0, -8); c.userData.all = true; this.scouts = [c]; }   // all the way round and down in one (quickErrors)
     if (spec.ahead) { const a = mk(0, -12, 75); a.userData.ahead = true; this.scouts.push(a); }
     this.scoutK = spec.k;
     for (const c of this.scouts) t.setCamera(c);
@@ -303,6 +322,14 @@ export class PhotoScenery {
       t.setResolution(c, side, side);
     }
   }
+  // tiles well away from the airfield need no holes cut in them; without that the graphics chip can skip whatever is hidden
+  // behind other buildings instead of painting it all
+  _sortFar() {
+    const v = new THREE.Vector3(), F = [1e9, -1e9, 1e9, -1e9]; for (const [e, n] of BOUNDARY || []) { F[0] = Math.min(F[0], e); F[1] = Math.max(F[1], e); F[2] = Math.min(F[2], n); F[3] = Math.max(F[3], n); } if (F[1] < F[0]) F.splice(0, 4, -6000, 6000, -6000, 6000);
+    this.tiles.group.traverse((o) => { if (!o.isMesh || o.userData.farAt === this.at.lat) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); o.userData.farAt = this.at.lat;
+      v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const R = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() + 400, far = v.x - R > F[1] || v.x + R < F[0] || -v.z - R > F[3] || -v.z + R < F[2], m = o.material; if (!m.defines || !!m.defines.CITY_FAR === far) return;
+      if (far) m.defines.CITY_FAR = 1; else delete m.defines.CITY_FAR; m.needsUpdate = true; });
+  }
   // each frame, after the world camera is placed
   update(viewW, viewH) {
     if (U.night.value > 0.5 && this.tiles) startCityLights();   // night over the photo city: fetch its streets (once)
@@ -318,8 +345,12 @@ export class PhotoScenery {
     const zs = Math.min(2, Math.tan((fov * Math.PI) / 360) / Math.tan((this.lodFov * Math.PI) / 360));
     t.setResolution(this.world.camera, viewW * k * zs, viewH * k * zs);
     this._placeScouts(viewW * k, viewH * k);
-    t.update();
-    const now = performance.now();
+    // choosing the tiles (thousands of boxes to measure) is work for the processor: 10 times a second is plenty, as the ones
+    // all round you are loaded anyway; at once when you zoom or jump
+    { const c = this.world.camera, P = this._up ??= { n: 0, fov: 0, p: new THREE.Vector3() }, q = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld), jump = q.distanceToSquared(P.p) > 90000 || Math.abs(c.fov - P.fov) > 4;
+      if (jump || tz - (P.t || 0) > 95) { P.t = tz; P.fov = c.fov; P.p.copy(q); if (jump || !t.root) { P.run = null; t._busy = false; t.update(); } else if (!P.run) { P.run = t.updateParts(); t._busy = true; } }
+      if (P.run && P.run.next().done) { P.run = null; t._busy = false; } }   // (a fifth of the work in each picture: no hitch)
+    const now = performance.now(); if (this.at && now - (this.farT || 0) > 700) { this.farT = now; this._sortFar(); }
     if (this.loaded && now - this.calib.last > (this.calib.done ? 15000 : 1500)) { this.calib.last = now; this.calibrate(); }
   }
   // measure where the photo ground is at the runways and shift it so it lines up with our ground (y = 0)

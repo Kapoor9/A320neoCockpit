@@ -568,6 +568,7 @@ renderer.setAnimationLoop((shown) => {
   // the world moves (traffic, your own aircraft): draw every frame
   world.frame(camera, now / 1000, renderer.domElement.height); { const v = own?.nav, q = world.pose; if (v) world.nightLights.update(renderer, v, q.e, q.n, world.nightNow); } lightCockpit(dt);
   if (!diag?.done) diagFrame(now);   // staged start (see the end of this file)
+  world.scene.updateMatrixWorld(); world.scene.matrixWorldAutoUpdate = false;   // where everything is, once for all the passes of this picture (each used to work it out again: thousands of parts, five times)
   world.reflections?.render(renderer, world.camera, qName);
   occluder ??= makeOccluder(scene, camera, world); const hide = diag?.done && scene.visible && !world.cabinView && !world.debugView && !NO_OCC ? occluder.update(renderer, true) : occluder.update(renderer, false);
   world.clouds?.render(renderer, world.camera, hide);
@@ -576,6 +577,7 @@ renderer.setAnimationLoop((shown) => {
   seeThrough(renderer, composer ? composer.renderTarget1 : null);
   if (composer) composer.render();
   else { renderer.clear(); renderer.render(world.scene, world.camera); if (world.cabinView || world.carIn) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
+  world.scene.matrixWorldAutoUpdate = true;
   if (thinking) { aiFence = aiGl.fenceSync(aiGl.SYNC_GPU_COMMANDS_COMPLETE, 0); aiGl.flush(); aiDrew = performance.now(); }
   dirty = Math.max(0, dirty - 1);
 });
@@ -631,7 +633,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-u';
+const BUILD = '28-Dec-v';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
