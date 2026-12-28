@@ -57,10 +57,18 @@ export class Nav {
   // after a reset: position from the flat frame
   place(e, n) { [this.lat, this.lon] = geoOfLocal(e, n); this.gamma = 0; this.trail = []; }
   // each frame: integrate the velocity (NED, m/s, in the frame) over the Earth
-  step(dt, vel) {
-    this.gamma = ((this.lon - ORIGIN.lon) * D2R) * Math.sin(this.lat * D2R);
+  // at: the aircraft's place in the frame (e, n). Round the home airport the flat frame, in which its runways are drawn, IS the
+  // map: position and frame are one and the same there. (Kept apart all the way in, the two came out up to 240 m from each
+  // other at the threshold, so a perfect ILS led to a line beside the runway.) Further out the round Earth takes over smoothly.
+  step(dt, vel, at = null) {
+    const far = at ? Math.hypot(at.e, at.n) : 1e9, k = Math.max(0, Math.min(1, (far - 30000) / 50000)), w = k * k * (3 - 2 * k);
+    this.gamma = ((this.lon - ORIGIN.lon) * D2R) * Math.sin(this.lat * D2R) * w;
     const c = Math.cos(this.gamma), s = Math.sin(this.gamma), vN = vel[0] * c - vel[1] * s, vE = vel[0] * s + vel[1] * c;
     this.lat += ((vN * dt) / R) / D2R; this.lon += ((vE * dt) / (R * Math.cos(this.lat * D2R))) / D2R;
+    if (w < 1) {
+      const [la, lo] = geoOfLocal(at.e, at.n), q = 1 - Math.exp((-dt * Math.hypot(vel[0], vel[1])) / 6000), dx = (lo - this.lon) * D2R * R * Math.cos(la * D2R), dy = (la - this.lat) * D2R * R, off = Math.hypot(dx, dy);
+      if (off < 20000) { const m = off < 0.5 ? 1 : Math.max(q * (1 - w), k ? 0 : Math.min(1, (dt * 15) / off)); this.lat += (la - this.lat) * m; this.lon += (lo - this.lon) * m; }   // (closed gently on the way in, long before the localizer)
+    }
     if (this.lon > 180) this.lon -= 360; if (this.lon < -180) this.lon += 360;
     this._tt += dt; if (this._tt > 2) { this._tt = 0; this.trail.push([this.lat, this.lon]); if (this.trail.length > 3000) this.trail.splice(0, 1000); }
   }

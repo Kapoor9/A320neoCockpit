@@ -188,7 +188,7 @@ export class Ownship {
       this.brakeT = Math.max(0, (this.brakeT || 0) + bw * dt * 0.0009 - (this.brakeT || 0) * dt / 420);
     }
     // where on the Earth; the ground level near the destination (its elevation); the autopilot for the next frame
-    const I2 = fm.info(); this.nav.step(dt, I2.vel);
+    const I2 = fm.info(); this.nav.step(dt, I2.vel, fm.pose());
     { const a = this.world.sunAt, N = this.nav; if (!I2.onGround && (!a || Math.abs(N.lat - a[0]) + Math.abs(N.lon - a[1]) > 1.2)) this.world.sunFrom(N.lat, N.lon, N.gamma); }   // the sun moves as you cross the country
     const P = this.nav.plan, near = P && dist(this.nav.lat, this.nav.lon, P.dest.lat, P.dest.lon) < 30000;
     const gy = near ? ((P.dest.elev ?? 0) - this.elev) / 3.28084 : this.nav.ils && !this.nav.ils.home && dist(this.nav.lat, this.nav.lon, this.nav.ils.lat, this.nav.ils.lon) < 30000 ? ((this.nav.ils.elev ?? 0) - this.elev) / 3.28084 : 0;

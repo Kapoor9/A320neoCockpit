@@ -23,7 +23,7 @@ export class Rig {
     const T = S.eng.map((E) => 110000 * thrustFrac(E.n1));
     const c = this.ap.cmd, pull = this.stick.y;
     this.fm.step(dt, { stickX: this.stick.x, stickY: pull, pedal: c?.pedal ?? 0, steer: (c?.pedal ?? 0) * 6, brakeL: c?.brake || 0, brakeR: c?.brake || 0, thrust: T, flapsLever: this.v['flaps.lever'], gearLever: this.v['gear.lever'], sbLever: 0, sbArmed: true, rough: 0, ap: c });
-    const I = this.fm.info(); this.I = I; this.nav.step(dt, I.vel); this.ap.update(dt, I, this.nav, I.onGround); this.alt = I.alt + this.elev; return I;
+    const I = this.fm.info(); this.I = I; this.nav.step(dt, I.vel, this.fm.pose()); this.ap.update(dt, I, this.nav, I.onGround); this.alt = I.alt + this.elev; return I;
   }
   run(sec, each, every = 5) { let nx = 0; const t0 = this.t; while (this.t - t0 < sec) { const I = this.step(1 / 60); if (each?.(I, this) === false) break; if (this.print && this.t - t0 >= nx) { nx += every; this.line(); } if (this.fm.crashed) { console.log('CRASH', this.fm.crashed); break; } } }
   line() { const I = this.I, F = this.ap.fma; console.log(`${this.t.toFixed(0).padStart(4)}s alt ${this.alt.toFixed(0).padStart(5)} ias ${I.ias.toFixed(0)}/${F.spdT?.toFixed(0)} vs ${I.vs.toFixed(0).padStart(5)} pit ${I.pitch.toFixed(1)} rol ${I.roll.toFixed(1).padStart(5)} hdg ${this.nav.trueHdg(I.hdg).toFixed(1)} n1 ${this.s.eng[0].n1.toFixed(0)} | ${F.athr} | ${F.vert} | ${F.lat} | ${F.armed} | ${F.ap}${F.lvrClb ? ' LVR CLB' : ''}${F.ils && F.loc ? ` loc ${F.ils.lat.toFixed(1)}m gs ${(F.ils.h - Math.max(0, F.ils.along + 300) * Math.tan(Math.PI / 60)).toFixed(1)}m` : ''}`); }
