@@ -78,6 +78,7 @@ if (DIAG) canvas.addEventListener('webglcontextlost', () => { let d = null; try 
 // quality presets (remembered on this device): High = everything, Medium = lower resolution, Low = no AO/bloom
 // a lamp that is switched off (or out of reach) sheds no light: don't work its reflections out for every pixel anyway
 if (THREE.ShaderChunk.lights_fragment_begin.includes('RE_Direct( directLight, geometryPosition')) THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll('RE_Direct( directLight, geometryPosition', 'if ( directLight.visible ) RE_Direct( directLight, geometryPosition');
+for (const k of ['point', 'spot']) { const K = k[0].toUpperCase() + k.slice(1), a = `get${K}LightInfo( ${k}Light, geometryPosition, directLight );`; THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(a, `directLight.visible = false; if ( ${k}Light.color.r + ${k}Light.color.g + ${k}Light.color.b > 0.0 ) ${a}`); }
 const QUALITY = { high: { dpr: 1.5, move: 1.0, fx: true }, medium: { dpr: 1.0, move: 0.75, fx: true }, low: { dpr: 0.8, move: 0.6, fx: false } };
 try { if (!localStorage.getItem('a320q-reset1')) { localStorage.removeItem('a320q'); localStorage.setItem('a320q-reset1', '1'); } } catch (e) { /* no storage */ }   // undo the forced Low quality of builds 20-Dec-t..v
 let qName = 'high'; try { qName = localStorage.getItem('a320q') || (LITE ? 'medium' : 'high'); } catch (e) { qName = LITE ? 'medium' : 'high'; }
@@ -640,7 +641,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-x';
+const BUILD = '28-Dec-y';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
@@ -681,7 +682,7 @@ function diagFrame(now) {
     const fx = [['ambient occlusion', () => gtao && (gtao.enabled = true)], ['bloom', () => bloom && (bloom.enabled = true)], ['lens and air effects', () => airPass && (airPass.enabled = true)], ['colour grade', () => gradePass && (gradePass.enabled = true)]];
     for (const p of [gtao, bloom, airPass, gradePass]) if (p) p.enabled = false;
     diag.steps.push(['cockpit and sky only', () => {}], ...fx, ['world shadows', () => (diag.shadows = true)]);
-    kids.forEach((o, k) => diag.steps.push([`world: ${o.name || o.type + ' ' + k} (${o.children.length} parts)`, () => { diag.hidden.delete(o); o.visible = o === world.photo.holder ? world.photoOn : diag.init.get(o); }]));
+    kids.forEach((o, k) => diag.steps.push([`world: ${o.name || o.type + ' ' + k} (${o.children.length} parts)`, () => { diag.hidden.delete(o); o.visible = o === world.photo.holder ? world.photoOn : diag.init.get(o); if (world.photoOn) world.photoReady(true); }]));
     diag.steps.push(['everything on', () => {}]);
   }
   for (const o of diag.hidden) o.visible = false;

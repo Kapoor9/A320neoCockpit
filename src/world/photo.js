@@ -181,6 +181,21 @@ function photoMaterial(src) {
   matCache.set(src, m); return m;
 }
 
+// Every tile differs only in its picture. With a material each, some eighty settings (sun, sky, clouds, shadows ...) went to
+// the graphics chip again for every one of the hundreds of tiles; now they share one, sent once a pass, and only the picture is
+// changed between them. They are drawn from the nearest outwards too, so what is hidden is not painted first.
+const SHARED = {}, sharedMat = (far) => SHARED[far] ??= (() => { const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; const m = photoMaterial(new THREE.MeshBasicMaterial({ map: t })); if (far) m.defines.CITY_FAR = 1; m.name = 'city' + (far ? ' far' : ''); m.userData.shared = true; return m; })();
+function bindTile(r, s, c, g, m) {   // (three calls this just before it draws the tile)
+  if (!m.userData.shared) return; const t = m.map = this.userData.pic, q = r.properties.get(t), u = r.properties.get(m).currentProgram?.getUniforms().map.map?.cache?.[0];
+  if (u === undefined) return; const gl = r.getContext();   // (the very first one: three sends everything itself)
+  if (!q.__webglTexture || q.__version !== t.version) { r.state.activeTexture(gl.TEXTURE0); const was = gl.getParameter(gl.TEXTURE_BINDING_2D); r.initTexture(t); r.state.bindTexture(gl.TEXTURE_2D, was, gl.TEXTURE0); }   // its first time on the chip: that goes through slot 0, which is then put back
+  if (q.__webglTexture) r.state.bindTexture(gl.TEXTURE_2D, q.__webglTexture, gl.TEXTURE0 + u);
+}
+export function shareTile(o, r) {
+  const src = o.material; if (Array.isArray(src) || !src.map || src.vertexColors || src.map.channel) { o.material = photoMaterial(src); return; }
+  src.map.anisotropy = 8; o.userData.pic = src.map; o.material = sharedMat(false); o.onBeforeRender = bindTile;
+}
+
 export class PhotoScenery {
   constructor(world) {
     this.world = world; this.tiles = null; this.state = 'off'; this.msg = 'Off';
@@ -213,7 +228,7 @@ export class PhotoScenery {
       { const L = tiles.lruCache, f = L.unloadUnusedContent.bind(L); L.unloadUnusedContent = () => { if (tiles._busy) L.scheduled || setTimeout(() => L.unloadUnusedContent(), 60); else f(); }; }   // (nothing is thrown away halfway through a choice)
       this.lib = lib; this.tiles = tiles; this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0);
       tiles.addEventListener('load-model', ({ scene }) => {
-        scene.traverse((c) => { if (c.material) { c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; c.layers.enable(PHOTO_LAYER); } });
+        scene.traverse((c) => { if (c.material) { c.isMesh ? shareTile(c, renderer) : c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; c.layers.enable(PHOTO_LAYER); } });
         if (++this.loaded === 1) this.set('loading', 'Streaming scenery…');
       });
       tiles.addEventListener('load-error', (e) => { this.errors = (this.errors || 0) + 1; if (this.errors === 6 && !this.loaded) this.fail('Tiles not loading (' + (e?.error?.message || 'network') + ')'); });
@@ -327,7 +342,7 @@ export class PhotoScenery {
   _sortFar() {
     const v = new THREE.Vector3(), F = [1e9, -1e9, 1e9, -1e9]; for (const [e, n] of BOUNDARY || []) { F[0] = Math.min(F[0], e); F[1] = Math.max(F[1], e); F[2] = Math.min(F[2], n); F[3] = Math.max(F[3], n); } if (F[1] < F[0]) F.splice(0, 4, -6000, 6000, -6000, 6000);
     this.tiles.group.traverse((o) => { if (!o.isMesh || o.userData.farAt === this.at.lat) return; const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); o.userData.farAt = this.at.lat;
-      v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const R = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() + 400, far = v.x - R > F[1] || v.x + R < F[0] || -v.z - R > F[3] || -v.z + R < F[2], m = o.material; if (!m.defines || !!m.defines.CITY_FAR === far) return;
+      v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const R = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() + 400, far = v.x - R > F[1] || v.x + R < F[0] || -v.z - R > F[3] || -v.z + R < F[2], m = o.material; if (m.userData.shared) { o.material = sharedMat(far); return; } if (!m.defines || !!m.defines.CITY_FAR === far) return;
       if (far) m.defines.CITY_FAR = 1; else delete m.defines.CITY_FAR; m.needsUpdate = true; });
   }
   // each frame, after the world camera is placed
