@@ -557,7 +557,7 @@ export class AtcBrain {
     const f = this.f, c = this.ctl, say = (stn, key, v) => ({ stn, say: this.line(key, this.vars(stn, v)) }), once = (k, ms) => { f.said ||= {}; if (now - (f.said[k] || 0) < ms) return false; f.said[k] = now; return true; };
     const gs = x.v * 0.5144, GT = f.stn === 'tower' ? 'tower' : 'ground', before = ['new', 'cleared', 'startup', 'push', 'taxi', 'tower', 'handoff', 'holdShort', 'luw'].includes(f.phase);
     // the page was opened again with the flight back at the gate: it starts over with the same callsign
-    if (x.onGround && x.gate && f.rt && !['taxiIn', 'landed'].includes(f.phase)) { const { cs, dest, mem } = f; Object.assign((this.f = this.fresh()), { cs, dest, mem }); return null; }
+    if (x.onGround && x.gate && (f.rt || ['departed', 'vector', 'inbound', 'final', 'land', 'takeoff', 'luw', 'holdShort'].includes(f.phase)) && !['taxiIn', 'landed'].includes(f.phase)) { const { cs, dest, mem } = f; Object.assign((this.f = this.fresh()), { cs, dest, mem }); return null; }
     if (x.onGround && x.gate && f.phase === 'taxiIn' && x.engines === 0) { const { cs, mem } = f; Object.assign((this.f = this.fresh()), { cs, mem }); return null; }
     // take-off power without a clearance
     if (x.onGround && x.thrustTO && before && !f.stopCalled) { f.stopCalled = true; return say(GT, 'notCleared'); }

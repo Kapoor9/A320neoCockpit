@@ -129,7 +129,7 @@ async function menu() {
   $('.wx', side).onchange = (e) => { pickd.wx = e.target.value; };
   F.push(list, mb, side); show('fly');
   if (saved.apt && AP.hasAirport(saved.apt)) { const b = el('button', 'last', `Continue at ${nm(saved.apt)}${saved.gate ? ', ' + saved.gate.replace(/^./, (c) => c.toLowerCase()) : ''}`); b.onclick = async () => { await take(saved.apt, saved.stand); go(); }; root.querySelector('header').append(b); }
-  const go = () => { pickd.apt = AP.APT; AP.chooseStand(AP.APT, pickd.stand); keep({ apt: pickd.apt, stand: pickd.stand, gate: $('.gate b', side).textContent ? gateName(AP.STANDS.find((s) => s.id === pickd.stand)) : '', start: pickd.start, hour: pickd.hour }); try { localStorage.setItem('a320-apt', AP.APT); sessionStorage.removeItem('a320-back'); } catch { /* no storage */ }
+  const go = () => { pickd.apt = AP.APT; AP.chooseStand(AP.APT, pickd.stand); keep({ apt: pickd.apt, stand: pickd.stand, gate: $('.gate b', side).textContent ? gateName(AP.STANDS.find((s) => s.id === pickd.stand)) : '', start: pickd.start, hour: pickd.hour }); try { localStorage.setItem('a320-apt', AP.APT); sessionStorage.removeItem('a320-back'); sessionStorage.removeItem('a320.atc.flight'); } catch { /* no storage */ }   // (a new flight: the controllers have not heard of you)
     AP.settleStand(); const u = new URL(location.href); for (const k of ['apt', 'stand', 'start', 'hour', 'wx']) u.searchParams.set(k, pickd[k]); u.searchParams.set('fly', '1'); history.replaceState(null, '', u); dl?.stop(); root.classList.add('gone'); setTimeout(() => root.remove(), 400); fly(pickd); };
   $('.spawn', side).onclick = go; await take(AP.APT, Q.get('stand') || (saved.apt === AP.APT ? saved.stand : null)); window.__home = { take, gate, go, map, show };
 }
