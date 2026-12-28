@@ -195,7 +195,7 @@ export function parse(t, b, x) {
   if (!why) for (const [k, re, where, must] of RUL) { if ((where === 1 && air) || (where === 2 && !air) || !re.test(t) || (must && !asks) || acts.some(([q]) => q === k)) continue; acts.push([k, t]); }
   const has = (k) => acts.some(([q]) => q === k), drop = (k) => { const i = acts.findIndex(([q]) => q === k); if (i >= 0) acts.splice(i, 1); };
   if (has('orbit') || has('back') || has('divert')) for (const k of ['turn', 'climb', 'speed', 'direct', 'longer']) if (!(k === 'climb' && /\b\d{4,5}\b/.test(t))) drop(k); if (has('shorter')) { drop('direct'); drop('turn'); } if (has('visual')) { drop('shorter'); drop('climb'); } if (has('intersection')) drop('route'); if (has('stopTraffic') || has('moveTraffic')) { drop('waitHere'); drop('turn'); drop('speed'); }
-  if (has('turn') && has('climb') && !/\b(climb|descend|higher|lower|level \d|\d{4,5})\b/.test(t)) drop('climb'); if (has('route') && /\brunway\b.*\bvia\b/.test(t) && !/\b(request\w*|can|could|want|like|instead|prefer|avoid)\b/.test(t)) drop('route');
+  if (has('turn') && /\b(land|landing|approach|runway|ils)\b/.test(t) && !/\b(degrees|heading|cloud|weather|storm|turn (left|right))\b/.test(t)) drop('turn'); if (has('turn') && has('climb') && !/\b(climb|descend|higher|lower|level \d|\d{4,5})\b/.test(t)) drop('climb'); if (has('route') && /\brunway\b.*\bvia\b/.test(t) && !/\b(request\w*|can|could|want|like|instead|prefer|avoid)\b/.test(t)) drop('route');
   if (has('goFirst') && /\b(who|what|which|is he|are they)\b.*\b(first|next|before)\b/.test(t)) drop('goFirst');
   return acts;
 }

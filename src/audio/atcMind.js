@@ -34,7 +34,7 @@ You only ever speak as the controller to the pilot.
 Listen to what he really means, even in slang, half sentences, Hindi, or with words the radio garbled, and answer that: all of it, straight to the point, in fresh words. Do not end with "go ahead". Never repeat a sentence you already said; if he asks again he did not get what he needs, so explain it another way or do something about it.
 If a wish is possible, do it. If not, give the real reason and the nearest thing you can do. If he is upset, own it and fix it. If you did not get a part, ask about that part only.
 On the ground or in cruise you may chat: warm, dry humour, an opinion, a question back. On final, line-up or in an emergency: few words, exact.
-Talk like radio: one to three short sentences, under 45 words. Never say you are an AI or that this is a simulation.
+Talk like radio: one or two short sentences, under 28 words. Never say you are an AI or that this is a simulation.
 SCREEN: your live radar and flight data. FACTS: true answers to what he just asked and what you know; use what fits, in your own words. RADIO LOG: what was said before, your memory; never contradict it, never ask again what he told you. If it is nowhere, say you will check. Never invent numbers, traffic or runways.
 DECISION: what you have just decided for him, and it is being done. Tell him that as part of your answer, in your own words, keeping every runway, number, taxiway, left, right and yes or no in it exactly, and add no other clearance.
 When he wants something of this list and there is no DECISION yet, answer only # and its name and nothing else (join several with +): ${Object.entries(DO).map(([k, [d]]) => ('#' + k + ' ' + d).trim()).join(', ')}. Never give a clearance, heading or height in words without a DECISION.`;
@@ -221,7 +221,7 @@ export class AtcMind {
     reply = reply.replace(/^\s*(?:Tower|Ground|Approach|Departure)(?: to)? (?=[A-Z])/, '');
     const E = RUNWAYS.flatMap((r) => [r.le, r.he]), T = new Set(NET.edges.map((e) => e.name).filter(Boolean).map((n) => n.replace(/\d+$/, '')));
     // a piece of a sentence that gives a clearance is left out, the rest of it may stay
-    reply = (String(reply).match(/[^.!?]+[.!?]*/g) || []).map((q) => { if (!CLEARS.test(q) || (brain && given(q, brain))) return q; const P = q.replace(/[.!?]+\s*$/, '').split(/,\s*/).filter((c) => !CLEARS.test(c)), s = P.join(', '); return CLEARS.test(s) || s.split(/\s+/).length < 4 ? '' : s + '.'; }).join('');
+    reply = (String(reply).match(/[^.!?]+[.!?]*/g) || []).map((q) => { if (!CLEARS.test(q) || (brain && given(q, brain))) return q; const P = q.replace(/[.!?]+\s*$/, '').split(/,\s*/).filter((c) => !CLEARS.test(c)), s = P.join(', '); const u = s.trim().replace(/^(but|and|so|or) /i, ''); return CLEARS.test(s) || s.split(/\s+/).length < 4 || (u !== s.trim() && /^expect\b/.test(u)) ? '' : ' ' + u.replace(/^./, (c) => c.toUpperCase()) + '.'; }).join('');
     return (String(reply).match(/[^.!?]+[.!?]*/g) || []).filter((q) => { if (ROLE.test(q) || /^\s*(tower|ground|approach|departure)?\s*[\d. ]*[.!?]*\s*$/i.test(q)) return false; for (const m of q.matchAll(/\brunway (\d{1,2}) ?(left|right|center|centre|[LRC]\b)?/gi)) { const n = m[1].padStart(2, '0') + (m[2] ? m[2][0].toUpperCase() : ''); if (!E.some((x) => x.padStart(3, '0') === n.padStart(3, '0') || x === n || (!m[2] && parseInt(x) === +m[1]))) return false; } for (const m of q.matchAll(/\btaxiway ([A-Z]{1,2})\b/g)) if (!T.has(m[1])) return false; return true; }).join('').trim().replace(/,\s*(roger|copied),\s*(\d{1,2}|)\s*\.?$/i, ', $1.');
   }
 
@@ -238,17 +238,22 @@ export class AtcMind {
   forget() { if (this.h.length > PRE.length + 2 && this.h.at(-1)?.role === 'assistant') this.h.splice(-2); }
   recent(brain, k = 6) { return (brain.f.mem?.log || []).filter((e) => e.who === 'You').slice(-k).map((e) => e.text); }
   async voice(text, say, stn, brain, x, again = false, know = []) {
-    const D = digits(plain(say)), cs = brain.f.cs?.say || '', name = brain.f.cs?.display, log = brain.f.mem?.log || [], bare = name ? D.replace(new RegExp('^' + digits(plain(cs)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',? *', 'i'), '') : D;
+    const D = digits(plain(say)), told = { say: D }, cs = brain.f.cs?.say || '', name = brain.f.cs?.display, log = brain.f.mem?.log || [], bare = name ? D.replace(new RegExp('^' + digits(plain(cs)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',? *', 'i'), '') : D;
     try {
-      if (text && log.length) log.at(-1).ai = true; const screen = this.sheet(brain, stn, x), known = nums([D, text, screen, name, ...know, ...log.map((e) => e.text)].map(digits).join('\n').replace(/\n/g, ' ; '));
+      if (text && log.length) log.at(-1).ai = true;
+      // a long clearance is said at once, the way it is read out on any frequency; there is nothing to think about unless he said or asked more
+      const more = know.length || /\b(bro|man|please explain|because|why|sorry|late|hurry|scared|tired|bored|fuck\w*|shit|yaar|bhai)\b/i.test(text); if (D.split(/\s+/).length > (more ? 34 : 20)) { this.recall0(text, bare, name); return told; }
+      const screen = this.sheet(brain, stn, x), known = nums([D, name, ...know, ...(/\b(maintain|heading|descend|climb)\b/.test(D) ? [] : [text, screen, ...log.map((e) => e.text)])].map((q) => digits(q || '')).join(' ; '));
       for (let k = 0; k < 2; k++) {
         const o = await this.think(text, screen, { ground: x.onGround, log: text ? log : [...log, { n: log.at(-1)?.n || 0 }], timeout: 9000, again, know, tail: `\nDECISION: ${bare}${k ? '\n(You left something of it out or added to it. Say it again to him, complete.)' : ''}` });
         const q0 = String(o.reply || '').trim(), q1 = freshen(q0, text ? this.recent(brain) : [], cs, say), q = same(say, q1, cs) ? q1 : freshen(q0, [], cs, say); if (q && same(say, q, cs) && !ROLE.test(q) && nums(digits(q)).every((m) => known.some((v) => v.includes(m)))) { this.aired(q); return { say: q, ai: true, o }; }
-        console.info('atc: said again', { D, q: q0 }); this.forget(); if (o.ms > 3000 || (x.onGround && x.v > 60) || !text) break;
+        console.info('atc: said again', { D, q: q0 }); this.forget(); if (o.ms > 2500 || (x.onGround && x.v > 60) || !text) break;
       }
     } catch (e) { console.warn('atc ai', e); }
-    this.h.push({ role: 'user', content: (text ? 'PILOT: ' + text : 'Call him now.') + `\nDECISION: ${bare}` }, { role: 'assistant', content: (this.brainK === 'advanced' ? '<think>\n\n</think>\n\n' : '') + (name ? name + ', ' : '') + bare }); return { say };
+    this.recall0(text, bare, name); return told;
   }
+  // said without the model: it still has to know
+  recall0(text, bare, name) { this.h.push({ role: 'user', content: (text ? 'PILOT: ' + text : 'Call him now.') + `\nDECISION: ${bare}` }, { role: 'assistant', content: (this.brainK === 'advanced' ? '<think>\n\n</think>\n\n' : '') + (name ? name + ', ' : '') + bare }); this.size += (String(text).length + bare.length * 2) / 3.7 + 20; }
   // what he wants done, everything in the call, done now -> what came of it
   wants(text, t, stn, brain, x, getCtx) {
     const out = [], run = (r) => { if (r?.say) out.push(r.say); return r; }, P = parse(t, brain, x), S1 = this.plainly(t, brain, x), skip = P.some(([k]) => ['route', 'intersection', 'cancelGo', 'waitHere'].includes(k));
