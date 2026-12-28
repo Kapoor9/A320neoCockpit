@@ -653,8 +653,9 @@ export class AtcBrain {
     const f = this.f, land = ['inbound', 'final', 'land', 'landed'].includes(f.phase) || (f.phase === 'vector' && f.arr), end = f.arr || f.rwy;
     if (!land || !end) { if (f.plan) f.plan = f.gate = null; return null; }
     if (!x.onGround) {
-      f.exitT = 0; f.exitOn = null; if (f.plan && f.plan.key === end + OWN_STAND && now - f.planT < 30000) return null; f.planT = now;
-      const E = runwayEnd(end); f.plan = this.ctl.exitPlan(end, E.r.P(E.sThr + E.dir * 420, 0), 68); f.gate = this.gen.stand(OWN_STAND); if (f.plan) { f.plan.key = end + OWN_STAND; f.plan.end = null; f.plan.rwy = end; } return null;
+      const E = runwayEnd(end); f.exitT = 0; f.exitOn = null;
+      if (f.plan && f.plan.key === end + OWN_STAND) { this.ctl.exitPlan(end, E.r.P(E.sThr, 0), 95, OWN_STAND, true); return null; }   // (the ways from the other exits, one at a time: ready before you land)
+      if (now - (f.planT || 0) < 3000) return null; f.planT = now; f.plan = this.ctl.exitPlan(end, E.r.P(E.sThr + E.dir * 420, 0), 68); f.gate = this.gen.stand(OWN_STAND); if (f.plan) { f.plan.key = end + OWN_STAND; f.plan.end = null; f.plan.rwy = end; } return null;
     }
     const on = this.onRwy(); if (!on || gs < 3 || gs > 125 || now - (f.planT || 0) < 1000) return null; f.planT = now;
     const E = runwayEnd(end); if (on.r !== E.r || Math.abs(angDiff(x.hdg, E.hdg)) > 25) return null;   // turning off already

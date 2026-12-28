@@ -212,7 +212,10 @@ export class AtcPilot {
     if (this.smart && this.mind?.tooSlow) { this.mind.unload(); this.smart = false; this.noSmart = false; setBrain('standard'); this.say('note', 'The Advanced controller answers too slowly on this computer. Going back to the Standard one.'); this.wakeMind(); }
     if (!p) try { const x = this.ctx(); if (this.smart && performance.now() - (this.lastCall || 0) > 6000) this.mind.idle(brain, brain.f.stn || 'ground', x); p = brain.tick(x); if (p && this.leaving()) p = null; } catch (e) { console.warn('atc', e); } if (!p) return;
     this.busy = true; this.radio.holdFor(p.stn, 30000);
-    let mine = false; if (this.smart && this.mind?.state === 'ready' && !/go around|immediately|alert|\bstop\b|cleared (for )?take ?off|traffic \w+ o'clock|squawking/i.test(plain(p.say))) { const v = await this.mind.voice('', p.say, p.stn, brain, this.ctx()); p = { ...p, say: v.say }; mine = !!v.ai; } else await wait(rnd(300, 900));
+    // the AI and the picture share one graphics chip. Its own wording is for when you stand still or are up in the cruise; on the
+    // approach, the landing and while you taxi the controller's own calls are said at once in the usual words. When YOU talk, the AI always answers
+    let calm = true; try { const x = this.ctx(); calm = x.onGround ? x.v < 1 : x.ft > 9000 && !brain.arriving(); } catch { /* as before */ }
+    let mine = false; if (calm && this.smart && this.mind?.state === 'ready' && !/go around|immediately|alert|\bstop\b|cleared (for )?take ?off|traffic \w+ o'clock|squawking/i.test(plain(p.say))) { const v = await this.mind.voice('', p.say, p.stn, brain, this.ctx()); p = { ...p, say: v.say }; mine = !!v.ai; } else await wait(rnd(300, 900));
     brain.log('You', p.stn, p.say, mine);
     if (this.txStation().pos === p.stn) this.say('atc', plain(p.say));
     try { await Promise.race([this.radio.atcSay(p.stn, p.say), wait(60000)]); } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(p.stn, QUIET_AFTER); }

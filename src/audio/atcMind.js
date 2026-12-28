@@ -124,7 +124,7 @@ export class AtcMind {
     return (this.priming = this.chat([...this.h], 14).then((r) => { this.h.push({ role: 'assistant', content: r.raw }); this.size = this.h.reduce((n, m) => n + m.content.length / 3.7 + 6, 0); }).catch((e) => { this.stale = true; throw e; }).finally(() => { this.priming = null; }));
   }
   // called now and then while the frequency is quiet
-  idle(brain, stn, x) { if (this.state !== 'ready' || this.thinking || this.priming || !(this.stale || this.size > (x.v < 1 ? 2850 : 3350))) return;   // (while you stand still, if it can wait)
+  idle(brain, stn, x) { if (this.state !== 'ready' || this.thinking || this.priming || !(x.onGround ? x.v < 1 : x.ft > 9000) || !(this.stale || this.size > (x.v < 1 ? 2850 : 3350))) return;   // (while you stand still, if it can wait)
     this.prime(this.sheet(brain, stn, x), brain.f.mem?.log || []).catch((e) => console.warn('atc ai', e)); }
   reset() { this.stale = true; this.h = [...PRE]; this.size = this.h.reduce((n, m) => n + m.content.length / 3.7 + 6, 0); this.seen = new Set(); this.given = []; this.at = 0; if (this.flight !== undefined) this.facts = []; this.flight = 1; }
 

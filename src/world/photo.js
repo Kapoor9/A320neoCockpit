@@ -225,7 +225,12 @@ export class PhotoScenery {
       // ECEF -> our frame: east = +x, up = +y, north = -z, origin at the airport reference point
       tiles.autoDisableRendererCulling = false;   // the scouts keep the tiles all the way round loaded; only the ones in view are drawn
       quickErrors(tiles); this._up = null;
-      { const L = tiles.lruCache, f = L.unloadUnusedContent.bind(L); L.unloadUnusedContent = () => { if (tiles._busy) L.scheduled || setTimeout(() => L.unloadUnusedContent(), 60); else f(); }; }   // (nothing is thrown away halfway through a choice)
+      tiles.lruCache.unloadUnusedContent = () => {};   // (what is no longer needed goes a few tiles in each picture: _trim)
+      // a new tile's picture goes to the graphics chip before the tile is shown, a few in each picture (_upload); they used to go
+      // all at once in the very picture that first showed them, which held that picture up
+      this.up = []; tiles.registerPlugin({ name: 'A320_SMOOTH', processTileModel: (scene) => new Promise((done) => { const maps = []; scene.traverse((o) => { const m = o.material; if (o.isMesh && m && !Array.isArray(m) && m.map) maps.push(m.map); }); if (maps.length) this.up.push({ maps, done }); else done(); }) });
+      // and the unpacking of downloaded tiles starts a few at a time (up to 32 began in one picture)
+      { const Q = tiles.parseQueue, run = Q._run ??= Q.tryRunJobs; Q.tryRunJobs = () => { const m = Q.maxJobs; Q.maxJobs = Math.min(m, Q.currJobs + (this.calib.done ? 3 : 32)); try { run.call(Q); } finally { Q.maxJobs = m; } if (Q.items.length && Q.currJobs < m) Q.scheduleJobRun(); }; }
       this.lib = lib; this.tiles = tiles; this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0);
       tiles.addEventListener('load-model', ({ scene }) => {
         scene.traverse((c) => { if (c.material) { c.isMesh ? shareTile(c, renderer) : c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; c.layers.enable(PHOTO_LAYER); } });
@@ -248,7 +253,7 @@ export class PhotoScenery {
     const enu = new THREE.Matrix4(); lib.WGS84_ELLIPSOID.getEastNorthUpFrame(lat * THREE.MathUtils.DEG2RAD, lon * THREE.MathUtils.DEG2RAD, 180, enu);
     const m = new THREE.Matrix4().makeTranslation(e, 0, -n).multiply(new THREE.Matrix4().makeRotationY(gamma)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)).multiply(enu.invert());
     t.group.matrixAutoUpdate = false; t.group.matrix.copy(m); m.decompose(t.group.position, t.group.quaternion, t.group.scale); t.group.matrixAutoUpdate = true; t.group.updateMatrixWorld(true);
-    this.at = { lat, lon };
+    this.at = { lat, lon }; this.cal = null;
   }
   // another airport is home (handover.js): the same Earth, laid under the aircraft in the new frame; the old one's street map goes
   turn(nav, e, n, dy, from) {
@@ -277,6 +282,7 @@ export class PhotoScenery {
   stop() {
     clearTimeout(this.watch);
     if (this.tiles) { this.holder.remove(this.tiles.group); try { this.tiles.dispose(); } catch (e) { /* already gone */ } }
+    for (const j of this.up || []) j.done(); this.up = []; this.drop = this.cal = null;
     this.tiles = null; this.loaded = 0; this.calib = { n: 0, last: -1e9, done: false }; this.holder.position.y = 0; this.holder.visible = false;
     this.world.photoReady(false); if (this.state !== 'failed') this.set('off', 'Off');
   }
@@ -345,10 +351,25 @@ export class PhotoScenery {
       v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const R = g.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() + 400, far = v.x - R > F[1] || v.x + R < F[0] || -v.z - R > F[3] || -v.z + R < F[2], m = o.material; if (m.userData.shared) { o.material = sharedMat(far); return; } if (!m.defines || !!m.defines.CITY_FAR === far) return;
       if (far) m.defines.CITY_FAR = 1; else delete m.defines.CITY_FAR; m.needsUpdate = true; });
   }
+  // the pictures of new tiles, to the graphics chip: a few in each picture. The copy in the computer's memory is then let go
+  // (the city was held twice, some 1.5 GB more than needed)
+  _upload() {
+    const U = this.up; if (!U?.length) return; const t0 = performance.now(); let n = this.calib.done ? (U.length > 40 ? 5 : 3) : 16;
+    while (U.length && n > 0 && performance.now() - t0 < (this.calib.done ? 3 : 12)) {
+      const j = U.shift(); for (const m of j.maps) { try { m.anisotropy = 8; this.renderer.initTexture(m); const b = m.image; if (typeof ImageBitmap !== 'undefined' && b instanceof ImageBitmap) { m.source.data = { width: b.width, height: b.height }; b.close(); } } catch (e) { console.warn('tile picture', e); } n--; } j.done();
+    }
+  }
+  // tiles nobody needs any more, once the store is full: a few in each picture. (All were sorted and up to 80 MB of them
+  // thrown away in one go, several times a second on a real flight: that was a stutter of its own)
+  _trim() {
+    const t = this.tiles, L = t.lruCache; if (t._busy) return; const over = () => L.cachedBytes > L.minBytesSize || L.itemList.length > L.minSize; if (!over()) { this.drop = null; return; }
+    if (!this.drop?.length || performance.now() - this.dropT > 4000) { const now = performance.now(); if (now - (this.dropT || 0) < 1200) return; this.dropT = now; const g = L.unloadPriorityCallback, S = L.loadedSet; this.drop = L.itemList.filter((x) => !L.isUsed(x)).sort((a, b) => { const p = S.has(a); return p === S.has(b) ? -g(a, b) : p ? 1 : -1; }).slice(0, 500).reverse(); }
+    const t0 = performance.now(); for (let i = 0; i < 8 && this.drop.length && over() && performance.now() - t0 < 2;) { const x = this.drop.pop(); if (!L.has(x) || L.isUsed(x)) continue; L.remove(x); i++; }
+  }
   // each frame, after the world camera is placed
   update(viewW, viewH) {
     if (U.night.value > 0.5 && this.tiles) startCityLights();   // night over the photo city: fetch its streets (once)
-    const t = this.tiles; if (!t) return;
+    const t = this.tiles; if (!t) return; this._upload(); this._trim();
     if (this.lift) { const s = Math.sign(this.lift) * Math.min(Math.abs(this.lift), 0.03); this.holder.position.y += s; this.lift -= s; if (Math.abs(this.lift) < 0.01) this.lift = 0; }
     const k = 1 / Math.max(1, devicePixelRatio || 1);   // CSS pixels: the same detail on a retina screen
     // zoom memory: zooming in loads finer tiles; zooming back out used to drop straight back to the coarse ones (the
@@ -366,18 +387,19 @@ export class PhotoScenery {
       if (jump || tz - (P.t || 0) > 180) { P.t = tz; P.fov = c.fov; P.p.copy(q); if (jump || !t.root) { P.run = null; t._busy = false; t.update(); } else if (!P.run) { P.run = t.updateParts(); t._busy = true; } }
       if (P.run && P.run.next().done) { P.run = null; t._busy = false; } }   // (a fifth of the work in each picture: no hitch)
     const now = performance.now(); if (this.at && now - (this.farT || 0) > 700) { this.farT = now; this._sortFar(); }
-    if (this.loaded && now - this.calib.last > (this.calib.done ? 15000 : 1500)) { this.calib.last = now; this.calibrate(); }
+    if (this.loaded && !this.lift && (this.cal || now - this.calib.last > (this.calib.done ? 15000 : 1500))) { this.calib.last = now; this.calibrate(); }
   }
   // measure where the photo ground is at the runways and shift it so it lines up with our ground (y = 0)
   calibrate() {
-    const hs = [], down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3(), cam = U.camPos.value;
-    this.holder.updateMatrixWorld(true);
-    for (const [e, n] of this.probes) {
-      if (Math.hypot(e - cam.x, -n - cam.z) > 4500) continue;
-      this.ray.set(o.set(e, 2500, -n), down); this.ray.far = 6000;
+    const down = new THREE.Vector3(0, -1, 0), o = new THREE.Vector3(), cam = U.camPos.value;
+    if (!this.cal) { this.cal = { q: this.probes.filter(([e, n]) => Math.hypot(e - cam.x, -n - cam.z) <= 4500), hs: [] }; this.holder.updateMatrixWorld(!this.calib.done); }
+    const hs = this.cal.hs;
+    for (let k = this.calib.done ? 1 : 99; k > 0 && this.cal.q.length; k--) {   // (one point in each picture)
+      const [e, n] = this.cal.q.shift(); this.ray.set(o.set(e, 2500, -n), down); this.ray.far = 6000;
       const hit = this.ray.intersectObject(this.tiles.group, true)[0];
       if (hit) hs.push(hit.point.y);
     }
+    if (this.cal.q.length) return; this.cal = null;
     if (hs.length < 2) return;
     // the photo ground sits 0.3 m below our own runways, taxiways and aprons, so they never fight for the same depth
     // (that flickered: pavement, grass, pavement as you moved)

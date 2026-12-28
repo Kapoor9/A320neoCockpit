@@ -155,16 +155,17 @@ export class Control {
   // the way off the runway for an A320 that is at p (or will touch down there) at v m/s, and on to its gate: the first exit it
   // can comfortably make - braking gently, more gently on a wet runway, slower still for a sharp turn. The crew may take another
   // one: called again further along, this picks the next. -> the same as plan(), with exit { name, dir, s (along the runway), left (m) }
-  exitPlan(end, p, v, id = OWN_STAND) {
+  exitPlan(end, p, v, id = OWN_STAND, warm = false) {
     const E = runwayEnd(end), r = E.r, st = standOf.get(id); if (!st) return null; const s0 = r.S(p)[0], dec = this.env().wet > 0.3 ? 1.25 : 1.6, goal = [{ id: laneNodeOf(st) }];
     const L = (rwyNodes[r.id] || []).map((n) => ({ ...n, k: (n.s - s0) * E.dir })).filter((n) => n.k > 30).sort((a, b) => a.k - b.k); let last = null;
+    const C = this.exits?.key === end + id + PLACE.icao ? this.exits : (this.exits = { key: end + id + PLACE.icao, m: new Map() });
     for (const n of L) {
-      const R = findRoute(n.id, goal, { h0: E.hdg, maxTurn: 125 }); if (!R?.length) continue;
-      const pts = routePts(R), P = new Path(pts), t = angDiff(E.hdg, P.hdg(Math.min(P.len, 70))), fast = Math.abs(t) < 50, vx = fast ? 20 : 8, need = Math.max(0, (v * v - vx * vx) / (2 * dec)) + 40;
+      let q = C.m.get(n.id); if (q === undefined) { const R = findRoute(n.id, goal, { h0: E.hdg, maxTurn: 125 }); if (R?.length) { const pts = routePts(R), P = new Path(pts); q = { R, pts, t: angDiff(E.hdg, P.hdg(Math.min(P.len, 70))) }; } else q = null; C.m.set(n.id, q); if (warm) return null; } if (!q) continue;
+      const { R, pts, t } = q, fast = Math.abs(t) < 50, vx = fast ? 20 : 8, need = Math.max(0, (v * v - vx * vx) / (2 * dec)) + 40;
       if (Math.abs(t) < 8) continue; const name = R.map((q) => NET.edges[q.edge]).find((q) => q.name && !['runway', 'stand'].includes(q.kind))?.name || null;
       const x = { R, pts, name, dir: t < 0 ? 'left' : 'right', s: n.s, left: n.k }; last = x; if (n.k >= need && name) break;
     }
-    if (!last) return null; const out = this.build(last.R, [p, ...last.pts, st.stop], null, null, r); out.stand = id; out.exit = { name: last.name, dir: last.dir, s: last.s, left: last.left }; return out;
+    if (!last || warm) return null; const out = this.build(last.R, [p, ...last.pts, st.stop], null, null, r); out.stand = id; out.exit = { name: last.name, dir: last.dir, s: last.s, left: last.left }; return out;
   }
   build(R, pts, r, E, off = null) {
     const path = new Path(pts), out = { id: Math.random(), names: routeNames(R), pts, len: path.len, end: E?.end || null, cross: [] };

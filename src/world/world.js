@@ -51,7 +51,7 @@ class SunShadows {
     const cen = x.multiplyScalar(a).add(y.multiplyScalar(b)).add(z.multiplyScalar(d));
     m.cam.position.copy(cen).addScaledVector(sd, 6000); m.cam.lookAt(cen); m.cam.updateMatrixWorld(); m.cam.matrixWorldInverse.copy(m.cam.matrixWorld).invert();
   }
-  update(renderer, scene, camPos, fwd, photo) {
+  update(renderer, scene, camPos, fwd, photo, outside) {
     const q = this.lastCam ??= new THREE.Vector3(), still = q.distanceToSquared(camPos) < 1e-4; q.copy(camPos);
     if (!this.maps.length || U.night.value > 0.5) { U.shOn.value = 0; return; }
     this.n++; const fly = camPos.y > 40;
@@ -62,10 +62,16 @@ class SunShadows {
       if (m.last && (i === 0 && camPos.y > 350 || i === 1 && camPos.y > 1400 || i === 2 && camPos.y > 1400 && m.last.distanceTo(c) < 600)) return;
       if (i === 0 && still && m.last && m.last.distanceTo(c) < 0.5 && this.n % 4) return;   // standing still: the shadows close by stand still too (a passing cart's every fourth frame)
       if (i && m.last && fly && this.n - m.at < (i === 1 ? 10 : 40) && m.last.distanceTo(c) < m.R * 0.5) return;   // in the air they are redrawn a few times a second, one at a time, not whenever you turn your head
-      if (i === 2 && m.last && m.last.distanceTo(c) < 250 && this.n % 90) return;   // the far map: now and then
-      if (i === 1 && m.last && m.last.distanceTo(c) < 30 && this.n % 4) return;     // the middle one: every few frames
-      if (i === 2 && fly && m.last && this.maps[1].at === this.n) return;
-      m.last = c.clone(); m.at = this.n; this.place(m, c);
+      // rolling: by the way covered and the time gone, not so many pictures apart (every fourth picture was dearer than the others:
+      // a steady stutter from touchdown to the gate)
+      const now = performance.now(), D = m.last ? m.last.distanceTo(c) : 1e9, T = now - (m.t || 0);
+      if (i === 1 && !fly && !outside && m.last && (D / T > 0.025 ? D < 90 && T < 260 : D < 30 && T < 120)) return;
+      if (i === 1 && outside && !fly && m.last && D < 30 && this.n % 4) return;     // (from outside your own aircraft's shadow is in this one: it has to keep up)
+      if (i === 2 && !fly && m.last && D < 450 && T < 4000) return;
+      if (i === 2 && fly && m.last && D < 250 && this.n % 90) return;   // the far map: now and then
+      if (i === 1 && fly && m.last && D < 30 && this.n % 4) return;     // the middle one: every few frames
+      if (i === 2 && m.last && this.maps[1].at === this.n && D < 1200) return;   // never both in one picture
+      m.last = c.clone(); m.at = this.n; m.t = performance.now(); this.place(m, c);
       renderer.setRenderTarget(m.rt); renderer.clear(); scene.overrideMaterial = this.depthMat; renderer.render(scene, m.cam); if (i) photo?.cast(renderer, scene, m.cam);
       [U.shMat0, U.shMat1, U.shMat2][i].value.multiplyMatrices(m.cam.projectionMatrix, m.cam.matrixWorldInverse);
     });
@@ -173,7 +179,7 @@ export class World {
     AF.photoOn.value = on ? 1 : 0;   // our ground and grass stay inside the fence; the photo mesh's lumpy airfield ground is cut away
   }
   // before the frame is drawn: shadow maps for the current view
-  renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize(), this.photo); }
+  renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize(), this.photo, !!this.debugView); }
   placeOwn() {
     const p = this.pose; this.ownGear.value = p.gear ?? 1; this.ownModel?.userData.setGear(this.ownGear.value); this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
     this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ'); this.own.updateMatrixWorld();

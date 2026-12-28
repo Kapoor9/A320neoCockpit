@@ -35,6 +35,8 @@ import { TaxiMap } from './taxiMap.js';
 import { AtcChat } from './atcChat.js';
 import { openAtcTest } from './atcTest.js';
 import { Replay } from './replay.js';
+import { Warm } from './warm.js';
+import { PerfLog } from './perf.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
 import { makeOccluder, makeWindowOccluder } from './occlude.js';
@@ -516,14 +518,15 @@ let slowFor = 0, dynMin = 0.85, tPrev = performance.now(), sysAcc = 0, frameMs =
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
 // While the smart ATC thinks (a second or two) it shares the graphics chip with the picture. Pictures piled up in the chip's queue
 // make every word wait behind them, so meanwhile the next one is begun only when the last is really finished, with a short gap.
-let aiFence = null, aiDrew = 0; const aiGl = renderer.getContext();
+let aiFence = null, aiDrew = 0; const aiGl = renderer.getContext(); const perf = new PerfLog(); let warm = null;
 renderer.setAnimationLoop((shown) => {
   const thinking = !!systems?.atc?.mind?.thinking;
   if (thinking && aiFence) { const st = aiGl.clientWaitSync(aiFence, 0, 0); if (st === aiGl.TIMEOUT_EXPIRED && performance.now() - aiDrew < 250) return; aiGl.deleteSync(aiFence); aiFence = null; }
-  if (thinking && performance.now() - aiDrew < (window.__aiGap ?? 40)) return;
+  // (standing still it gets the bigger share, for a quick answer; moving, the picture does: 30 a second instead of 20)
+  if (thinking && performance.now() - aiDrew < (window.__aiGap ?? (replay?.on || own && Math.abs(own.fm.info().gs) > 2 ? 14 : 40))) return;
   // time is counted from picture to picture on the screen, not from when this code got its turn: that comes a little
   // early or late each time, and at flying speed the ground then moves in uneven steps
-  const now = performance.now(), at = shown > now - 250 && shown <= now ? shown : now, dt = Math.max(0, Math.min(0.1, (at - tPrev) / 1000)); tPrev = at;
+  const now = performance.now(), at = shown > now - 250 && shown <= now ? shown : now, dt = Math.max(0, Math.min(0.1, (at - tPrev) / 1000)); tPrev = at; perf.begin(now);
   // a slow computer: the contact-shadow pass (the costliest) is dropped so the world keeps moving smoothly
   if (!thinking) frameMs = frameMs * 0.97 + dt * 1000 * 0.03;   // (these slower moments say nothing about the picture: its sharpness stays)
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
@@ -538,6 +541,7 @@ renderer.setAnimationLoop((shown) => {
     if (want !== dynScale) { dynScale = want; if (world.clouds) world.clouds.grow = 1 / dynScale; setQuality(true); } }
   const rate = own && !replay?.on ? simRate?.now(dt) || 1 : 1;   // the simulation's speed (autopilot flying only): so many steps in each picture
   if (systems) { sysAcc += dt * rate; while (sysAcc >= 0.1) { try { systems.tick(0.1); if (replay?.on) replay.setState(); } catch (e) { if (!window._sysErr) { window._sysErr = true; console.error('systems', e); } } sysAcc -= 0.1; } }
+  perf.mark('systems');
   try { screens?.paint?.(); } catch (e) { if (!window._scErr) { window._scErr = true; console.error('screens', e); } }
   if (sim && sim.update(dt)) { contentChanged(); AO.moved = true; } if (stick.on || stick.x || stick.y) AO.moved = true;
   drone.step(dt); stick.update(dt); if (own) { own.stick.x = stick.x; own.stick.y = stick.y; }
@@ -565,10 +569,11 @@ renderer.setAnimationLoop((shown) => {
     const c = sim.get('sidestick.capt'), v = [stick.x * 0.3, stick.y * 0.28];
     if (c && (Math.abs(c.value[0] - v[0]) > 0.002 || Math.abs(c.value[1] - v[1]) > 0.002)) sim.set(c, v);
   }
+  perf.mark('cockpit');
   if (replay?.on) { try { replay.step(dt); } catch (e) { console.error('replay', e); replay.close(); } }
   try { world.step(replay?.on ? { replay: true, dt } : dt, own ? own.forTraffic() : null); } catch (e) { if (!window._wErr) { window._wErr = true; console.error('traffic', e); } }
   if (own && !replay?.on) { try { for (let i = 1; i <= rate; i++) { own.step(dt, i < rate); replay?.record(dt); } handover?.update(dt); } catch (e) { if (!window._ownErr) { window._ownErr = true; console.error('ownship', e); } } }
-  drone.follow(dt);
+  perf.mark('fly'); drone.follow(dt);
   if (lighting && lighting.frame(now / 1000)) dirty = Math.max(dirty, 1);
   controls.update();
   const key = camera.position.toArray().concat(camera.quaternion.toArray(), [camera.fov]).map((v) => v.toFixed(5)).join();
@@ -576,18 +581,20 @@ renderer.setAnimationLoop((shown) => {
   // the world moves (traffic, your own aircraft): draw every frame
   world.frame(camera, now / 1000, renderer.domElement.height); { const v = own?.nav, q = world.pose; if (v) world.nightLights.update(renderer, v, q.e, q.n, world.nightNow); } lightCockpit(dt);
   if (!diag?.done) diagFrame(now);   // staged start (see the end of this file)
+  perf.mark('scene'); if (diag?.done && composer) (warm ??= new Warm({ renderer, world, target: () => composer.renderTarget1 })).step(now, !thinking && dt < 0.045);
   world.scene.updateMatrixWorld(); world.scene.matrixWorldAutoUpdate = false;   // where everything is, once for all the passes of this picture (each used to work it out again: thousands of parts, five times)
   world.reflections?.render(renderer, world.camera, qName);
   occluder ??= makeOccluder(scene, camera, world); const hide = diag?.done && scene.visible && !world.cabinView && !world.debugView && !NO_OCC ? (winOcc && (winOcc.group.visible = false), occluder.update(renderer, true)) : (occluder.update(renderer, false), winOcc ??= makeWindowOccluder(world), diag?.done && !NO_OCC ? winOcc.update(renderer) : null);
   world.clouds?.render(renderer, world.camera, hide);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
-  if (diag?.shadows && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);   // shadows join the staged start as one of its steps
-  seeThrough(renderer, composer ? composer.renderTarget1 : null);
+  perf.mark('sky'); if (diag?.shadows && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);   // shadows join the staged start as one of its steps
+  seeThrough(renderer, composer ? composer.renderTarget1 : null); perf.mark('shadows');
   if (composer) composer.render();
   else { renderer.clear(); renderer.render(world.scene, world.camera); if (world.cabinView || world.carIn) { const bg = world.scene.background; world.scene.background = null; renderer.clearDepth(); renderer.render(world.scene, world.nearCam); world.scene.background = bg; } renderer.clearDepth(); renderer.render(scene, camera); }
-  world.scene.matrixWorldAutoUpdate = true;
+  world.scene.matrixWorldAutoUpdate = true; perf.mark('draw');
   if (thinking) { aiFence = aiGl.fenceSync(aiGl.SYNC_GPU_COMMANDS_COMPLETE, 0); aiGl.flush(); aiDrew = performance.now(); }
   dirty = Math.max(0, dirty - 1);
+  perf.end(thinking, () => { const I = own?.fm.info(), P = world.photo, L = P?.tiles?.lruCache, s = P?.tiles?.stats; return { gnd: I?.onGround ? 1 : 0, kt: Math.round(I?.gs || 0), ft: Math.round(I?.alt || 0), view: drone.mode || (world.cabinView ? 'window' : drone.active ? 'outside' : 'cockpit'), rp: replay?.on ? 1 : 0, res: dynScale, tiles: s?.visible || 0, unpack: s?.parsing || 0, up: P?.up?.length || 0, mb: L ? Math.round(L.cachedBytes / 1048576) : 0, warm: warm ? warm.q.length + warm.t.length : -1, calls: renderer.info.render.calls }; });
 });
 if (!window.__boot) { const l = document.getElementById('loading'); if (l) { l.classList.add('gone'); setTimeout(() => l.remove(), 700); } }
 
@@ -641,7 +648,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-za';
+const BUILD = '28-Dec-zb'; perf.build = BUILD;
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
