@@ -11984,7 +11984,7 @@ class LLMChatPipeline {
         this.params = this.tvm.detachFromCurrentScope(this.tvm.getParamsFromCacheByName(paramNames));
         // 4. Read in compilation configurations from metadata
         // (A320neo cockpit: at most 32 tokens at a time, so that the picture on the same graphics chip is drawn in between)
-        this.prefillChunkSize = Math.min(32, metadata.prefill_chunk_size);
+        this.prefillChunkSize = Math.min(512, metadata.prefill_chunk_size);
         log.info("Using prefillChunkSize: ", this.prefillChunkSize);
         if (this.prefillChunkSize <= 0) {
             throw new MinValueError("prefill_chunk_size", 0);
@@ -12135,9 +12135,52 @@ class LLMChatPipeline {
         this.tvm.endScope();
     }
     /**
+     * (A320neo cockpit) A new conversation that begins like the last one: what the model has already read of it stays read.
+     * softReset() is resetChat() without emptying the KV cache; keepPrefix() then drops only what differs from the new prompt.
+     */
+    softReset() {
+        const log = this.kvLog || [];
+        this.conversation.reset();
+        this.finishReason = undefined;
+        this.resetRuntimeStats();
+        this.soft = log;
+        this.filledKVCacheLength = 0;
+    }
+    keepPrefix(inputData, promptLen) {
+        const old = this.soft;
+        if (!old) {
+            return [inputData, promptLen];
+        }
+        this.soft = null;
+        const all = inputData.every((d) => Array.isArray(d)) ? inputData.flat() : null;
+        let c = 0;
+        if (all) {
+            while (c < old.length && c < all.length - 1 && old[c] === all[c]) c++;
+        }
+        try {
+            if (!all || c < 16) throw new Error("nothing in common");
+            if (old.length > c) {
+                this.fpopn ?? (this.fpopn = this.tvm.detachFromCurrentScope(this.tvm.getGlobalFunc("vm.builtin.kv_state_popn")));
+                this.fpopn(this.kvCache, new libExports$2.Scalar(0, "int64"), new libExports$2.Scalar(old.length - c, "int32"));
+            }
+            this.kvLog = old.slice(0, c);
+            this.filledKVCacheLength = c;
+            globalThis.__kept = c;
+            return [[all.slice(c)], all.length - c];
+        }
+        catch (e) {
+            globalThis.__kept = String(e);
+            this.resetKVCache();
+            this.filledKVCacheLength = 0;
+            return [inputData, promptLen];
+        }
+    }
+    /**
      * Reset KV Cache
      */
     resetKVCache() {
+        this.kvLog = [];
+        this.soft = null;
         const states = this.getActiveKVStates();
         for (const state of states) {
             this.fclearKVCaches(state);
@@ -12514,7 +12557,8 @@ class LLMChatPipeline {
                     }
                 }
                 else {
-                    const [inputData, legacyPromptLen, getEmbedSize] = yield this.getInputData();
+                    let [inputData, legacyPromptLen, getEmbedSize] = yield this.getInputData();
+                    [inputData, legacyPromptLen] = this.keepPrefix(inputData, legacyPromptLen);
                     promptLen = legacyPromptLen;
                     promptTokenIds = inputData.every((data) => Array.isArray(data))
                         ? inputData.flatMap((data) => data)
@@ -12523,7 +12567,7 @@ class LLMChatPipeline {
                     if (hasImageInput && this.image_embed === undefined) {
                         throw new CannotFindImageEmbedError();
                     }
-                    const [chunks, chunkLens] = getChunkedPrefillInputData(inputData, this.prefillChunkSize, getEmbedSize);
+                    const [chunks, chunkLens] = getChunkedPrefillInputData(inputData, Math.min(this.prefillChunkSize, globalThis.__chunk || 64), getEmbedSize);
                     for (let i = 0; i < chunks.length; i++) {
                         const previousLength = this.filledKVCacheLength;
                         const chunkLogits = yield this.embedAndForward(chunks[i], chunkLens[i]);
@@ -12535,7 +12579,7 @@ class LLMChatPipeline {
                         }
                         else { // (A320neo cockpit: wait until the chip has really finished, then leave it to the picture for a moment)
                             yield this.device.sync();
-                            yield new Promise((r) => setTimeout(r, 12));
+                            if ((globalThis.__chunk || 64) < 200) yield new Promise((r) => setTimeout(r, 8));
                         }
                     }
                 }
@@ -13450,6 +13494,7 @@ class LLMChatPipeline {
                 this.fKVCacheEndForward(forwardStates[i]);
             }
             this.filledKVCacheLength += inputDataLen;
+            for (const d of inputData) if (Array.isArray(d)) for (const t of d) (this.kvLog || (this.kvLog = [])).push(t);
             const logits = this.tvm.detachFromCurrentScope(retValue.get(0));
             this.tvm.endScope();
             this.tvm.attachToCurrentScope(logits);
@@ -19259,7 +19304,7 @@ class MLCEngine {
                 // An interrupted or length-limited reply ends with a sampled token that is
                 // in the visible text but not yet in the KV cache, so its conversation
                 // cannot be continued in place. Rebuild it from the caller's messages.
-                pipeline.resetChat();
+                if (pipeline.softReset && pipeline.artifact === undefined) pipeline.softReset(); else pipeline.resetChat();
                 pipeline.setConversation(newConv);
             }
             else if (newConv.messages.length === 0) {
