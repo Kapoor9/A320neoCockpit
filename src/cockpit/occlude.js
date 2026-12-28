@@ -26,3 +26,18 @@ export function makeOccluder(scene, camera, world) {
       const old = renderer.getRenderTarget(), ac = renderer.autoClear, al = renderer.getClearAlpha(), c = renderer.getClearColor(new THREE.Color()); renderer.autoClear = true; renderer.setClearColor(white, 0); renderer.setRenderTarget(rt); renderer.render(solo, camera); renderer.setRenderTarget(old); renderer.autoClear = ac; renderer.setClearColor(c, al); return rt.texture; },
   };
 }
+
+// The same at a window seat: the cabin wall round the window hides a good part of the picture. Its real outline goes into the
+// world's depth buffer first, and into a mask for the clouds, so nothing is worked out behind it.
+export function makeWindowOccluder(world) {
+  let parts = null, rt = null, was = null; const clip = new THREE.Matrix4(), solo = new THREE.Scene(), cam = new THREE.Camera(), group = new THREE.Group(); group.name = 'window occluder';
+  const mat = (color) => new THREE.ShaderMaterial({ uniforms: { m: { value: null } }, side: THREE.DoubleSide, colorWrite: color, depthTest: !color, depthWrite: !color, depthFunc: THREE.AlwaysDepth,
+    vertexShader: 'uniform mat4 m; void main(){ gl_Position = m * vec4(position, 1.0); if (gl_Position.w > 0.0) gl_Position.z = -0.9999 * gl_Position.w; }', fragmentShader: 'void main(){ gl_FragColor = vec4(1.0); }' });
+  const collect = () => { parts = world.winFrame.children.filter((o) => o.isMesh && /^cabin wall|^window bevel/.test(o.material?.name || '')).map((o) => { const m = new THREE.Matrix4(), mk = (c) => { const q = new THREE.Mesh(o.geometry, mat(c)); q.material.uniforms.m.value = m; q.frustumCulled = false; q.matrixAutoUpdate = false; return q; }, a = mk(false); a.renderOrder = -1000; group.add(a); solo.add(mk(true)); return [o, m]; }); world.scene.add(group); };
+  return { group, get parts() { return parts?.length || 0; }, update(renderer) {
+    if (!world.cabinView || !world.winFrame.visible) { group.visible = false; return null; } if (!parts) collect(); if (!parts.length) return null; group.visible = true;
+    const c = world.nearCam; clip.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); for (const [o, m] of parts) m.multiplyMatrices(clip, o.matrixWorld);
+    const e = parts[0][1].elements; let d = 1; if (was) { d = 0; for (let i = 0; i < 16; i++) d = Math.max(d, Math.abs(e[i] - was[i])); } if (d < 0.004) return rt.texture; was = [...e];
+    rt ??= new THREE.WebGLRenderTarget(320, 240, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    const old = renderer.getRenderTarget(), ac = renderer.autoClear, al = renderer.getClearAlpha(), k = renderer.getClearColor(new THREE.Color()); renderer.autoClear = true; renderer.setClearColor(0x000000, 0); renderer.setRenderTarget(rt); renderer.render(solo, cam); renderer.setRenderTarget(old); renderer.autoClear = ac; renderer.setClearColor(k, al); return rt.texture; } };
+}

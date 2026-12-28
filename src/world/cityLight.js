@@ -41,7 +41,7 @@ vec3 cityDay(vec3 base, vec3 wp, float cs){
   vec3 fn = normalize(cross(dFdx(wp), dFdy(wp))); if (dot(fn, v) < 0.0) fn = -fn;   // the side you see
   vec3 soft = base;
   #ifdef USE_MAP
-    vec3 b1 = texture2D(map, vMapUv, 2.0).rgb; soft = texture2D(map, vMapUv, 4.5).rgb;
+    vec3 b1 = near > 0.0 ? texture2D(map, vMapUv, 2.0).rgb : base; soft = texture2D(map, vMapUv, 4.5).rgb;
     base = clamp(base + (base - b1) * 0.28 * near, base * 0.55, base * 1.7);
   #endif
   const vec3 LW = vec3(0.3, 0.59, 0.11); float lum = dot(base, LW), la = dot(soft, LW);
@@ -58,7 +58,7 @@ vec3 cityDay(vec3 base, vec3 wp, float cs){
   if (d < 700.0) { float f = (1.0 - smoothstep(250.0, 700.0, d)); float g = (cnoise(wp.xz * 2.1) - 0.5) * (1.0 - smoothstep(0.15, 0.5, px)) + (cnoise(wp.xz * 0.55) - 0.5) * 0.7 * (1.0 - smoothstep(0.6, 2.0, px)); base *= 1.0 + g * 0.24 * f * up * (1.0 - water); }
   float w = wet * up * (1.0 - 0.8 * veg) * (1.0 - water), pud = 0.0;
   if (w > 0.0) { pud = smoothstep(0.62 - 0.22 * pool, 0.72 - 0.22 * pool, cnoise(wp.xz * 0.11) * 0.65 + cnoise(wp.xz * 0.43) * 0.35) * pool; base *= mix(1.0, 0.56, w); }
-  float direct = cs * (1.0 - 0.85 * ovc), nl = max(dot(n, sunDir), 0.0), sh = nl > 0.0 ? cityShadow(wp, n, d) : 1.0;
+  float direct = cs * (1.0 - 0.85 * ovc), nl = max(dot(n, sunDir), 0.0), sh = nl > 0.0 && direct > 0.02 ? cityShadow(wp, n, d) : 1.0;
   float s = sh * direct;
   vec3 amb = mix(gndCol * 1.15, skyCol, n.y * 0.5 + 0.5) * mix(0.85, 1.0, direct);
   // the sky's blue is mixed by a city's own walls and streets, and the sunlit ones light the shaded ones across the road

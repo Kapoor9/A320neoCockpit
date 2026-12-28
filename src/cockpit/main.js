@@ -37,7 +37,7 @@ import { openAtcTest } from './atcTest.js';
 import { Replay } from './replay.js';
 import { makeSeeThrough } from './seeThrough.js';
 import { Wipers, RAIN_GLASS, rainPane, PANES } from './wipers.js';
-import { makeOccluder } from './occlude.js';
+import { makeOccluder, makeWindowOccluder } from './occlude.js';
 import { Drops, flatPane, curvedPane } from './drops.js';
 import { Stick } from './stick.js';
 import { makeFlyPanel } from './flyPanel.js';
@@ -146,7 +146,7 @@ const controls = new CockpitCamera(camera, canvas, scene);
 if (window.__world) window.__cam = controls;   // test hook
 
 // Post-processing: multisampled render + ambient occlusion + tone mapping
-let occluder = null; const NO_OCC = /[?&]noocc\b/.test(location.search);   // occlude.js
+let occluder = null, winOcc = null; const NO_OCC = /[?&]noocc\b/.test(location.search);   // occlude.js
 let wipers = null;   // windshield wipers and the water on the glass (wipers.js)
 const AO = { moved: true, age: 1e9, w: 0, h: 0 };   // the contact shadows kept from the last time anything moved
 let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, cleanPass = null, slowGpu = false;   // cleanPass: only where the air pass, which does the same as it reads the picture, is off
@@ -511,7 +511,7 @@ setQuality(true);
       return s; }));
   }, 500);
   if (photoPrefs.on) world.photo.start(renderer, qName); }
-let tPrev = performance.now(), sysAcc = 0, frameMs = 16;
+let slowFor = 0, tPrev = performance.now(), sysAcc = 0, frameMs = 16;
 const _sun = new THREE.Vector3(), _sunLast = new THREE.Vector3(), _sunOff = new THREE.Vector3(0, 0.8, 0.5);
 // While the smart ATC thinks (a second or two) it shares the graphics chip with the picture. Pictures piled up in the chip's queue
 // make every word wait behind them, so meanwhile the next one is begun only when the last is really finished, with a short gap.
@@ -528,6 +528,8 @@ renderer.setAnimationLoop((shown) => {
   if (gtao && gtao.enabled && frameMs > 48 && now > 8000) { gtao.enabled = false; slowGpu = true; console.info('slow frames: contact shadows off'); }
   // dynamic resolution, as console games do: when frames get slow (heavy clouds, a big window, a weak laptop) the
   // picture is drawn at fewer pixels until it is smooth again (~45+ fps), and sharpened back up when there is room
+  // still slow at the smallest size: the clouds, the costliest thing in the picture, are worked out a little coarser (they are soft anyway)
+  if (diag?.done && !thinking && world.clouds && !world.clouds.eased && dynScale <= 0.85 && frameMs > 21.5) { slowFor += dt; if (slowFor > 4) world.clouds.ease(); } else slowFor = 0;
   if (diag?.done && now - dynT > 700) { dynT = now; // aim for smooth: under about 47 frames a second, straight to the size that brings it back (never below 85 %). It grows
     // again only while there is time to spare, and not straight back to a size that has just proved too much
     let want = dynScale; if (frameMs > 21.5 && dynScale > 0.85) { dynCap = dynScale - 0.01; dynCapT = now + 45000; want = Math.max(0.85, Math.round(dynScale * Math.sqrt(17 / frameMs) * 50) / 50); }
@@ -575,7 +577,7 @@ renderer.setAnimationLoop((shown) => {
   if (!diag?.done) diagFrame(now);   // staged start (see the end of this file)
   world.scene.updateMatrixWorld(); world.scene.matrixWorldAutoUpdate = false;   // where everything is, once for all the passes of this picture (each used to work it out again: thousands of parts, five times)
   world.reflections?.render(renderer, world.camera, qName);
-  occluder ??= makeOccluder(scene, camera, world); const hide = diag?.done && scene.visible && !world.cabinView && !world.debugView && !NO_OCC ? occluder.update(renderer, true) : occluder.update(renderer, false);
+  occluder ??= makeOccluder(scene, camera, world); const hide = diag?.done && scene.visible && !world.cabinView && !world.debugView && !NO_OCC ? occluder.update(renderer, true) : (occluder.update(renderer, false), winOcc ??= makeWindowOccluder(world), diag?.done && !NO_OCC ? winOcc.update(renderer) : null);
   world.clouds?.render(renderer, world.camera, hide);
   const sd = world.sunInCockpit(_sun); if (sd.distanceToSquared(_sunLast) > 1e-5) { _sunLast.copy(sd); sun.position.copy(sd).multiplyScalar(12).add(_sunOff); renderer.shadowMap.needsUpdate = true; }
   if (diag?.shadows && !/[?&]noshadow\b/.test(location.search)) world.renderShadows(renderer);   // shadows join the staged start as one of its steps
@@ -638,7 +640,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-w';
+const BUILD = '28-Dec-x';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
