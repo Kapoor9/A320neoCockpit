@@ -99,7 +99,7 @@ export class AtcMind {
   load(onPct) {
     this.onPct = onPct || this.onPct; if (this.ready) return this.ready; this.state = 'loading';
     this.w = new Worker(new URL('./mindWorker.js', import.meta.url), { type: 'module' });
-    this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (!j) return; if (m.pct !== undefined || m.text !== undefined) { if (m.pct !== undefined) this.pct = m.pct; j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
+    this.w.onmessage = ({ data: m }) => { const j = this.jobs.get(m.id); if (m.lost) { this.drops = (this.drops || 0) + 1; this.why = m.lost; console.warn('atc ai: the graphics chip dropped the model', m.lost); this.stale = true; return; } if (!j) return; if (m.pct !== undefined || m.text !== undefined) { if (m.pct !== undefined) this.pct = m.pct; j.onPct?.(m); return; } this.jobs.delete(m.id); if (m.error) j.rej(new Error(m.error)); else j.res(m); };
     this.w.onerror = (e) => { for (const j of this.jobs.values()) j.rej(new Error(e.message || 'the AI stopped')); this.jobs.clear(); };
     return (this.ready = this.job({ op: 'load', model: BRAINS[this.brainK = brainPick()].id }, (m) => this.onPct?.(m)).then(async () => { this.state = 'warming'; await this.prime(); this.state = 'ready'; this.tidy(); this.lag = []; }).catch((e) => { this.unload(); this.state = 'failed'; throw e; }));   // (trial runs: the graphics programs are built now, not on your first call)
   }
@@ -109,13 +109,13 @@ export class AtcMind {
   get tooSlow() { const L = this.lag || []; return this.brainK === 'advanced' && L.length > 3 && [...L].sort((a, b) => a - b)[L.length >> 1] > 5500; }
   unload() { this.w?.terminate(); this.w = null; this.ready = null; this.state = 'off'; for (const j of this.jobs.values()) j.rej(new Error('switched off')); this.jobs.clear(); this.last = Promise.resolve(); }
   // one thing at a time
-  chat(messages, max, onText) { const r = this.last.then(async () => { this.thinking = this.state === 'ready'; try { return await this.job({ op: 'chat', messages, max, chunk: this.state === 'warming' ? 512 : 96, ...(this.brainK === 'advanced' ? { think: false } : {}) }, (m) => onText?.(m.text)); } finally { this.thinking = false; } }); this.last = r.catch(() => {}); return r; }
+  chat(messages, max, onText) { const r = this.last.then(async () => { this.thinking = true; try { return await this.job({ op: 'chat', messages, max, chunk: this.state === 'warming' ? 512 : 256, ...(this.brainK === 'advanced' ? { think: false } : {}) }, (m) => onText?.(m.text)); } finally { this.thinking = false; } }); this.last = r.catch(() => {}); return r; }
   // Reading the instructions takes the model some seven seconds, so it is done ahead, while nobody is talking: at the start, for a
   // new flight, and before the conversation grows too long (it then starts afresh, with the flight log). After that every call only
   // adds its own few words to what the model has already read, and the answer comes in about a second.
   prime(sheet = '', log = []) {
     const L = log.slice(-10).map((e) => `${e.who} (${e.stn}): ${e.text}`), N = ['NEW FLIGHT, another pilot', ...(sheet ? ['SCREEN', sheet] : []), ...(L.length ? ['RADIO LOG', ...L] : []), ...(this.facts.length ? ['He told you: ' + this.facts.join('; ')] : [])], u = { role: 'user', content: N.join('\n') + '\nPILOT: radio check' };
-    this.h = [...PRE, u]; this.seen = new Set(sheet.split('\n')); this.at = log.at(-1)?.n || 0; this.stale = false;
+    this.h = [...PRE, u]; this.seen = new Set(); this.news(sheet); this.at = log.at(-1)?.n || 0; this.stale = false;
     return (this.priming = this.chat([...this.h], 14).then((r) => { this.h.push({ role: 'assistant', content: r.raw }); this.size = this.h.reduce((n, m) => n + m.content.length / 3.7 + 6, 0); }).catch((e) => { this.stale = true; throw e; }).finally(() => { this.priming = null; }));
   }
   // called now and then while the frequency is quiet
@@ -139,13 +139,14 @@ export class AtcMind {
     const N = c.around(x.p, x.hdg, x.onGround ? 1200 : 15000).slice(0, 4); L.push('Traffic near him: ' + (N.map((q) => `${P(c.who(q.a))} ${m10(q.d)} ${q.side}, ${q.a.v < 0.5 && q.a.state === 'taxi' ? 'stopped, ' : ''}${P(c.doing(q.a))}`).join('; ') || 'none'));
     if (x.onGround || f.phase !== 'departed') for (const R of RUNWAYS) { const u = c.user(R, 6000); if (u || [R.le, R.he].some((q) => DEP.includes(q) || ARR.includes(q))) L.push(`Runway ${R.id}: ${u ? 'busy, ' + P(c.reason(u, R.le, true)) : 'free'}`); }
     { const q = ride(brain); L.push(`Sky: ${q.sky}, base ${q.base}, tops ${q.tops} feet, smooth above ${q.smooth}`); }
-    const opt = (land) => RUNWAYS.flatMap((R) => [R.le, R.he]).map((q) => { const j = c.judge(q, land); return `${q} ${j.ok ? 'yes' + (j.note ? ' (' + P(j.note) + ')' : '') : 'no (' + digits(P(j.why)) + ')'}`; }).join('; '); if (f.phase !== 'departed') L.push(`Runways he could have: ${opt(!x.onGround)}`);
     L.push(`Information ${f.atis}: take-offs ${DEP.join(', ')}, landings ${ARR.join(', ')}, wind ${w.d} at ${w.kt} knots, visibility ${Math.round(e.vis)} km, ${e.mmh > 0.2 ? 'rain' : 'dry'}, ${f.temp} degrees, ${PLACE.style === 'us' ? 'altimeter' : 'QNH'} ${f.qnh}`);
     return digits(L.join('\n'));
   }
+  // which runways he could have, and why not the others: only when it is about runways
+  runways(brain, x) { const c = brain.ctl; return 'Runways he could have: ' + RUNWAYS.flatMap((R) => [R.le, R.he]).map((q) => { const j = c.judge(q, !x.onGround); return `${q} ${j.ok ? 'yes' + (j.note ? ' (' + digits(plain(j.note)) + ')' : '') : 'no (' + digits(plain(j.why)) + ')'}`; }).join('; '); }
   // ------------------------------------------------------------------ the conversation
   // only what is new on the screen since the last call
-  news(sheet) { const L = sheet.split('\n'), out = L.filter((x) => !this.seen.has(x)); this.seen = new Set(L); return out; }
+  news(sheet) { const key = (x) => (/^(Traffic near|Runway \d|Landing order|Waiting)/.test(x) ? x.replace(/\d+(\.\d+)? ?(m|km|miles|min)\b/g, '') : x), L = sheet.split('\n'), out = L.filter((x) => !this.seen.has(key(x))); this.seen = new Set(L.map(key)); return out; }
   async think(text, sheet, { timeout = 25000, ground = true, onText = null, log = [], tail = '', again = false, know = [] } = {}) {
     if (this.priming) await this.priming.catch(() => {}); if (this.size > 3600) { this.h = [...PRE]; this.size = 0; this.at = 0; this.seen = new Set(); if (this.facts.length) this.given.push('Earlier the pilot told you: ' + this.facts.join('; ')); }
     // what was said since his last answer that he has not got: the calls he made himself, and yours that needed no thinking about; all of it after a fresh start
@@ -259,7 +260,7 @@ export class AtcMind {
     if (/^(ok |okay |and |alright )*(roger|wilco|copy|copied|understood|will do|standing by|affirm|affirmative)( that| sir)?( [a-z]+ \d+)?( thanks| thank you)?$/.test(t)) return null;   // nothing to answer
     if (/^(ok |okay |and )*(roger|wilco|copy|copied)\b/.test(t) && t.split(' ').length < 22 && !/\b(what|why|when|where|who|how|request|can|could|want|need|like|ready (for|to)|problem|passenger|fuel|sick|please)\b/.test(t)) return null;
     if (/^holding position\b/.test(t)) return null;
-    const done = this.wants(text, t, stn, brain, x, getCtx), know = facts(t, brain, stn, x); if (done.length) return { say: this.join(done, cs), know };
+    const done = this.wants(text, t, stn, brain, x, getCtx), know = facts(t, brain, stn, x).map((q) => digits(q)); if (/\brunways?\b/.test(t) && brain.f.phase !== 'departed') know.push(this.runways(brain, x)); if (done.length) return { say: this.join(done, cs), know };
     const log = brain.f.mem?.log || [], old = this.recent(brain); if (log.length) log.at(-1).ai = true; this.note(text); const screen = this.sheet(brain, stn, x), known = [screen, text, ...know, ...log.map((e) => e.text), brain.f.cs.display].map(digits).join('\n');
     for (let k = 0; k < 2; k++) {
       // each sentence goes on the air as soon as it is finished and found safe, while he thinks of the next

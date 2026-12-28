@@ -18477,6 +18477,7 @@ class MLCEngine {
             // triggered outside of `reload()`. TODO: does this cause unexpected behavior?
             let deviceLostInReload = false;
             gpuDetectOutput.device.lost.then((info) => {
+                if (info.reason !== 'destroyed') globalThis.__lost = `${info.reason}: ${info.message}`; // (A320neo cockpit: mindWorker.js says why and starts again)
                 if (this.deviceLostIsError) {
                     log.error(`Device was lost. This can happen due to insufficient memory or other GPU constraints. ` +
                         `Detailed error: ${info}. Please try to reload WebLLM with a less resource-intensive model.`);
