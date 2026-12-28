@@ -631,7 +631,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-j';
+const BUILD = '28-Dec-k';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);

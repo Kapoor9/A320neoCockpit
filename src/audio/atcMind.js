@@ -106,7 +106,7 @@ export class AtcMind {
   // models of earlier versions are deleted from this computer
   async tidy() { try { const c = await caches.open('webllm/model'); for (const k of await c.keys()) if (/Qwen3\.5-2B|gemma-2-2b/.test(k.url)) await c.delete(k); } catch { /* nothing to tidy */ } }
   // the Advanced brain, answering so slowly that a radio call drags: back to Standard (atcPilot.js)
-  get tooSlow() { const L = this.lag || []; return this.brainK === 'advanced' && L.length > 3 && [...L].sort((a, b) => a - b)[L.length >> 1] > 5500; }
+  get tooSlow() { const L = this.lag || []; return this.brainK === 'advanced' && L.length > 5 && [...L].sort((a, b) => a - b)[L.length >> 1] > 5000; }
   unload() { this.w?.terminate(); this.w = null; this.ready = null; this.state = 'off'; for (const j of this.jobs.values()) j.rej(new Error('switched off')); this.jobs.clear(); this.last = Promise.resolve(); }
   // one thing at a time
   chat(messages, max, onText) { const r = this.last.then(async () => { this.thinking = true; try { return await this.job({ op: 'chat', messages, max, chunk: this.state === 'warming' ? 512 : 256, ...(this.brainK === 'advanced' ? { think: false } : {}) }, (m) => onText?.(m.text)); } finally { this.thinking = false; } }); this.last = r.catch(() => {}); return r; }
@@ -153,7 +153,7 @@ export class AtcMind {
     const all = !this.at, R = log.slice(0, -1).filter((e) => e.n > this.at && (all || !e.ai)).slice(-16).map((e) => `${e.who} (${e.stn}): ${e.text}`); this.at = log.at(-1)?.n || this.at;
     const N = [...this.news(sheet), ...(R.length ? ['RADIO LOG', ...R] : []), ...this.given.splice(0)], u = { role: 'user', content: (N.length ? 'SCREEN\n' + N.join('\n') + '\n' : '') + (know.length ? 'FACTS\n' + know.join('\n') + '\n' : '') + (again ? '' : text ? 'PILOT: ' + text : 'Call him now.') + tail }, t0 = performance.now(); let T = null; const late = new Promise((_, rej) => { T = setTimeout(() => { this.w?.postMessage({ op: 'stop' }); rej(new Error('too slow')); }, timeout); });
     try {
-      const r = await Promise.race([this.chat([...this.h, u], tail ? 100 : 70, onText), late]), raw = tidy(r.out); this.h.push(u, { role: 'assistant', content: r.raw }); this.size += (u.content.length + String(r.raw).length) / 3.7 + 12; this.first = r.first; this.kept = r.kept; this.stale = false; const ms = performance.now() - t0; this.rate = r.rate; (this.lag ||= []).push(ms); if (this.lag.length > 6) this.lag.shift();
+      const r = await Promise.race([this.chat([...this.h, u], tail ? 100 : 70, onText), late]), raw = tidy(r.out); this.h.push(u, { role: 'assistant', content: r.raw }); this.size += (u.content.length + String(r.raw).length) / 3.7 + 12; this.first = r.first; this.kept = r.kept; this.stale = false; const ms = performance.now() - t0; this.rate = r.rate; (this.lag ||= []).push(r.first || ms); if (this.lag.length > 6) this.lag.shift();
       if (raw[0] !== '#') return { actions: [], reply: /[.!?]$/.test(raw) ? raw : raw.replace(/([.!?])[^.!?]*$/, '$1'), ms };
       return { actions: raw.slice(1).split(/\s*\+\s*#?/).map((q) => { const i = q.indexOf(' '); return i < 0 ? { do: q } : { do: q.slice(0, i), arg: q.slice(i + 1).trim() }; }).filter((q) => DO[q.do] && ground !== AIR.includes(q.do)).map((q) => this.fix(q, text)), reply: '', ms };
     } catch (e) { this.stale = true; throw e; } finally { clearTimeout(T); }
