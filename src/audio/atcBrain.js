@@ -226,6 +226,9 @@ export const BANK = {
   goAroundCmd: [(v) => `${v.cs}, go around, I say again, go around, ${v.why}. Fly runway heading, climb and maintain ${v.alt}.`],
   goAroundAck: [(v) => `${v.cs}, roger, going around, fly runway heading, climb and maintain ${v.alt}, contact ${APP} ${v.depf}.`],
   vacate: [(v) => `${v.cs}, welcome to ${PLACE.city}, vacate when able, then contact Ground ${v.gnd}.`, (v) => `${v.cs}, take the next exit, contact Ground ${v.gnd} when vacated.`],
+  exitAt: [(v) => `${v.cs}, ${v.verb} ${v.dir} ${v.x} when able.`, (v) => `${v.cs}, welcome to ${PLACE.city}, ${v.verb} ${v.dir} ${v.x}.`],
+  exitNext: [(v) => `${v.cs}, no problem, take the next ${v.dir}, ${v.x}.`, (v) => `${v.cs}, roger, continue, ${v.verb} ${v.dir} ${v.x}.`],
+  offRwy: [(v) => `${v.cs}, contact Ground ${v.gnd} when clear of the runway.`, (v) => `${v.cs}, Ground ${v.gnd} when vacated, ${v.bye}.`],
   badLanding: [(v) => `${v.cs}, you landed without clearance. Vacate the runway and contact Ground ${v.gnd}.`],
   radar: [(v) => `${v.cs}, ${v.stn}, radar contact, climb and maintain ${v.alt}.`, (v) => `${v.cs}, ${v.stn}, identified, passing ${v.at}, climb and maintain ${v.alt}.`],
   radarIn: [(v) => `${v.cs}, ${v.stn}, radar contact, ${v.mi} ${v.dir} of the field at ${v.at}, say intentions.`],
@@ -540,7 +543,7 @@ export class AtcBrain {
       case 'holdShort': return `hold short of runway ${r}`;
       case 'taxi': case 'handoff': case 'tower': return f.rt ? `you are cleared to taxi to runway ${r}${rt}` : `expect runway ${r}`;
       case 'taxiIn': return `you are cleared to taxi to ${f.stand}${rt}`;
-      case 'landed': return 'vacate the runway and contact Ground';
+      case 'landed': return f.plan?.exit?.name ? `exit ${f.plan.exit.dir} on ${twy(f.plan.exit.name)}, then contact Ground` : 'vacate the runway and contact Ground';
       case 'departed': return f.req ? `your request for the approach${f.req.rwy ? ` runway ${rwy(f.req.rwy)}` : ''} is noted` + (f.up ? `, maintain ${lvl(f.up)}` : '') : f.up ? `maintain ${lvl(f.up)}, own navigation` : 'no instructions, own navigation';
       default: return f.pushOk ? `push back approved, facing ${f.face}` : f.clr ? `you are cleared to ${S(f.dest)}, squawk ${dig(f.sq)}, call for push back` : 'no clearance given yet';
     }
@@ -564,6 +567,7 @@ export class AtcBrain {
     if (!x.thrustTO) f.stopCalled = false;
     if (f.wantPush && once('pushLook', 3000)) { if (!c.pushBlock()) { f.wantPush = false; return { stn: 'ground', ...this.approvePush() }; } }
 
+    const xs = this.arrPlan(x, gs, now); if (xs) return say('tower', xs, { x: twy(f.plan.exit.name), dir: f.plan.exit.dir, verb: US ? 'exit' : 'vacate' });
     if (x.onGround) {
       const on = this.onRwy();
       // onto a runway nobody cleared you for
@@ -601,7 +605,7 @@ export class AtcBrain {
       }
       if (f.phase === 'takeoff') { if (!x.thrustTO && gs < 5 && on && now - f.tkoT > 45000 && once('roll', 60000)) return say('tower', 'roll'); }
       // you have landed
-      if (['land', 'final', 'vector'].includes(f.phase) && f.air) { if (gs < 34) { const bad = f.phase !== 'land'; f.phase = 'landed'; f.air = false; f.rt = null; this.expect('freq', [['frequency', PLACE.freq.ground, `\\b${PLACE.freq.ground.replace('.', '\\.?')}|\\bground\\b`, false]]); return say('tower', bad ? 'badLanding' : 'vacate'); } }
+      if (['land', 'final', 'vector'].includes(f.phase) && f.air) { if (gs < 34) { const bad = f.phase !== 'land'; f.phase = 'landed'; f.air = false; f.rt = null; this.expect('freq', [['frequency', PLACE.freq.ground, `\\b${PLACE.freq.ground.replace('.', '\\.?')}|\\bground\\b`, false]]); return say('tower', bad ? 'badLanding' : f.plan?.exit?.name ? 'offRwy' : 'vacate'); } }
       if (['landed', 'rejected'].includes(f.phase) && f.res && !this.onRwy(25)) f.res = null;
       return null;
     }
@@ -642,6 +646,21 @@ export class AtcBrain {
     if (f.phase === 'final' && f.stn === 'tower' && once('look', 2500)) { const L = this.landing(); if (D < 12500 && D > 0 && L.ok) return { stn: 'tower', ...this.clearLand() }; if (D < 900 && D > 0 && !L.ok) { again(); return say('tower', 'goAroundCmd', { why: L.why, alt: lvl(LOW + 1000) }); } }
     if (f.phase === 'land') { const u = c.user(this.R(), 0); if (u && D < 1500 && D > 150) { again(); return say('tower', 'goAroundCmd', { why: c.reason(u, f.rwy), alt: lvl(LOW + 1000) }); } }
     return null;
+  }
+  // coming in: your gate, the exit that suits you and the way between them, known before you land (the airport map shows it: f.plan)
+  // and kept up to date while you slow down. -> what Tower should say about the exit now, if anything
+  arrPlan(x, gs, now) {
+    const f = this.f, land = ['inbound', 'final', 'land', 'landed'].includes(f.phase) || (f.phase === 'vector' && f.arr), end = f.arr || f.rwy;
+    if (!land || !end) { if (f.plan) f.plan = f.gate = null; return null; }
+    if (!x.onGround) {
+      f.exitT = 0; f.exitOn = null; if (f.plan && f.plan.key === end + OWN_STAND && now - f.planT < 30000) return null; f.planT = now;
+      const E = runwayEnd(end); f.plan = this.ctl.exitPlan(end, E.r.P(E.sThr + E.dir * 420, 0), 68); f.gate = this.gen.stand(OWN_STAND); if (f.plan) { f.plan.key = end + OWN_STAND; f.plan.end = null; f.plan.rwy = end; } return null;
+    }
+    const on = this.onRwy(); if (!on || gs < 3 || gs > 125 || now - (f.planT || 0) < 1000) return null; f.planT = now;
+    const E = runwayEnd(end); if (on.r !== E.r || Math.abs(angDiff(x.hdg, E.hdg)) > 25) return null;   // turning off already
+    const old = f.exitOn, left = old ? (old.s - on.r.S(x.p)[0]) * E.dir : 0, v = gs * 0.514; if (old && left > Math.max(0, (v * v - 400) / 4.4)) return null;   // still good
+    const p = this.ctl.exitPlan(end, x.p, v); if (!p?.exit?.name || (old && p.exit.name === old.name)) return null;
+    p.key = end + OWN_STAND; p.rwy = end; f.plan = p; f.exitOn = p.exit; if (old && now - f.exitT < 5000) return null; f.exitT = now; return old ? 'exitNext' : 'exitAt';
   }
   approvePush() {
     const f = this.f; f.face = pushFace(OWN_STAND, f.rwy); f.pushOk = true; f.startup = true; f.phase = 'push'; this.expect('push', [['direction', f.face, `\\b${f.face}\\b|\\b${OPP[f.face]}\\b|\\bpush`, false]]);

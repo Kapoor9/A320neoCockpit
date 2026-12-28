@@ -631,7 +631,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-r';
+const BUILD = '28-Dec-s';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
@@ -672,7 +672,7 @@ function diagFrame(now) {
     const fx = [['ambient occlusion', () => gtao && (gtao.enabled = true)], ['bloom', () => bloom && (bloom.enabled = true)], ['lens and air effects', () => airPass && (airPass.enabled = true)], ['colour grade', () => gradePass && (gradePass.enabled = true)]];
     for (const p of [gtao, bloom, airPass, gradePass]) if (p) p.enabled = false;
     diag.steps.push(['cockpit and sky only', () => {}], ...fx, ['world shadows', () => (diag.shadows = true)]);
-    kids.forEach((o, k) => diag.steps.push([`world: ${o.name || o.type + ' ' + k} (${o.children.length} parts)`, () => { diag.hidden.delete(o); o.visible = diag.init.get(o); }]));
+    kids.forEach((o, k) => diag.steps.push([`world: ${o.name || o.type + ' ' + k} (${o.children.length} parts)`, () => { diag.hidden.delete(o); o.visible = o === world.photo.holder ? world.photoOn : diag.init.get(o); }]));
     diag.steps.push(['everything on', () => {}]);
   }
   for (const o of diag.hidden) o.visible = false;

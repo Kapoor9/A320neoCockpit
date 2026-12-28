@@ -132,7 +132,7 @@ const FRAG_BODY = /* glsl */`
   vec3 moon = base * photoGain * vec3(0.06, 0.068, 0.09), col; float cs = cloudShadowAt(vTW, sunDir, time, cloudSh);
   if (citySun > 0.5) col = night < 0.995 ? mix(cityDay(base, vTW, cs), moon, night) : moon;   // real daylight (cityLight.js)
   else col = mix(base * photoGain * min(photoLight, vec3(1.6)), moon, night) * mix(0.62, 1.0, cs);
-  col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
+  col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, citySun > 0.5 ? 0.90 : 1.12);
   if (night > 0.01) col += cityLights(base, vTW) * night;
   // the photos already carry some of their own haze: the physical aerial perspective at 60%, plus the old dark haze
   // with the city's orange glow in it at night

@@ -36,20 +36,23 @@ export class TaxiMap {
     addEventListener('keydown', (e) => { if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)) return; if (e.key.toLowerCase() === 't') this.toggle(); });
     addEventListener('resize', () => this.size()); this.size(); setInterval(() => { try { this.step(); } catch (e) { if (!this.bad) { this.bad = true; console.warn('taxi map', e); } } }, 150);
   }
-  toggle(on = !(this.want && this.shown)) { this.want = on; if (on && !this.ground) this.force = true; if (!on) this.force = false; try { localStorage.setItem('a320tmap', on ? '' : 'off'); } catch { /* no storage */ } this.step(); }
+  toggle(on = !(this.want && this.shown)) { this.want = on; if (!on) this.auto = false; if (on && !this.ground) this.force = true; if (!on) this.force = false; try { localStorage.setItem('a320tmap', on ? '' : 'off'); } catch { /* no storage */ } this.step(); }
   size() { const u = DPR(), W = Math.round((this.big ? Math.min(860, innerWidth - 32) : innerWidth <= 600 ? 228 : 298) * u), H = Math.round(this.big ? Math.min(W * 0.66, (innerHeight - 330) * u) : 230 * u); this.cv.width = W; this.cv.height = Math.max(120, H); }
   base(e, n, w) { return Guide.prototype.base.call(this, e, n, w); }
   ribbon() { this.me = { car: true }; Guide.prototype.ribbon.call(this); if (this.mesh) this.mesh.visible = this.line && !!this.path; }
 
   step() {
     const p = this.w.pose, h = p.hdg * D; this.ground = !this.own || !!this.own.fm.info().onGround; if (this.ground) this.force = false;
-    const on = this.want && (this.ground || !!this.force); if (on !== this.shown) { this.shown = on; this.el.classList.toggle('on', on); }
-    if (this.apt !== APT) { this.apt = APT; this.paths = null; this.pic = null; this.rid = null; }
+    if (this.apt !== APT) { this.apt = APT; this.auto = this.air = false; this.paths = null; this.pic = null; this.rid = null; }
     // the cleared route, as the controller has it
-    const B = this.atc?.brain, f = B?.f, R = this.ground && f?.rt?.pts && ['taxi', 'handoff', 'tower', 'holdShort', 'taxiIn', 'push'].includes(f.phase) ? f.rt : null;
+    const B = this.atc?.brain, f = B?.f; let R = this.ground && f?.rt?.pts && ['taxi', 'handoff', 'tower', 'holdShort', 'taxiIn', 'push'].includes(f.phase) ? f.rt : null;
+    // coming in: the exit and the way to your gate, as the controllers have planned it (f.plan); the map opens on the approach
+    const pl = !R && f?.plan?.pts && (this.ground ? f.phase !== 'vector' : ['inbound', 'final', 'land'].includes(f.phase)) ? f.plan : null; this.plan = pl; if (pl) R = pl;
+    { const air = !!pl && !this.ground; if (air !== this.air) { this.air = air; this.auto = air; } }
+    const on = this.want && (this.ground || !!this.force || !!this.auto); if (on !== this.shown) { this.shown = on; this.el.classList.toggle('on', on); }
     if ((R?.id ?? null) !== this.rid) { this.rid = R?.id ?? null; this.P = R && new Path(R.pts); this.s = 0; this.path = R && R.pts.map((q, i) => [q[0], q[1], this.P.cum[i]]); this.ribbon();
       this.mine = new Set(); if (R) for (const E of NET.edges) { if (!E.name) continue; const q = E.pts[E.pts.length >> 1], o = this.P.at(this.P.nearest(q)); if (Math.hypot(o[0] - q[0], o[1] - q[1]) < 8) this.mine.add(E.id); } }
-    this.R = R; const m = (this.m = [p.e - Math.sin(h) * 8, p.n - Math.cos(h) * 8]);
+    this.R = R; const m = (this.m = [p.e - Math.sin(h) * 8, p.n - Math.cos(h) * 8]); this.at = null; if (this.air) { const q = R.pts, i = Math.min(q.length - 1, 1), e = [(q[0][0] + q[q.length - 1][0]) / 2, (q[0][1] + q[q.length - 1][1]) / 2]; this.at = { m: e, hdg: (Math.atan2(q[i][0] - q[0][0], q[i][1] - q[0][1]) / D + 360) % 360, span: clamp(Math.max(...q.map((o) => Math.hypot(o[0] - e[0], o[1] - e[1]))) * 2.5, 900, 6000) }; }
     if (R) { this.s = this.P.nearest(m); const a = this.P.at(this.s); this.off = Math.hypot(a[0] - m[0], a[1] - m[1]); }
     if (this.mesh) { this.mesh.visible = this.line && !!R; this.mesh.material.uniforms.s0.value = this.s || 0; }
     if (!on) return; this.words(f, B); this.draw();
@@ -57,7 +60,8 @@ export class TaxiMap {
   words(f, B) {
     const R = this.R, s = this.s; let ic = 'here', b, i, cl = '';
     const here = plain(Control.prototype.whereAmI(this.m)), Here = 'You are on ' + here;
-    if (!R) { b = this.ground ? Here : 'Airport map'; i = f?.taxiOk || !this.ground ? '' : 'Your route appears here when Ground clears you to taxi'; }
+    if (this.plan && R.exit && (this.air || s < 5 || Control.prototype.whereAmI(this.m).startsWith('runway'))) { const x = R.exit, l = this.air ? 0 : R.steps[0]?.s - s; ic = x.dir; b = `Exit ${x.dir}${x.name ? ' on ' + x.name : ''}` + (l > 30 ? ` in ${far(l)}` : ''); i = `${this.air ? `Landing ${R.rwy}. ` : ''}${plain(f.gate || '')}`.replace(/(^|\. )(gate|stand)/, (q) => q.replace(/[gs]/, (z) => z.toUpperCase())); }
+    else if (!R) { b = this.ground ? Here : 'Airport map'; i = f?.taxiOk || !this.ground ? '' : 'Your route appears here when Ground clears you to taxi'; }
     else {
       const x = R.cross.find((k) => !k.done && k.clear > s), end = R.end ? R.holdS - s : R.len - s, t = R.steps.find((q) => q.s > s + 12 && q.dir !== 'straight ahead'), wait = f.phase === 'holdShort';
       i = Here.replace('You are on', 'On');
@@ -73,7 +77,7 @@ export class TaxiMap {
   }
 
   draw() {
-    if (!this.m) return; const { c, cv, big } = this, W = cv.width, H = cv.height, u = DPR(), p = this.w.pose, w = big ? this.span * 3.4 : this.span, z = W / w, rot = big ? 0 : -p.hdg * D, cy = big ? H / 2 : H * 0.68; let [e, n] = this.m;
+    if (!this.m) return; const { c, cv, big } = this, W = cv.width, H = cv.height, u = DPR(), p = this.w.pose, at = this.at, sp = at ? at.span : this.span, w = big ? sp * 1.7 * (at ? 1 : 2) : sp, z = W / w, rot = big ? 0 : -(at ? at.hdg : p.hdg) * D, cy = big || at ? H / 2 : H * 0.68; let [e, n] = at ? at.m : this.m;
     if (big && this.path) { const x = this.path.map((q) => q[0]), y = this.path.map((q) => q[1]), ce = (Math.min(...x) + Math.max(...x)) / 2, cn = (Math.min(...y) + Math.max(...y)) / 2; if (Math.abs(ce - e) < w * 0.42 && Math.abs(cn - n) < (w * H) / W * 0.42) { e = ce; n = cn; } }
     const B = this.base(e, n, w), k = z / B.z; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#121b22'; c.fillRect(0, 0, W, H); c.translate(W / 2, cy); c.rotate(rot); c.save(); c.scale(k, k); c.drawImage(B.cv, (B.e - e) * B.z - B.px / 2, -(B.n - n) * B.z - B.px / 2); c.restore();
     const X = (a, b) => [(a - e) * z, -(b - n) * z], shape = (a, b, h, col, l, min) => { const [x, y] = X(a, b); c.save(); c.translate(x, y); c.rotate(h * D); const s = Math.max(l * z, min * u) / 36; c.scale(s, s); c.fillStyle = col; c.beginPath(); for (const q of PLANE) c.lineTo(q[0], q[1]); c.fill(); c.restore(); };

@@ -139,6 +139,7 @@ export class AtcMind {
     else if (f.dest) L.push(`Destination: ${f.dest}`);
     L.push('Now: ' + P(brain.nowFull()));
     if (['vector', 'inbound', 'final', 'land'].includes(f.phase)) { const q = brain.seq(), run = f.phase === 'vector' ? brain.vector().run : brain.final().D; L.push(`Landing order: number ${q.n}${q.a ? ` behind ${P(c.who(q.a))}` : ''}, ${Math.max(0, run / NM).toFixed(0)} miles to touchdown`); }
+    if (f.plan?.exit) L.push(`His gate: ${P(f.gate || '')}. Exit planned: ${f.plan.exit.name ? f.plan.exit.dir + ' on ' + f.plan.exit.name : 'first able'}, then Ground gives the taxi route`);
     const a = f.rt && x.onGround ? brain.along() : null;
     if (a) { const n = f.rt.steps?.find((q) => q.s > a.s + 15), k = f.rt.cross.find((q) => !q.done); if (n) L.push(`Next turn: ${n.dir} on ${n.name} in ${m10(n.s - a.s)}`); if (k) L.push(`Runway ${k.end} on the way: ${k.ok ? 'may cross' : 'hold short'}`); }
     let r = null; try { r = brain.reasonNow(); } catch { /* nothing to wait for */ } if (r) L.push(`Waiting because: ${P(r.why)}, number ${r.n}, about ${Math.max(1, Math.round(r.sec / 60))} min`);

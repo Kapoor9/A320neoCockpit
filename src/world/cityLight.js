@@ -42,7 +42,7 @@ vec3 cityDay(vec3 base, vec3 wp, float cs){
   vec3 soft = base;
   #ifdef USE_MAP
     vec3 b1 = texture2D(map, vMapUv, 2.0).rgb; soft = texture2D(map, vMapUv, 4.5).rgb;
-    base = clamp(base + (base - b1) * 0.6 * near, base * 0.55, base * 1.7);
+    base = clamp(base + (base - b1) * 0.28 * near, base * 0.55, base * 1.7);
   #endif
   const vec3 LW = vec3(0.3, 0.59, 0.11); float lum = dot(base, LW), la = dot(soft, LW);
   float veg = smoothstep(0.004, 0.03, base.g - max(base.r, base.b) * 0.98);
@@ -50,10 +50,10 @@ vec3 cityDay(vec3 base, vec3 wp, float cs){
   float up = smoothstep(0.72, 0.90, fn.y), wall = 1.0 - smoothstep(0.22, 0.45, abs(fn.y));
   vec3 n = normalize(mix(vec3(fn.x, fn.y * (1.0 - wall), fn.z), vec3(0.0, 1.0, 0.0), max(up, veg * 0.45)));
   // the shadows in the pictures: raised towards what lies round them, the deepest blacks opened up
-  base *= mix(pow(clamp(la / max(lum, 0.004), 1.0, 4.0), 0.42), 1.0, veg * 0.7) * (1.0 + 0.55 * exp(-lum * 16.0));
+  base *= mix(pow(clamp(la / max(lum, 0.004), 1.0, 4.0), 0.30), 1.0, veg * 0.7) * (1.0 + 0.5 * exp(-lum * 16.0)) * 1.22;
   float level = up * (1.0 - veg);
   // water: level, bluish or dark green, and all of one colour
-  float water = up * smoothstep(-0.004, 0.012, base.b - base.r) * (1.0 - smoothstep(0.10, 0.20, la)) * (1.0 - smoothstep(0.012, 0.04, abs(lum - la))) * smoothstep(0.004, 0.02, max(base.b, base.g) - base.r) * (1.0 - smoothstep(6.0, 14.0, wp.y));
+  float water = up * smoothstep(-0.008, 0.002, max(base.g, base.b) - base.r - 0.012 * smoothstep(4000.0, 9000.0, d)) * (1.0 - smoothstep(0.07, 0.13, la)) * (1.0 - smoothstep(0.012, 0.04, abs(lum - la))) * (1.0 - smoothstep(6.0, 14.0, wp.y));
   // grain the pictures are too coarse to hold: asphalt and roofing close by
   if (d < 700.0) { float f = (1.0 - smoothstep(250.0, 700.0, d)); float g = (cnoise(wp.xz * 2.1) - 0.5) * (1.0 - smoothstep(0.15, 0.5, px)) + (cnoise(wp.xz * 0.55) - 0.5) * 0.7 * (1.0 - smoothstep(0.6, 2.0, px)); base *= 1.0 + g * 0.24 * f * up * (1.0 - water); }
   float w = wet * up * (1.0 - 0.8 * veg) * (1.0 - water), pud = 0.0;
@@ -61,6 +61,8 @@ vec3 cityDay(vec3 base, vec3 wp, float cs){
   float direct = cs * (1.0 - 0.85 * ovc), nl = max(dot(n, sunDir), 0.0), sh = nl > 0.0 ? cityShadow(wp, n, d) : 1.0;
   float s = sh * direct;
   vec3 amb = mix(gndCol * 1.15, skyCol, n.y * 0.5 + 0.5) * mix(0.85, 1.0, direct);
+  // the sky's blue is mixed by a city's own walls and streets, and the sunlit ones light the shaded ones across the road
+  amb = mix(amb, vec3(dot(amb, LW)), 0.45) * 1.25 + sunCol * max(sunDir.y, 0.0) * direct * vec3(0.20, 0.19, 0.17) * (1.0 - 0.6 * n.y); amb *= 1.0 + 0.3 * ovc;
   vec3 col = base * (sunCol * nl * s + amb);
   // mirrors
   vec3 rv = reflect(-v, n); float open = 0.4 + 0.6 * max(cs, ovc), nv = max(dot(n, v), 0.0);
