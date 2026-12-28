@@ -348,7 +348,7 @@ export class PhotoScenery {
     // choosing the tiles (thousands of boxes to measure) is work for the processor: 10 times a second is plenty, as the ones
     // all round you are loaded anyway; at once when you zoom or jump
     { const c = this.world.camera, P = this._up ??= { n: 0, fov: 0, p: new THREE.Vector3() }, q = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld), jump = q.distanceToSquared(P.p) > 90000 || Math.abs(c.fov - P.fov) > 4;
-      if (jump || tz - (P.t || 0) > 95) { P.t = tz; P.fov = c.fov; P.p.copy(q); if (jump || !t.root) { P.run = null; t._busy = false; t.update(); } else if (!P.run) { P.run = t.updateParts(); t._busy = true; } }
+      if (jump || tz - (P.t || 0) > 180) { P.t = tz; P.fov = c.fov; P.p.copy(q); if (jump || !t.root) { P.run = null; t._busy = false; t.update(); } else if (!P.run) { P.run = t.updateParts(); t._busy = true; } }
       if (P.run && P.run.next().done) { P.run = null; t._busy = false; } }   // (a fifth of the work in each picture: no hitch)
     const now = performance.now(); if (this.at && now - (this.farT || 0) > 700) { this.farT = now; this._sortFar(); }
     if (this.loaded && now - this.calib.last > (this.calib.done ? 15000 : 1500)) { this.calib.last = now; this.calibrate(); }

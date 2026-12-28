@@ -149,7 +149,7 @@ if (window.__world) window.__cam = controls;   // test hook
 let occluder = null; const NO_OCC = /[?&]noocc\b/.test(location.search);   // occlude.js
 let wipers = null;   // windshield wipers and the water on the glass (wipers.js)
 const AO = { moved: true, age: 1e9, w: 0, h: 0 };   // the contact shadows kept from the last time anything moved
-let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, slowGpu = false;
+let composer = null, gtao = null, bloom = null, airPass = null, gradePass = null, cleanPass = null, slowGpu = false;   // cleanPass: only where the air pass, which does the same as it reads the picture, is off
 if (!LITE) {
   const OFF = (k) => new RegExp('[?&]no' + k + '\\b').test(location.search);   // ?nomsaa ?nogtao ?nobloom ?noair ?noshadow: switch one thing off (to find what a graphics card can't take)
   // Chrome (ANGLE on Metal) on Apple-chip Macs shuts the 3D down in the first second when the multisampled half-float
@@ -172,11 +172,15 @@ if (!LITE) {
     composer.addPass(vp); }
   // the cabin window frame, in its own depth range (world.nearCam): drawn over the view out, never fighting it
   { const np = new Pass(); np.needsSwap = false; np.render = (r, w, read) => { if (!world.cabinView && !world.carIn) return; r.setRenderTarget(np.renderToScreen ? null : read);
-      const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth(); r.render(world.scene, world.nearCam); r.autoClear = ac; world.scene.background = bg; };
+      const bg = world.scene.background; world.scene.background = null; const ac = r.autoClear; r.autoClear = false; r.clearDepth();
+      // only what this pass shows (and the lights): the rest of the world need not be gone through again
+      const S = world.scene, all = S.children, t = performance.now(); if (!np.kids || np.n !== all.length || t - np.t > 500) { np.t = t; np.n = all.length; np.kids = all.filter((o) => { let k = !!o.isLight; if (!k) o.traverse((q) => { if (q.isLight || q.layers.mask & 4) k = true; }); return k; }); }
+      S.children = np.kids; try { r.render(S, world.nearCam); } finally { S.children = all; } r.autoClear = ac; world.scene.background = bg; };
     composer.addPass(np); }
-  { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; if (DEPTH) { const d = cp.render.bind(cp); cp.render = (r, w, read, ...a) => { AO.depth = read.depthTexture; d(r, w, read, ...a); }; } composer.addPass(cp); }
+  { const cp = new RenderPass(scene, camera); cp.clear = false; cp.clearDepth = true; { const d0 = cp.render.bind(cp); cp.render = (...a) => { if (scene.visible) d0(...a); }; }   // (at a window seat or outside there is no cockpit to draw)
+    if (DEPTH) { const d = cp.render.bind(cp); cp.render = (r, w, read, ...a) => { AO.depth = read.depthTexture; d(r, w, read, ...a); }; } composer.addPass(cp); }
   // a bad pixel (not a number, or infinite) would be smeared into a black square by the bloom and AO passes: zero it
-  composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  composer.addPass(cleanPass = new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = vec4(clamp(c.rgb, 0.0, 64.0), c.a); }' }));
   gtao = new GTAOPass(scene, camera, 1, 1);
   gtao.updateGtaoMaterial({ radius: 0.13, distanceExponent: 1.4, thickness: 0.8, scale: 1.15, samples: 12 });   // contact shadows in every panel gap and around every control
@@ -203,6 +207,7 @@ if (!LITE) {
       dofOn: { value: 0 }, wq0: { value: new THREE.Vector4() }, wq1: { value: new THREE.Vector4() }, px: { value: new THREE.Vector2(1 / 1280, 1 / 720) } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 sunUV; uniform float aspect, time, hzK, dofOn; uniform vec4 hz0, hz1, wq0, wq1; uniform vec2 hzW, px; varying vec2 vUv;
+      vec3 rd(vec2 p){ vec3 c = texture2D(tDiffuse, p).rgb; return any(isnan(c)) || any(isinf(c)) ? vec3(0.0) : clamp(c, 0.0, 64.0); }   // (a bad pixel would be smeared into a black square by the bloom)
       float edgeD(vec2 a, vec2 b, vec2 p){ vec2 e = b - a; vec2 n = normalize(vec2(e.y, -e.x)); return dot(p - a, n); }
       float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n21(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -214,7 +219,7 @@ if (!LITE) {
           float t0, t1; float m = plume(hz0, hzW.x, t0) * (1.0 - t0) + plume(hz1, hzW.y, t1) * (1.0 - t1);
           if (m > 0.0) { vec2 q = uv * vec2(aspect, 1.0) * 180.0; uv += (vec2(n21(q + vec2(0.0, time * 9.0)), n21(q + vec2(5.2, time * 11.0))) - 0.5) * 0.0045 * m * hzK; }
         }
-        vec3 c = texture2D(tDiffuse, uv).rgb;
+        vec3 c = rd(uv);
         // window seat: your eye focuses on the view outside, so the frame and the wall inches away go soft (depth
         // of field), sharp again inside the window opening (projected each frame)
         if (dofOn > 0.5) {
@@ -223,18 +228,18 @@ if (!LITE) {
           float inside = min(min(s1 * sg, s2 * sg), min(s3 * sg, s4 * sg));
           float k = 1.0 - smoothstep(-0.01, 0.025, inside);
           if (k > 0.0) { vec3 acc = vec3(0.0); float r = 3.5 * k;
-            for (int i = 0; i < 12; i++) { float a = float(i) * 2.39996, rr = sqrt((float(i) + 0.5) / 12.0) * r; acc += texture2D(tDiffuse, uv + vec2(cos(a), sin(a)) * rr * px).rgb; }
+            for (int i = 0; i < 12; i++) { float a = float(i) * 2.39996, rr = sqrt((float(i) + 0.5) / 12.0) * r; acc += rd(uv + vec2(cos(a), sin(a)) * rr * px); }
             c = mix(c, acc / 12.0, k); }
         }
         if (sunUV.z > 0.0) {
           // light shafts: the bright sky streaming past whatever stands in front of it (cockpit posts, clouds, the
           // tail), smeared towards the sun - the beams you see in haze at a low sun
           { vec2 st = (sunUV.xy - vUv) / 24.0; vec2 sp2 = vUv; float acc = 0.0, wgt = 1.0;
-            for (int i = 0; i < 24; i++) { sp2 += st; float l = dot(texture2D(tDiffuse, sp2).rgb, vec3(0.2126, 0.7152, 0.0722)); acc += max(l - 1.1, 0.0) * wgt; wgt *= 0.95; }
+            for (int i = 0; i < 24; i++) { sp2 += st; float l = dot(rd(sp2), vec3(0.2126, 0.7152, 0.0722)); acc += max(l - 1.1, 0.0) * wgt; wgt *= 0.95; }
             float fall = exp(-length((vUv - sunUV.xy) * vec2(aspect, 1.0)) * 2.2);
             c += vec3(1.0, 0.86, 0.66) * acc / 24.0 * 0.22 * fall * sunUV.z; }
           vec2 sp = sunUV.xy; float vis = 0.0;
-          for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i % 3) - 1.0, float(i / 3) - 0.5) * 0.004; vis += smoothstep(6.0, 20.0, dot(texture2D(tDiffuse, sp + o).rgb, vec3(0.33))); }
+          for (int i = 0; i < 5; i++) { vec2 o = vec2(float(i % 3) - 1.0, float(i / 3) - 0.5) * 0.004; vis += smoothstep(6.0, 20.0, dot(rd(sp + o), vec3(0.33))); }
           vis = vis / 5.0 * sunUV.z;
           if (vis > 0.0) {
             vec2 d = (vUv - sp) * vec2(aspect, 1.0); float r = length(d), an = atan(d.y, d.x);
@@ -473,7 +478,7 @@ const contentChanged = () => { dirty = Math.max(dirty, 1); };
 let dynScale = 1, dynT = 0, dynUp = 0, dynCap = 1, dynCapT = 0;   // dynamic resolution (see the render loop)
 const setQuality = (full) => {
   const pr = Math.round((full ? DPR_FULL : DPR_MOVE) * dynScale * 100) / 100; if (renderer.getPixelRatio() !== pr) { renderer.setPixelRatio(pr); resize(); }
-  const fx = full && QUALITY[qName].fx; if (gtao) gtao.enabled = fx && !slowGpu; if (bloom) bloom.enabled = fx; if (airPass) airPass.enabled = fx;
+  const fx = full && QUALITY[qName].fx; if (gtao) gtao.enabled = fx && !slowGpu; if (bloom) bloom.enabled = fx; if (airPass) airPass.enabled = fx; if (cleanPass) cleanPass.enabled = !fx;
   world.setQuality(qName);
 };
 { const b = document.createElement('button'); const label = () => (b.textContent = 'Quality: ' + qName[0].toUpperCase() + qName.slice(1));
@@ -633,7 +638,7 @@ applyPreset(sim, systems, 'cold');
 if (!window.__boot) setTimeout(preloadVoice, 20000);   // (after the graphics have settled: on later visits the voice comes from the browser's storage at once)   // the radio voice loads in the background from the start, so it is ready when the batteries go on
 Object.assign(window.cockpit, { sim, systems, interaction, own, preset: (n) => applyPreset(sim, systems, n) });
 window.cockpit.drone = drone; window.cockpit.frameMs = () => frameMs; window.cockpit.start = () => (diag ? { i: diag.i + 1, n: diag.steps.length, done: !!diag.done } : null);   // for the loading screen (home.js)
-const BUILD = '28-Dec-v';
+const BUILD = '28-Dec-w';
 { const st = document.getElementById('state') || bar;
   const checklist = new Checklist(sim, systems, controls);
   const cl = document.createElement('button'); cl.textContent = 'Checklist'; cl.title = 'A320 normal checklist and start-up procedure'; cl.onclick = () => checklist.toggle(); st.appendChild(cl);
