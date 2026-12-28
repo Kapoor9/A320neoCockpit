@@ -18,7 +18,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 
 const CSS = `
 #home,#loading{--sf:#17212a;--sf2:#212e39;--sf3:#2b3b48;--ln:#34444f;--tx:#e8eef1;--tx2:#9db0bb;--cy:#35c8f5;--gn:#46dd80;--am:#ffb22e;--ui:"B612",system-ui,sans-serif;--mono:"B612 Mono",monospace}
-#home{position:fixed;inset:0;z-index:70;background:#10181f;color:var(--tx);font:14px/1.45 var(--ui);display:grid;grid-template:56px minmax(0,1fr)/300px minmax(0,1fr) 340px;transition:opacity .35s}
+#home{color-scheme:dark;scrollbar-color:#34444f transparent;position:fixed;inset:0;z-index:70;background:#10181f;color:var(--tx);font:14px/1.45 var(--ui);display:grid;grid-template:56px minmax(0,1fr)/300px minmax(0,1fr) 340px;transition:opacity .35s}
 #home.gone{opacity:0;pointer-events:none}
 #home *{box-sizing:border-box}#home button,#home select,#home input{font:inherit;color:inherit}
 #home button{border:0;background:none;padding:0;cursor:pointer;text-align:left}#home :is(button,select,input,canvas):focus-visible{outline:2px solid var(--cy);outline-offset:2px}
