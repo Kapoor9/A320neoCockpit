@@ -10,6 +10,7 @@ import { U, CLOUD_SH_GLSL } from './shade.js';
 import { ATMO_GLSL } from './atmosphere.js';
 import { airfieldMask } from './airfieldMask.js';
 import { NL, NL_GLSL } from './nightLights.js';
+import { CITY_GLSL, CITY_SUN, PHOTO_LAYER, cityDepth, cityUniforms } from './cityLight.js';
 
 // Cesium ion token for kapoor9.github.io only, read-only. A token pasted in the settings box replaces it.
 const DEFAULT_TOKEN = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub25jZSI6ImhqSm1qWTIxTS1VWVlKS28iLCJqdGkiOiJlNzY3MmQxOC00N2UzLTRiYWUtOTIyNC1jNmM4Zjc5NzRhYzEiLCJpZCI6NTY3ODMzLCJzdWIiOiJhYWthcnNoX2thcG9vcjkiLCJpc3MiOiJodHRwczovL2FwaS5jZXNpdW0uY29tIiwiYXVkIjoiQTMyMENvY2twaXQiLCJpYXQiOjE3OTcxNzAxNTJ9.vPjIP31kU9jdhTausSrJ_hZOXD05fNWHRQztBE0I6c4';
@@ -110,7 +111,8 @@ vec3 cityLights(vec3 base, vec3 wp){
     }
   }
   return e;
-}`;
+}
+${CITY_GLSL}`;
 const FRAG_BODY = /* glsl */`
 // inside the fence the photo mesh's ground goes (our own graded airfield is under it); its buildings stay: walls
 // (steep faces) and anything well above the ground. A dithered edge, so there is no seam line at the fence
@@ -127,7 +129,9 @@ const FRAG_BODY = /* glsl */`
 { vec3 base = gl_FragColor.rgb;
   // the photos' baked sunlight: dimmed under clouds; at night only moonlight and skyglow remain (cool, faint) - enough to
   // make out roofs, streets and blocks, as from a real aircraft on a moonlit night
-  vec3 col = base * photoGain * mix(min(photoLight, vec3(1.6)), vec3(0.06, 0.068, 0.09), night) * mix(0.62, 1.0, cloudShadowAt(vTW, sunDir, time, cloudSh));
+  vec3 moon = base * photoGain * vec3(0.06, 0.068, 0.09), col; float cs = cloudShadowAt(vTW, sunDir, time, cloudSh);
+  if (citySun > 0.5) col = night < 0.995 ? mix(cityDay(base, vTW, cs), moon, night) : moon;   // real daylight (cityLight.js)
+  else col = mix(base * photoGain * min(photoLight, vec3(1.6)), moon, night) * mix(0.62, 1.0, cs);
   col = mix(vec3(dot(col, vec3(0.3, 0.59, 0.11))), col, 1.12);
   if (night > 0.01) col += cityLights(base, vTW) * night;
   // the photos already carry some of their own haze: the physical aerial perspective at 60%, plus the old dark haze
@@ -149,11 +153,12 @@ const matCache = new WeakMap();
 function photoMaterial(src) {
   if (matCache.has(src)) return matCache.get(src);
   if (!MASK.value) MASK.value = airfieldMask();
+  if (src.map) src.map.anisotropy = 8;   // streets seen at a low angle stay sharp
   const m = new THREE.MeshBasicMaterial({ map: src.map || null, color: src.map ? 0xffffff : (src.color || 0x888888), vertexColors: !!src.vertexColors });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: U.fogE, fogH: U.fogH, fogDen: U.fogDen, night: U.night, photoGain: GAIN, ...NL, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time, sunDir: U.sunDir, cMap: U.cMap, cParams: U.cParams, cOn: U.cOn });
+    Object.assign(sh.uniforms, cityUniforms(), { flatMask: MASK, camPos: U.camPos, fogCol: U.fogCol, photoLight: U.photoLight, skyTex: U.skyTex, trTex: U.trTex, sunAz: U.sunAz, camH: U.camH, mieK: U.mieK, fogE: U.fogE, fogH: U.fogH, fogDen: U.fogDen, night: U.night, photoGain: GAIN, ...NL, cityMap: CITY_MAP, cityOn: CITY_ON, cloudSh: U.cloudSh, time: U.time, sunDir: U.sunDir, cMap: U.cMap, cParams: U.cParams, cOn: U.cOn });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD).replace('#include <project_vertex>', VERT_BODY);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_HEAD).replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + FRAG_BODY);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_pars_fragment>', '#include <clipping_planes_pars_fragment>\n' + FRAG_HEAD).replace('#include <opaque_fragment>', '#include <opaque_fragment>\n' + FRAG_BODY);
   };
   m.customProgramCacheKey = () => 'a320-photo';
   matCache.set(src, m); return m;
@@ -188,7 +193,7 @@ export class PhotoScenery {
       // ECEF -> our frame: east = +x, up = +y, north = -z, origin at the airport reference point
       this.lib = lib; this.tiles = tiles; this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0);
       tiles.addEventListener('load-model', ({ scene }) => {
-        scene.traverse((c) => { if (c.material) { c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; } });
+        scene.traverse((c) => { if (c.material) { c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; c.layers.enable(PHOTO_LAYER); } });
         if (++this.loaded === 1) this.set('loading', 'Streaming scenery…');
       });
       tiles.addEventListener('load-error', (e) => { this.errors = (this.errors || 0) + 1; if (this.errors === 6 && !this.loaded) this.fail('Tiles not loading (' + (e?.error?.message || 'network') + ')'); });
@@ -214,6 +219,15 @@ export class PhotoScenery {
   turn(nav, e, n, dy, from) {
     this.probe(); CITY_ON.value = 0; cityAsked = true; this.prevP = null; this.vel = null; this.calib.last = performance.now() + 8000; this.lift = 0; if (!this.tiles) return;
     this.holder.position.y += dy - (geoid(APT) - geoid(from)); this.frameAt(nav.lat, nav.lon, e, n, 0); this.holder.updateMatrixWorld(true);
+  }
+  // the city into a sun shadow map (world.js): only the tiles that lie in it
+  cast(renderer, scene, cam) {
+    if (!this.tiles || !this.holder.visible || !CITY_SUN.value || !MASK.value) return;
+    this.depth ??= cityDepth(MASK, VERT_HEAD, SPAN); const off = [], ov = scene.overrideMaterial, au = scene.matrixWorldAutoUpdate, ac = renderer.autoClear;
+    this.tiles.group.traverse((o) => { if (o.isMesh && !o.frustumCulled) { o.frustumCulled = true; off.push(o); } });   // (the tiles library switches three's own culling off)
+    const mask = cam.layers.mask; cam.layers.set(PHOTO_LAYER); scene.overrideMaterial = this.depth; scene.matrixWorldAutoUpdate = false; renderer.autoClear = false;
+    renderer.render(scene, cam);
+    cam.layers.mask = mask; scene.overrideMaterial = ov; scene.matrixWorldAutoUpdate = au; renderer.autoClear = ac; for (const o of off) o.frustumCulled = false;
   }
   follow(nav, e, n) {
     if (!this.tiles || !this.at) return;

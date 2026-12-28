@@ -51,7 +51,7 @@ class SunShadows {
     const cen = x.multiplyScalar(a).add(y.multiplyScalar(b)).add(z.multiplyScalar(d));
     m.cam.position.copy(cen).addScaledVector(sd, 6000); m.cam.lookAt(cen); m.cam.updateMatrixWorld(); m.cam.matrixWorldInverse.copy(m.cam.matrixWorld).invert();
   }
-  update(renderer, scene, camPos, fwd) {
+  update(renderer, scene, camPos, fwd, photo) {
     const q = this.lastCam ??= new THREE.Vector3(), still = q.distanceToSquared(camPos) < 1e-4; q.copy(camPos);
     if (!this.maps.length || U.night.value > 0.5) { U.shOn.value = 0; return; }
     this.n++;
@@ -64,7 +64,7 @@ class SunShadows {
       if (i === 2 && m.last && m.last.distanceTo(c) < 250 && this.n % 90) return;   // the far map: now and then
       if (i === 1 && m.last && m.last.distanceTo(c) < 30 && this.n % 4) return;     // the middle one: every few frames
       m.last = c.clone(); this.place(m, c);
-      renderer.setRenderTarget(m.rt); renderer.clear(); scene.overrideMaterial = this.depthMat; renderer.render(scene, m.cam);
+      renderer.setRenderTarget(m.rt); renderer.clear(); scene.overrideMaterial = this.depthMat; renderer.render(scene, m.cam); if (i) photo?.cast(renderer, scene, m.cam);
       [U.shMat0, U.shMat1, U.shMat2][i].value.multiplyMatrices(m.cam.projectionMatrix, m.cam.matrixWorldInverse);
     });
     scene.overrideMaterial = ov; renderer.setRenderTarget(prevT); U.shOn.value = 1;
@@ -171,7 +171,7 @@ export class World {
     AF.photoOn.value = on ? 1 : 0;   // our ground and grass stay inside the fence; the photo mesh's lumpy airfield ground is cut away
   }
   // before the frame is drawn: shadow maps for the current view
-  renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize()); }
+  renderShadows(renderer) { if (!this.quality) this.setQuality('high'); const e = this.camera.matrixWorld.elements; this.shadows.update(renderer, this.scene, U.camPos.value, new THREE.Vector3(-e[8], 0, -e[10]).normalize(), this.photo); }
   placeOwn() {
     const p = this.pose; this.ownGear.value = p.gear ?? 1; this.ownModel?.userData.setGear(this.ownGear.value); this.own.position.set(p.e, (p.h || 0) + (p.heave || 0), -p.n);
     this.own.rotation.set(((p.pitch || 0) * Math.PI) / 180, (-p.hdg * Math.PI) / 180, (-(p.roll || 0) * Math.PI) / 180, 'YXZ'); this.own.updateMatrixWorld();

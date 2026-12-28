@@ -3,6 +3,7 @@
 // ids and their handlers) and lays them out; it adds the airport list and the simulation speed.
 // The look is the flight deck's own: B612, the typeface Airbus had drawn for its cockpit screens, and the cockpit's colour
 // code - cyan is what you select, green is what is active, amber wants your attention.
+import { CITY_SUN, setCitySun } from '../world/cityLight.js';
 import { AIRPORTS, APT } from '../world/airport.js';
 import { dist } from '../world/nav.js';
 import { openAtcTest } from './atcTest.js';
@@ -131,7 +132,7 @@ export function makeMenu({ own, drone, simRate, fmap, flyPanel, handover, taxiMa
   { const p = page('ac', 'Aircraft', 'panel'); let g = grid(p); add(g, 'Controls panel', 'gear', () => { open(false); flyPanel.open(true); }, { key: 'K', title: 'Thrust, engines, flaps, gear, brakes and lights' }).classList.add('wide'); take(g, by(/^Checklist/), 'check').addEventListener('click', () => open(false)); take(g, $('wiper-btn'), 'wiper'); take(g, $('ckpt-lt-btn'), 'lamp').classList.add('wide');
     g = grid(p, 'Set the aircraft to'); take(g, by(/^Cold/), 'power', null, 'Cold and dark'); take(g, by(/^Ready/), 'key'); take(g, by(/^Engines/), 'engine').classList.add('wide'); }
   // ---------------------------------------------------------------- settings
-  { const p = page('set', 'Settings', 'gear'); const g = grid(p); for (const [re, ic] of [[/^Sound/, 'sound'], [/^Quality/, 'quality'], [/^Scenery/, 'scenery']]) take(g, by(re), ic)?.classList.add('wide'); add(g, 'Smart ATC', 'sound', () => { open(false); openAtcTest(atc); }, { cls: 'wide' }); const h = document.createElement('h3'); h.textContent = 'Keys'; p.appendChild(h);
+  { const p = page('set', 'Settings', 'gear'); const g = grid(p); for (const [re, ic] of [[/^Sound/, 'sound'], [/^Quality/, 'quality'], [/^Scenery/, 'scenery']]) take(g, by(re), ic)?.classList.add('wide'); add(g, 'Smart ATC', 'sound', () => { open(false); openAtcTest(atc); }, { cls: 'wide' }); { const nm = () => 'City sunlight: ' + (CITY_SUN.value ? 'On' : 'Off'), b = add(g, nm(), 'scenery', () => { setCitySun(!CITY_SUN.value); b.textContent = nm(); }, { cls: 'wide' }); } const h = document.createElement('h3'); h.textContent = 'Keys'; p.appendChild(h);
     const k = say(p, ''); k.innerHTML = 'Q and A thrust, F flaps, G gear, S speed brake<br>Shift brakes, Shift+B parking brake, Z and X steer<br>P push-back, Space talk to ATC<br>1 to 0 cameras, C drone, V mouse sidestick<br>Y ATC transcript, T airport map, K controls, M flight map, H this menu, ] and [ sim speed'; say(p, `Build ${build}. Press I for scenery details.`); }
   for (const k of kids) if (!k.isConnected && k.tagName !== 'SELECT') console.info('menu: left out', k.textContent);
 
