@@ -44,6 +44,7 @@ AtcBrain.prototype.touched = function () { const f = this.f, x = this.c; this.sy
 // ------------------------------------------------------------------ who answers
 AtcBrain.prototype.need = function (t = '') {
   const f = this.f, x = this.c; if (!x?.p) return null;
+  if (!x.onGround && x.vs < 300 && !(f.gaT && Date.now() - f.gaT < 60000)) for (const r of RUNWAYS) for (const e of [r.le, r.he]) { const { D: d, y } = this.final(e); if (d > 300 && d < 9500 && Math.abs(y) < 120 + d * 0.035 && Math.abs(angDiff(x.hdg, runwayEnd(e).hdg)) < 14 && x.alt < 300 + d * 0.065) return 'tower'; }   // on short final it is Tower, whatever was arranged
   if (x.onGround) {
     if (LANDED.includes(f.phase) || f.air) return this.onRwy(10)?.r === this.R() ? 'tower' : 'ground';
     if (['holdShort', 'luw', 'takeoff'].includes(f.phase) || this.onRwy(10)) return 'tower'; if (x.gate) return 'ground';

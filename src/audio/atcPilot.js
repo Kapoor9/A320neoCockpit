@@ -22,6 +22,7 @@ const rnd = (a, b) => a + Math.random() * (b - a), wait = (ms) => new Promise((r
 // the good recogniser (sttWorker.js): 663 MB once, straight from its public home, then kept by the browser
 const PRO = 'https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming/resolve/8c3a10fb13408c7a7054f6898958bf1c64a8d6c7/';
 const canPro = () => !/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) && !(navigator.deviceMemory < 8) && !navigator.connection?.saveData && !/[?&]lite\b/.test(location.search);
+const airtime = (t) => 7000 + String(t).split(/\s+/).length * 480;   // the longest a call may keep him from the next one, should the voice falter
 const QUIET_AFTER = 1500;   // ms of quiet on the frequency after the controller's answer before other traffic resumes
 
 const CSS = `
@@ -189,7 +190,7 @@ export class AtcPilot {
     if (!r?.say) { if (due && !brain.f.pending) this.say('note', 'Read-back correct.'); this.release(pos, QUIET_AFTER); return; }
     this.busy = true; this.say('atc', plain(r.say));
     try {
-      await Promise.race([this.radio.atcSay(pos, r.say, Math.max(0, rnd(350, 750) - took)), wait(60000)]);   // voicing starts now; the pause is the controller keying the mic
+      await Promise.race([this.radio.atcSay(pos, r.say, Math.max(0, rnd(350, 750) - took)), wait(airtime(r.say))]);   // voicing starts now; the pause is the controller keying the mic
     } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(pos, QUIET_AFTER); }
   }
   // with the browser's own AI switched on it hears the call first (atcMind.js); without it, or if it is slow or fails, the standard controller answers
@@ -228,7 +229,7 @@ export class AtcPilot {
     let mine = false; if (calm && this.smart && this.mind?.state === 'ready' && !/go around|immediately|alert|\bstop\b|cleared (for )?take ?off|traffic \w+ o'clock|squawking/i.test(plain(p.say))) { const v = await this.mind.voice('', p.say, p.stn, brain, this.ctx()); p = { ...p, say: v.say }; mine = !!v.ai; } else await wait(rnd(300, 900));
     brain.log('You', p.stn, p.say, mine);
     if (this.txStation().pos === p.stn) this.say('atc', plain(p.say));
-    try { await Promise.race([this.radio.atcSay(p.stn, p.say), wait(60000)]); } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(p.stn, QUIET_AFTER); }
+    try { await Promise.race([this.radio.atcSay(p.stn, p.say), wait(airtime(p.say))]); } catch (e) { console.warn('atc voice', e); } finally { this.busy = false; this.release(p.stn, QUIET_AFTER); }
   }
 
   // ---------------------------------------------------------------- microphone
