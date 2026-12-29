@@ -189,10 +189,10 @@ export class AtcMind {
     const all = !this.at, R = log.slice(0, -1).filter((e) => e.n > this.at && (all || !e.ai)).slice(-16).map((e) => `${e.who} (${e.stn}): ${e.text}`); this.at = log.at(-1)?.n || this.at;
     const N = [...this.news(sheet), ...(R.length ? ['RADIO LOG', ...R] : []), ...this.given.splice(0)], u = { role: 'user', content: (N.length ? 'SCREEN\n' + N.join('\n') + '\n' : '') + (know.length ? 'FACTS\n' + know.join('\n') + '\n' : '') + (again ? '' : text ? 'PILOT: ' + text : 'Call him now.') + tail }, t0 = performance.now(); let T = null; const late = new Promise((_, rej) => { T = setTimeout(() => { this.w?.postMessage({ op: 'stop' }); rej(new Error('too slow')); }, timeout); });
     try {
-      const r = await Promise.race([this.chat([...this.h, u], tail ? 100 : 70, onText), late]), raw = tidy(r.out); this.h.push(u, { role: 'assistant', content: r.raw }); this.size += (u.content.length + String(r.raw).length) / 3.7 + 12; this.first = r.first; this.kept = r.kept; this.stale = false; const ms = performance.now() - t0; this.rate = r.rate; (this.lag ||= []).push(r.first || ms); if (this.lag.length > 6) this.lag.shift();
+      const r = await Promise.race([this.chat([...this.h, u], this.pace > 3000 ? 34 : tail ? 100 : 70, onText), late]), raw = tidy(r.out); this.h.push(u, { role: 'assistant', content: r.raw }); this.size += (u.content.length + String(r.raw).length) / 3.7 + 12; this.first = r.first; this.kept = r.kept; this.stale = false; const ms = performance.now() - t0; this.rate = r.rate; (this.lag ||= []).push(r.first || ms); if (this.lag.length > 6) this.lag.shift();
       if (raw[0] !== '#') return { actions: [], reply: /[.!?]$/.test(raw) ? raw : raw.replace(/([.!?])[^.!?]*$/, '$1'), ms };
       return { actions: raw.slice(1).split(/\s*\+\s*#?/).map((q) => { const i = q.indexOf(' '); return i < 0 ? { do: q } : { do: q.slice(0, i), arg: q.slice(i + 1).trim() }; }).filter((q) => DO[q.do] && ground !== AIR.includes(q.do)).map((q) => this.fix(q, text)), reply: '', ms };
-    } catch (e) { this.stale = true; throw e; } finally { clearTimeout(T); }
+    } catch (e) { if (!/too slow/.test(e?.message)) this.stale = true; throw e; } finally { clearTimeout(T); }
   }
   // asked for in so many words: a clearance is never lost in small talk
   plainly(t, brain, x) {
@@ -275,13 +275,16 @@ export class AtcMind {
       if (text && log.length) log.at(-1).ai = true;
       // a long clearance is said at once, the way it is read out on any frequency; there is nothing to think about unless he said or asked more
       const more = know.length || /\b(bro|man|please explain|because|why|sorry|late|hurry|scared|tired|bored|fuck\w*|shit|yaar|bhai)\b/i.test(text); if (D.split(/\s+/).length > (more ? 34 : 20)) { this.recall0(text, bare, name); return told; }
+      // He puts it in his own words as long as that takes him no longer than a man takes to key the microphone. On a busy graphics chip it
+      // would: then the decision goes out at once as it stands, and only now and then he tries again whether he is quick enough
+      const t0 = performance.now(), slow = this.pace > 3000; if (slow && t0 - (this.triedT || 0) < 60000) { this.recall0(text, bare, name); return told; } this.triedT = t0;
       const screen = this.sheet(brain, stn, x), heard = [text, ...know].join(' ; '), known = nums([D, name, heard].map((q) => digits(q || '')).join(' ; '));
       for (let k = 0; k < 2; k++) {
-        const o = await this.think(text, screen, { ground: x.onGround, log: text ? log : [...log, { n: log.at(-1)?.n || 0 }], timeout: 9000, again, know, tail: `\nDECISION: ${bare}${k ? '\n(You left something of it out or added to it. Say it again to him, complete.)' : ''}` });
-        const q0 = String(o.reply || '').trim(), q1 = freshen(q0, text ? this.recent(brain) : [], cs, say), q = same(say, q1, cs, heard) ? q1 : freshen(q0, [], cs, say); if (q && same(say, q, cs, heard) && !ROLE.test(q) && nums(digits(q)).every((m) => known.some((v) => v.includes(m)))) { this.aired(q); return { say: q, ai: true, o }; }
-        console.info('atc: said again', { D, q: q0 }); this.forget(); if (o.ms > 2500 || (x.onGround && x.v > 60) || !text) break;
+        const o = await this.think(text, screen, { ground: x.onGround, log: text ? log : [...log, { n: log.at(-1)?.n || 0 }], timeout: Math.max(300, 2600 - (performance.now() - t0)), again, know, tail: `\nDECISION: ${bare}${k ? '\n(You left something of it out or added to it. Say it again to him, complete.)' : ''}` });
+        this.pace = (this.pace ?? o.ms) * 0.5 + o.ms * 0.5; const q0 = String(o.reply || '').trim(), q1 = freshen(q0, text ? this.recent(brain) : [], cs, say), q = same(say, q1, cs, heard) ? q1 : freshen(q0, [], cs, say); if (q && same(say, q, cs, heard) && !ROLE.test(q) && nums(digits(q)).every((m) => known.some((v) => v.includes(m)))) { this.aired(q); return { say: q, ai: true, o }; }
+        console.info('atc: said again', { D, q: q0 }); this.forget(); if (o.ms > 1200 || (x.onGround && x.v > 60) || !text) break;
       }
-    } catch (e) { console.warn('atc ai', e); }
+    } catch (e) { if (/too slow/.test(e?.message)) this.pace = Math.max(this.pace || 0, 5200); else console.warn('atc ai', e); }
     this.recall0(text, bare, name); return told;
   }
   // said without the model: it still has to know
@@ -322,7 +325,7 @@ export class AtcMind {
       // each sentence goes on the air as soon as it is finished and found safe, while he thinks of the next
       const spoken = []; let sent = 0;
       const onText = live && !about && !busy && ((text) => { const raw = text.trimStart(); if (raw[0] === '#') return; for (;;) { const m = /^\s*\S[\s\S]*?[.!?]+(?=\s)/.exec(raw.slice(sent)); if (!m) return; const q = freshen(own(m[0].trim()), old, cs); if (!spoken.length && !q) return; sent += m[0].length; if (q && (spoken.length || q.replace(cs, '').replace(brain.f.cs.display, '').split(/\s+/).length > 3)) { spoken.push(q); live(q); } } });
-      this.turns++; let o; try { o = await this.think(text, screen, { ground: x.onGround, onText, log, know, timeout: 9000, tail: k ? (this.nudge || '') : asking ? '\n(He is asking you something: answer him in words.)' : '' }); } catch (e) { console.warn('atc ai', e); if (spoken.length) { this.aired(spoken.join(' ')); return { say: spoken.join(' '), live: true, ai: true }; } break; } const out = [];   // too slow, or it failed: the controller himself answers below
+      this.turns++; let o; try { o = await this.think(text, screen, { ground: x.onGround, onText, log, know, timeout: this.pace > 3000 ? 7000 : 9000, tail: k ? (this.nudge || '') : asking ? '\n(He is asking you something: answer him in words.)' : '' }); } catch (e) { console.warn('atc ai', e); if (spoken.length) { this.aired(spoken.join(' ')); return { say: spoken.join(' '), live: true, ai: true }; } break; } const out = [];   // too slow, or it failed: the controller himself answers below
       for (const a of o.actions) {   // he understood a wish: it is done now, then he talks about it
         if (!fits(a.do, t, brain, getCtx())) continue;
         if (a.do === 'ask_runway') { out.push(`${cs}, say the runway you would like.`); continue; } if (brain.f.pending) brain.accept(brain.f.pending); const [, call, h] = DO[a.do], q = call(a.arg || '');
