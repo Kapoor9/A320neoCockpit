@@ -43,6 +43,7 @@ export class AtcPilot {
     document.body.appendChild(this.hud);
     window.addEventListener('keydown', (e) => this.key(e, true), { capture: true });
     window.addEventListener('keyup', (e) => this.key(e, false), { capture: true });
+    window.addEventListener('blur', () => this.pttUp());   // another window came to the front while you were talking: the key's release is never heard here
     if (window.__boot) { /* the loading screen starts these, one after another (cockpit/home.js) */ } else {
     window.addEventListener('radio-voice-ready', () => setTimeout(() => this.loadEars(), 3000), { once: true });   // speech recognition loads after the voices
     setTimeout(() => this.loadEars(), 15000);   // ...or 15 s after page open in any case
@@ -106,6 +107,7 @@ export class AtcPilot {
 
   // ---------------------------------------------------------------- push to talk
   key(e, down) {
+    if (!down && this.tx && e.code === 'Space') { e.preventDefault(); e.stopPropagation(); this.pttUp(); return; }   // letting go always counts, wherever you are by then
     if (this.sys.replaying || e.code !== 'Space' || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable) return;
     e.preventDefault(); e.stopPropagation();   // Space never scrolls the page or presses a focused button
     if (down && !e.repeat) this.pttDown(); else if (!down) this.pttUp();
@@ -123,7 +125,7 @@ export class AtcPilot {
     this.duck(true); this.live();
   }
   async pttUp() {
-    const tx = this.tx; if (!tx) return;
+    const tx = this.tx; if (!tx || tx.up) return; tx.up = true;
     await wait(300);   // the last syllable (SPACE is often let go a moment early)
     await this.flushMic?.();
     this.tx = null; this.hud.classList.remove('on'); this.duck(false);

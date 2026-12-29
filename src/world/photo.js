@@ -252,6 +252,7 @@ export class PhotoScenery {
     const t = this.tiles, lib = this.lib; if (!t || !lib) return;
     const enu = new THREE.Matrix4(); lib.WGS84_ELLIPSOID.getEastNorthUpFrame(lat * THREE.MathUtils.DEG2RAD, lon * THREE.MathUtils.DEG2RAD, 180, enu);
     const m = new THREE.Matrix4().makeTranslation(e, 0, -n).multiply(new THREE.Matrix4().makeRotationY(gamma)).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)).multiply(enu.invert());
+    for (const x of t.activeTiles) if (!x.engineData?.scene) t.activeTiles.delete(x);   // an emptied tile in the list would stop the move half way, and your aircraft with it
     t.group.matrixAutoUpdate = false; t.group.matrix.copy(m); m.decompose(t.group.position, t.group.quaternion, t.group.scale); t.group.matrixAutoUpdate = true; t.group.updateMatrixWorld(true);
     this.at = { lat, lon }; this.cal = null;
   }
@@ -364,7 +365,7 @@ export class PhotoScenery {
   _trim() {
     const t = this.tiles, L = t.lruCache; if (t._busy) return; const over = () => L.cachedBytes > L.minBytesSize || L.itemList.length > L.minSize; if (!over()) { this.drop = null; return; }
     if (!this.drop?.length || performance.now() - this.dropT > 4000) { const now = performance.now(); if (now - (this.dropT || 0) < 1200) return; this.dropT = now; const g = L.unloadPriorityCallback, S = L.loadedSet; this.drop = L.itemList.filter((x) => !L.isUsed(x)).sort((a, b) => { const p = S.has(a); return p === S.has(b) ? -g(a, b) : p ? 1 : -1; }).slice(0, 500).reverse(); }
-    const t0 = performance.now(); for (let i = 0; i < 8 && this.drop.length && over() && performance.now() - t0 < 2;) { const x = this.drop.pop(); if (!L.has(x) || L.isUsed(x)) continue; L.remove(x); i++; }
+    const t0 = performance.now(); for (let i = 0; i < 8 && this.drop.length && over() && performance.now() - t0 < 2;) { const x = this.drop.pop(); if (!L.has(x) || L.isUsed(x) || t.visibleTiles.has(x)) continue; L.remove(x); t.activeTiles.delete(x); i++; }   // (the library can still list a tile it has just let go of)
   }
   // each frame, after the world camera is placed
   update(viewW, viewH) {

@@ -195,7 +195,7 @@ export class Ownship {
     if (I2.onGround) this.groundY = this.groundY; else this.groundY += Math.max(-dt * 20, Math.min(dt * 20, gy - this.groundY));
     this.groundFt = this.groundY * 3.28084;
     this.ap.update(dt, I2, this.nav, I2.onGround);
-    if (!quick) { const pp = fm.pose(); this.world.photo?.follow(this.nav, pp.e, pp.n); }
+    if (!quick) { const pp = fm.pose(); try { this.world.photo?.follow(this.nav, pp.e, pp.n); } catch (e) { if (!(this.t - this._phT < 20)) { this._phT = this.t; console.error('city under the aircraft', e); } } }   // (whatever goes wrong with the scenery, the aircraft flies on)
     if (fm.crashed && !this.crashSaid) { this.crashSaid = true; this.say(fm.crashed + ' Press Shift+R or the Reset button to start again at the gate.'); }
     if (quick) return; this.feel(dt, onRwy);
     this.sync();
