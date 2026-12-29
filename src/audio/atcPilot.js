@@ -7,7 +7,7 @@ import { AtcBrain } from './atcBrain.js';
 import { AtcGen, freq } from './atcPhrases.js';
 import { STATIONS, voiceState } from './radio.js';
 import { plain } from './atcPhrases.js';
-import { PLACE, FLOW, STANDS, OWN_STAND } from '../world/airport.js';
+import { PLACE, FLOW, STANDS, OWN_STAND, takeStand } from '../world/airport.js';
 import { Control } from './control.js';
 import { AtcMind, BRAINS, brainPick, setBrain } from './atcMind.js';
 import { gpuLosses } from '../cockpit/recover.js';
@@ -53,7 +53,11 @@ export class AtcPilot {
   }
   get radio() { return this.sys.sound?.radio; }
   get brain() { const t = this.world?.traffic?.sim; if (!this.radio || !t) return null;
-    if (!this.b) { this.ctl = new Control(t, this.radio.gen, () => this.env()); this.radio.ctl = this.ctl; this.b = new AtcBrain(this.radio.gen, this.ctl); } return this.b; }
+    if (!this.b) { this.ctl = new Control(t, this.radio.gen, () => this.env()); this.radio.ctl = this.ctl; this.b = new AtcBrain(this.radio.gen, this.ctl); this.b.onGate = (id) => this.newGate(id); } this.ctl.attach(t); return this.b; }   // (attach: an airport's traffic starts afresh when it has been built)
+  // the controller gave you another gate: everything that belongs to your gate moves there (ground crew, jet bridge, map, the traffic's list)
+  newGate(id) { const W = this.world, T = W?.traffic?.sim, was = OWN_STAND; if (id === was) return; takeStand(id); this.home = STANDS.find((s) => s.id === id); if (this.sys.own) this.sys.own.stand = this.home; if (T) { T.busy.delete(was); T.busy.add(id); } try { W.newGate?.(); } catch (e) { console.warn('gate', e); } }
+  // the radio goes to the station that answers you, as a first officer would do it; the old frequency stays in standby
+  tune(pos) { const F = { ground: PLACE.freq.ground, tower: PLACE.freq.tower, approach: PLACE.freq.departure }[pos], V = this.sys.s?.rmp?.[0]?.freq; if (!F || !V?.VHF1 || this.sim.val('acpPed.txVHF 2')) return false; if (parseFloat(V.VHF1[0]) === parseFloat(F)) return true; V.VHF1 = [F.padEnd(7, '0'), V.VHF1[0]]; if (this.b) this.b.f.tuneTo = null; this.say('note', `VHF 1 is now ${this.b?.stnName(pos) || pos} ${F}.`); this.show(); return true; }
   // the weather as the controllers read it out: the wind that blows, the rain that falls
   env() { const w = this.world.weather, c = w?.cur || {}; return { from: w?.windFrom ?? 300, kt: w?.windKt ?? 8, gust: c.gust ?? 2, vis: c.fog ? c.fog : w?.rainVis || c.vis || 20, base: c.base ?? 1200, top: c.top ?? 1500, cov: c.cov ?? 0.3, mmh: RAIN_U.mmh.value, wet: U.wet.value }; }
   // another airport ahead (handover.js): its controllers, who know you by your callsign as an arrival
@@ -61,7 +65,8 @@ export class AtcPilot {
     this.home = STANDS.find((s) => s.id === OWN_STAND); const old = this.b; this.b = null; this.ctl = null; const r = this.radio; if (!r) return; r.flow = FLOW; r.gen = new AtcGen(FLOW); r.ctl = null; this.primed = null;
     const b = this.brain; if (!b) return; const f = b.fresh(), o = old?.f;
     // the controller you leave hands you over, on his own frequency, which stays alive until you have changed
-    if (from?.freq && o?.cs) { this.left = { f: String(parseFloat(from.freq.departure)), say: `${o.cs.say}, contact ${PLACE.departure.replace(/(Departure|Radar)$/, 'Approach')} ${freq(PLACE.freq.departure)}, good day.` }; STATIONS[this.left.f] ||= 'approach'; this.hand = o.radar; } Object.assign(f, { cs: old?.f.cs || null, greet: old?.f.greet, dest: old?.f.dest, mem: old?.f.mem, req: old?.f.req, clr: true, pushOk: true, taxiOk: true, startup: true, phase: 'departed', air: true, stn: 'approach', arrv: true }); if (f.req) f.req = { kind: 'approach', rwy: null }; b.f = f; b.save(); this.show(); this.tellEars();
+    if (from?.freq && o?.cs) { { const now = parseFloat(this.txStation().f), F = Object.values(from.freq).map(parseFloat); this.left = { f: String(F.includes(now) ? now : parseFloat(from.freq.departure)) }; }   // whichever of the old frequencies he is on
+      Object.assign(this.left, { say: `${o.cs.say}, contact ${PLACE.departure.replace(/(Departure|Radar)$/, 'Approach')} ${freq(PLACE.freq.departure)}, good day.` }); STATIONS[this.left.f] ||= 'approach'; this.hand = o.radar; if (parseFloat(this.left.f) === parseFloat(PLACE.freq.departure)) { this.left = null; this.hand = false; } } Object.assign(f, { cs: old?.f.cs || null, greet: old?.f.greet, dest: old?.f.dest, mem: old?.f.mem, req: old?.f.req, clr: true, pushOk: true, taxiOk: true, startup: true, phase: 'departed', air: true, stn: 'approach', arrv: true }); if (f.req) f.req = { kind: 'approach', rwy: null }; b.f = f; b.save(); this.show(); this.tellEars();
   }
   newFlight() { this.mind?.reset(); this.b?.reset(); this.show(); this.tellEars(); }
 
@@ -101,8 +106,9 @@ export class AtcPilot {
     const tla = Math.max(this.sim.val('thrust.lever1') ?? 0, this.sim.val('thrust.lever2') ?? 0);
     const own = this.sys.own, P = own?.fm.pose(), I = own?.fm.info(), base = { engines: run, thrustTO: run > 0 && tla >= 33, xpdr: E0(S) ? this.sim.val('atc.xpdrMode') : 0, sq: S.squawk };
     const pl = own?.nav?.plan, ap = pl?.dest; if (ap && !ap.spot && own.nav.lat != null) base.to = { icao: ap.icao, city: ap.city || ap.name, rw: pl.rw?.id, d: geoDist(own.nav.lat, own.nav.lon, ap.lat, ap.lon) };
+    { const c = this.txStation(); base.tuned = c.pw && !this.leaving() ? c.pos : null; }
     if (!P) { const p = this.world.pose; return { ...base, p: [p.e, p.n], hdg: p.hdg || 0, alt: 0, ft: PLACE.elev, onGround: true, v: 0, gate: true }; }
-    return { ...base, p: [P.e, P.n], hdg: P.hdg, alt: I.onGround ? 0 : Math.max(0.1, P.h), ft: I.alt, onGround: !!I.onGround, v: Math.abs(I.gs), ias: I.ias, vs: I.vs, gate: !!I.onGround && Math.hypot(P.e - this.home.stop[0], P.n - this.home.stop[1]) < 15 };
+    return { ...base, p: [P.e, P.n], hdg: P.hdg, alt: I.onGround ? 0 : Math.max(0.1, P.h), ft: I.alt, onGround: !!I.onGround, v: Math.abs(I.gs), ias: I.ias, vs: I.vs, gate: !!I.onGround && Math.hypot(P.e - this.home.stop[0], P.n - this.home.stop[1]) < 15 && Math.cos(((P.hdg - this.home.hdg) * Math.PI) / 180) > 0.7 };   // on the stand, not just rolling past it
   }
 
   // ---------------------------------------------------------------- push to talk
@@ -165,15 +171,17 @@ export class AtcPilot {
   }
   async call(text, ch, took = 0) {
     if (text) this.say('you', text);
-    const pos = ch.pos, brain = this.brain;
+    let pos = ch.pos; const brain = this.brain;
     if (ch.talk && text) { const A = { CAB: 'Cabin: "Copied, captain."', INT: this.sys.s.nav?.onGround ? 'Ground: "Roger, cockpit."' : null, PA: null }[ch.talk]; if (A) setTimeout(() => this.sys.own?.say?.(A), 1500); return; }
     if (!pos || !brain || !text) { if (!text) this.say('note', 'Nothing heard: hold SPACE while you speak.'); this.release(pos, 400); return; }   // nobody on that frequency: silence, as in real life
+    // the controller you need is the one who answers: called by name, or by where you are
+    if (ch.name === 'VHF 1') { if (this.leaving()) { if (this.left.told || new RegExp(`\\b(${PLACE.city}|${PLACE.name}|approach|roger|wilco|copy|copied|contact\\w*|${parseFloat(PLACE.freq.departure)})\\b`, 'i').test(text)) { this.tune('approach'); pos = 'approach'; ch = this.txStation(); } } else { const to = brain.station(text, pos, this.ctx()); if (to && to !== pos && this.tune(to)) { pos = to; ch = this.txStation(); } } }
     this.radio.holdFor(pos, 30000); brain.log('Pilot', pos, text); this.lastCall = performance.now();
     const due = brain.f.pending; let r = null; this.chat?.wait(true);
     // a longer answer is spoken and written sentence by sentence, as it is thought of
     let air = null, row = null; const live = (q) => { if (!air) { this.chat?.wait(false); row = this.say('atc', q); air = this.radio.atcLive(pos); } else if (row) row.append(' ' + q); air.say(q); };
     try { r = await this.answer(text, pos, brain, live); } catch (e) { console.warn('atc', e); r = { say: (brain.callsign ? brain.f.cs.say + ', ' : '') + 'say again.' }; }
-    if (r?.say) brain.log('You', pos, r.say, !!r.ai);
+    if (r?.say) brain.log('You', pos, r.say, !!r.ai); const next = brain.f.tuneTo; brain.f.tuneTo = null; if (next && next !== pos && ch.name === 'VHF 1' && !r?.say) setTimeout(() => this.tune(next), 1200);
     this.chat?.wait(false); this.show(ch); this.tellEars();
     const cs = brain.f.cs?.say && plain(brain.f.cs.say) + ',';   // both controllers get your callsign ready: replies start at once
     if (cs && cs !== this.primed) { this.primed = cs; for (const p of ['ground', 'tower', 'approach']) this.radio.prime(p, cs); }
@@ -186,12 +194,12 @@ export class AtcPilot {
   }
   // with the browser's own AI switched on it hears the call first (atcMind.js); without it, or if it is slow or fails, the standard controller answers
   async answer(text, pos, brain, live = null) {
-    if (this.leaving()) return { say: this.left.say };   // still on the last airport's frequency
+    if (this.leaving()) { this.left.told = true; return { say: this.left.say }; }   // still on the last airport's frequency
     let want = false; try { want = localStorage.getItem('a320atcai') === 'on'; } catch { /* no storage */ }
     if (this.smart || (want && !this.noSmart)) {   // the smart controller is the only one: nobody else answers while it loads or stumbles
       if (!this.smart) this.say('note', 'Smart ATC is still loading. It answers as soon as it is ready.');
       for (let i = 0; i < 600 && !(this.smart && this.mind?.state === 'ready') && !this.noSmart; i++) await wait(200);
-      if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { for (let k = 0; k < 2; k++) try { return await this.mind.ask(text, pos, brain, () => this.ctx(), live); } catch (e) { console.warn('atc ai', e); } return { say: `${brain.f.cs?.say || 'Station calling'}, stand by, say again in a moment.` }; } finally { this.busy = false; } }
+      if (this.smart && this.mind?.state === 'ready') { this.busy = true; try { for (let k = 0; k < 2; k++) try { return await this.mind.ask(text, pos, brain, () => this.ctx(), live); } catch (e) { console.warn('atc ai', e); } return brain.as('guide', text, pos, this.ctx()) || { say: `${brain.f.cs?.say || 'Station calling'}, roger.` }; } finally { this.busy = false; } }
       this.say('note', 'Smart ATC could not start. Press Smart to try again.'); return null;
     }
     return brain.handle(text, pos, this.ctx());
@@ -209,7 +217,7 @@ export class AtcPilot {
   async tick() {
     if (this.sys.replaying) return;   // (a replay is running: nobody is on the radio)
     const brain = this.radio && this.brain; if (!brain || this.tx || this.busy) return;
-    let p = null; if (this.left && !this.leaving() && !this.hand) { delete STATIONS[this.left.f]; this.left = null; }
+    let p = null; if (this.left && !this.leaving() && !this.hand) { if (![PLACE.freq.ground, PLACE.freq.tower, PLACE.freq.departure].some((q) => parseFloat(q) === parseFloat(this.left.f))) delete STATIONS[this.left.f]; this.left = null; }   // (the new airport may use the same frequency)
     if (this.hand) { this.hand = false; if (this.leaving()) p = { stn: 'approach', say: this.left.say }; }
     if (this.smart && this.mind?.tooSlow) { this.mind.unload(); this.smart = false; this.noSmart = false; setBrain('standard'); this.say('note', 'The Advanced controller answers too slowly on this computer. Going back to the Standard one.'); this.wakeMind(); }
     if (!p) try { const x = this.ctx(); if (this.smart && performance.now() - (this.lastCall || 0) > 6000) this.mind.idle(brain, brain.f.stn || 'ground', x); p = brain.tick(x); if (p && this.leaving()) p = null; } catch (e) { console.warn('atc', e); } if (!p) return;

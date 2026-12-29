@@ -5,7 +5,7 @@ let sd = +seed * 7919 + 13; Math.random = () => { sd = (sd * 1664525 + 101390422
 globalThis.location = { search: '?apt=' + apt }; let T = 1e6; Date.now = () => T; performance.now = () => T;
 globalThis.sessionStorage = { getItem: () => null, setItem() {} };
 const { TrafficSim, fwd, angDiff } = await import('../../src/world/trafficSim.js'), A = await import('../../src/world/airport.js');
-const { Control } = await import('../../src/audio/control.js'), { AtcGen, plain } = await import('../../src/audio/atcPhrases.js'), { AtcBrain } = await import('../../src/audio/atcBrain.js'); await import('../../src/audio/atcDesk.js');
+const { Control } = await import('../../src/audio/control.js'), { AtcGen, plain } = await import('../../src/audio/atcPhrases.js'), { AtcBrain } = await import('../../src/audio/atcBrain.js'); await import('../../src/audio/atcSense.js');
 const w0 = A.PLACE.flows[A.FLOW].wind.reduce((a, b) => a + b, 0) / 2, sim = new TrafficSim({ n: 12 }), gen = new AtcGen(A.FLOW), env = () => ({ from: w0, kt: 9, gust: 2, vis: 20, base: 1200, mmh: 0, wet: 0 });
 const ctl = new Control(sim, gen, env), brain = new AtcBrain(gen, ctl);
 const st = A.STANDS.find((s) => s.id === A.OWN_STAND); const me = { p: [...st.stop], hdg: st.hdg, alt: 0, v: 0, on: true, eng: 0, to: false, xp: 0, sq: '7000' };

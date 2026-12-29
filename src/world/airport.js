@@ -25,6 +25,8 @@ let choice = null; try { const s = new URLSearchParams(location.search).get('sta
 export const chooseStand = (apt, stand) => { choice = stand ? { apt, stand } : null; };
 // the gate chosen for the airport that is already loaded (before anything is built from it)
 export const settleStand = () => { if (choice?.apt === APT && STANDS.some((s) => s.id === choice.stand)) { OWN_STAND = A.OWN_STAND = choice.stand; for (const fn of listeners) fn(); } };
+// another gate than the one planned, given by the controller on the way in (atcSense.js)
+export const takeStand = (id) => { if (STANDS.some((s) => s.id === id)) OWN_STAND = A.OWN_STAND = id; };
 export const FT = 0.3048;
 // metres per degree at the latitude itself (WGS84): the US airports, whose data was made with the same
 const enWgs = (o) => { const f = (o.lat * Math.PI) / 180, KY = 111132.92 - 559.82 * Math.cos(2 * f) + 1.175 * Math.cos(4 * f), KX = 111412.84 * Math.cos(f) - 93.5 * Math.cos(3 * f) + 0.118 * Math.cos(5 * f); return (lat, lon) => [(lon - o.lon) * KX, (lat - o.lat) * KY]; };

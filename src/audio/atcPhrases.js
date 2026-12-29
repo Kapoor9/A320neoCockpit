@@ -127,7 +127,7 @@ export class AtcGen {
   sid() { return US ? [S(AP.PLACE.sid || 'Kennedy'), String(int(4, 6)), ''] : [S(pick(FIXES)), String(int(1, 7)), S(pick(['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Golf']))]; }
   bye() { return pick(['good day', 'good day', HELLO, 'bye bye', 'thank you', 'have a good flight', '']); }
   pbye() { return pick(['good day', HELLO, 'bye', 'thank you', 'cheers', '']); }
-  static fin(t) { t = t.replace(/ ,/g, ',').replace(/,,/g, ',').replace(/^[ ,]+|[ ,]+$/g, ''); t = t.replace(/^(\u2039?)(.)/, (m, a, b) => a + b.toUpperCase()); return t + (/[.?]\u203a?$/.test(t) ? '' : '.'); }
+  static fin(t) { t = t.replace(/\ba (?=(?!One\b|Uni|Eur)[AEIOU])/g, 'an ').replace(/ {2,}/g, ' ').replace(/ ,/g, ',').replace(/,,/g, ',').replace(/^[ ,]+|[ ,]+$/g, ''); t = t.replace(/^(\u2039?)(.)/, (m, a, b) => a + b.toUpperCase()); return t + (/[.?]\u203a?$/.test(t) ? '' : '.'); }
 
   ground() {
     const cs = this.callsign(), c = cs.say, f = this.f, dep = pick(f.dep), ex = [];

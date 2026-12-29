@@ -199,6 +199,11 @@ export class World {
     const st = STANDS.find((x) => x.id === OWN_STAND); this.gseHome = { e: st.stop[0], n: st.stop[1] };
     for (const g of [this.gse, this.trafGroup, this.bridge]) { g.position.set(st.stop[0], 0, -st.stop[1]); g.rotation.y = (-st.hdg * Math.PI) / 180; g.updateMatrixWorld(true); } AF.aoInv.value.copy(this.gse.matrixWorld).invert();
   }
+  // another gate than before (the controller gave it to you): ground crew, your jet bridge and the ones beside it move over
+  newGate() {
+    this.moveHome(); const G = this.gateBridges, at = G?.group.parent; if (!at) return; const N = new GateBridges(this.parked?.userData.types);
+    N.group.traverse((m) => { if (m.isMesh) { const o = G.group.children.find((q) => q.isMesh); m.castShadow = !!o?.castShadow; m.receiveShadow = !!o?.receiveShadow; m.layers.enable(1); } }); at.add(N.group); at.remove(G.group); G.group.traverse((m) => m.geometry?.dispose?.()); this.gateBridges = N;
+  }
   setNight(on) { this.setTime(on ? 22 : 13); }
   get nightNow() { return U.night.value; }
   // before drawing a frame: carry the cockpit camera into the world

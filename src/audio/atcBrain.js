@@ -6,7 +6,7 @@
 // Everything is rules and phrase banks: no network, no outside service. To add a call: add a pattern in INTENTS and
 // an entry in the handler table (H) below; wording lives in BANK.
 import { dig, rwy, freq, GROUND, TOWER, DEPARTURE, setRng, S, plain } from './atcPhrases.js';
-import { APT, OWN_STAND, PLACE, pushFace, onAirport, hasAirport } from '../world/airport.js';
+import { APT, OWN_STAND, STANDS, PLACE, pushFace, onAirport, hasAirport } from '../world/airport.js';
 import { Path, runwayEnd, runway, RUNWAYS, HOLD, DEP, ARR, twy, compass, miles, angDiff, hdgOf, dist } from './control.js';
 
 // Every choice the controller makes (wording, squawk, route, runway roll...) comes from a seeded generator kept in the
@@ -49,7 +49,8 @@ const AIRLINE_WORDS = ['jetblue', 'endeavor', 'republic', 'alaska', 'shamrock', 
 const VOCAB = new Set(('crossing cross traffic vectors heading climb descend approach established final landing land inbound around braking position route progressive unable direct delay center centre kennedy changi singapore altimeter delhi ground tower delivery departure request requesting clearance pushback startup taxi takeoff ready runway holding point short lined wait cleared squawk qnh weather information atis radio check vacated stand gate frequency wilco roger copy standby affirm negative approved facing east west north south destination temperature morning afternoon evening namaste contact monitor engines running heading metar position traffic '
   + NATO_WORDS + ' ' + AIRLINE_WORDS.join(' ') + ' ' + CITIES.join(' ').toLowerCase()).split(/\s+/));
 // everyday words that are never "corrected" even when close to a radio word (about/abort, where/tower, ...)
-const KEEP = new Set('long longer much soon many number delay waiting wait turn progressive who which why aircraft plane planes airline behind front wet slippery busy happy merry christmas diwali nice work higher lower instead lost cancel intersection holdup problem reason hear heard catch going gone around landing landed rolling roll whats thats whos moving stopped passing about above after again also back been before being both bring call came come could does done down each even every from give going good have here into just keep know last like look make many maybe more most much must need next only other over please right said same some such take than thank thanks that them then there these they this those time today tomorrow very want well were what when where which while will with would your yours left right stop power water about after hello sorry truck catering weather'.split(' '));
+const COMMON = 'able actually address afraid agree ahead airport allow alone along already alright although always among annoying another answer anybody anymore anyone anything anyway apart appear area aren asked asking asleep assign assigned attention awake away awesome awful baby bad badly basically beautiful because become bed believe best better between bird birds blind block blocking blue board book boring boss both bother break breaking brother bruh buddy build busy cabin called calling calls calm camera cannot captain careful cars case cause certain chance changed changing check child children choose circuit circuits city clean clock close closed closer closest cloud clouds coffee cold coming complain complete computer confirm confused cool copilot correct could couldn count couple crazy crew damn dark date days dead deal dear decide deep didn different difficult dinner direction directions doesn door doors doubt down dream drink drive drop during early easy eating either else empty enough enter entire even event everybody everyone everything exact exactly excuse expect expected explain extra eyes face fact fair fall family fast faster father feel feeling feels feet fellow field figure fill finally find fine finish finished first fixed flew flight flights flown flying food forget forgot former forward found free fresh friend friends front fuck fucking fuel full funny further game games gate gear getting girl given gives glad gone gonna gotta great group guess guys half hand hands happen happened happening hard hate having head hearing heart heavy held help helpful here hero himself hold holds home hope hoping horrible hour hours house huge human hundred hungry hurry hurt idea idiot ignore imagine important insane inside instead issue itself join joke joking jump kidding kids kill kind kindly knew known knows late later laugh learn least leave leaving less let lets light lights likely line lines listen listening little live living local located locked longer looked looking looks lose losing lots loud lovely lower lunch madam main making male manage matter mean means meant meet mention message middle might mile mind mine minute minutes miss missed missing mistake moment money month moon more morning mother move movie music myself name named names near nearest nearly need needed needs nervous never news night nobody none normal nose nothing notice nowhere okay older once online open opened opinion order others ourselves outside own page pain paper park parked parking part party pass passed passenger passengers past path pause people perfect perhaps person phone pick picture piece pilot place plan planning play played pleasure plenty plus point police poor possible pretty probably promise proper properly proud pull push pushed pushing puts question questions quick quickly quiet quite rain raining raise rather reach reached read reading real really remember repeat reply report reporting required rest rich ride road rock room rough round rude running rush safe safety said saying says scared schedule school screen seat seats second seconds secure seeing seem seems seen self send sense sent serious seriously service seven several shall share sharp short shortest should shouldn show showing shown shut sick side sight signal silly simple simply since single sister sitting situation sleep sleepy slightly slow slower slowly small smart smoke smooth snow soft some somebody somehow someone something sometimes somewhere soon sound sounds south space speak speaking special speed speeding stay staying step steps still stopped story straight strange street strong stuck student stuff stupid such sudden suddenly suggest sunset super supposed sure surely swear switch talk talked talking tall taste teach team tell telling terrible test thanks themselves they thing things think thinking third though thought through throw tight till tired together told tonight took total totally touch touchdown touched tough toward towards town track train tried trip trouble true trust truth trying turned turning twice type under understand understood unless unlike until upon upset used useful using usual usually valid view visit voice waited walk wants warm warning wasn watch watching water ways weird weren whatever whenever wherever whether whole whose wide wife wild wind window windows wing wings wish within without woman wonder wonderful wondering word words worked working works world worried worry worse worst worth wouldn write wrong yeah year years young yourself';   // the words people use when they simply talk
+const KEEP = new Set('long longer much soon many number delay waiting wait turn progressive who which why aircraft plane planes airline behind front wet slippery busy happy merry christmas diwali nice work higher lower instead lost cancel intersection holdup problem reason hear heard catch going gone around landing landed rolling roll whats thats whos moving stopped passing about above after again also back been before being both bring call came come could does done down each even every from give going good have here into just keep know last like look make many maybe more most much must need next only other over please right said same some such take than thank thanks that them then there these they this those time today tomorrow very want well were what when where which while will with would your yours left right stop power water about after hello sorry truck catering weather '.concat(COMMON).split(' '));
 const PHRASES = [
   [/\b(canady|kenedy|kennedys|kenned[ie]|canidy|kennedy's)\b(?= (ground|tower|delivery|clearance|departure))/g, 'kennedy'], [/\bjet\s?blue\b|\bjet blew\b/g, 'jetblue'],
   [/\b(alti meter|ultimeter|altimeters)\b/g, 'altimeter'],
@@ -94,6 +95,7 @@ function parseCallsign(t) {
   const w = t.replace(/^(\w+\s+)?(ground|tower|delivery|departure)\b/, ' ').replace(/\b((delhi|kennedy|singapore|changi)\s+)?(ground|tower|delivery|clearance)\b/g, ' ').replace(/\b(good (morning|afternoon|evening|day)|namaste|hello|hi)\b/g, ' ').trim().split(' ').filter(Boolean);
   const i = w.findIndex((x) => /^\d{1,5}$/.test(x)); if (i < 1) return null;
   const name = []; for (let j = i - 1; j >= 0 && name.length < 3 && !STOP.test(w[j]); j--) name.unshift(w[j]);
+  const stn = new Set([PLACE.ground, PLACE.tower, PLACE.departure, PLACE.city].join(' ').toLowerCase().replace(/\b(ground|tower|departure|approach|radar)\b/g, ' ').split(/\s+/)); while (name.length > 1 && stn.has(name[0])) name.shift();   // "Newark, Indigo 2398": the station he calls is not part of his name
   if (!name.length) return null;
   let num = w[i]; const k = w[i + 1]; if (k && TWY.map((x) => x.toLowerCase()).includes(k)) num += ' ' + k;
   return { name: name.join(' '), num };
@@ -139,7 +141,9 @@ const INTENTS = [
   ['bye', /\bgood ?day\b|\bbye\b|\bnamaste\b|\bthank(s| you)\b|\bcheers\b|\bsee you\b/],
   ['ack', /^(.* )?(roger|wilco|copy|copied|standing by|standby|stand by|affirm|affirmative|will do|holding|continue|continuing)( .*)?$/],
 ];
-const QUESTION = /\b(why|how long|how many|how much|how soon|where|who|which|what|is there|are we|am i|can we|can i|could we|may we|do we|do you|any traffic)\b/;
+// the plain requests, however they are put; the rest (headings, small talk, thanks) needs more than a word to go by
+const PLAIN = new Set(['clearance', 'push', 'startup', 'linedUp', 'readyDep', 'taxi', 'land', 'vectors', 'arrival', 'returnStand', 'freq', 'unable', 'radio', 'sayAgain', 'time', 'braking', 'where', 'nextTurn', 'distance', 'howLong', 'why', 'traffic', 'status', 'cross', 'rwyChange']);
+export const QUESTION = /\b(why|how long|how many|how much|how soon|where|who|which|what|is there|are we|am i|can we|can i|could we|may we|do we|do you|any traffic)\b/;
 
 // ------------------------------------------------------------------ wording: several ways to say each thing
 export const BANK = {
@@ -155,7 +159,7 @@ export const BANK = {
   askDest: [(v) => `${v.cs}, say your destination.`, (v) => `${v.cs}, confirm destination?`, (v) => `${v.cs}, what is your destination?`],
   clearance: [(v) => `${v.cs}, cleared to ${v.dest}, ${v.sid} departure, runway ${v.rwy}, climb ${v.alt}, squawk ${v.sq}.`,
     (v) => `${v.cs}, cleared to destination ${v.dest} via ${v.sid}, runway ${v.rwy}, initial climb ${v.alt}, squawk ${v.sq}.`,
-    (v) => `${v.cs}, ${GN}, you are cleared ${v.dest}, ${v.sid} departure, runway ${v.rwy}, climb and maintain ${v.alt}, squawk ${v.sq}, departure frequency ${v.depf}.`],
+    (v) => `${v.cs}, ${GN}, you are cleared to ${v.dest}, ${v.sid} departure, runway ${v.rwy}, climb and maintain ${v.alt}, squawk ${v.sq}, departure frequency ${v.depf}.`],
   clearanceAgain: [(v) => `${v.cs}, you are already cleared to ${v.dest}, ${v.sid}, runway ${v.rwy}, squawk ${v.sq}.`, (v) => `${v.cs}, your clearance stands: ${v.dest} via ${v.sid}, ${v.alt}, squawk ${v.sq}.`],
   rbCorrect: [(v) => `${v.cs}, readback correct${v.next}.`, (v) => `${v.cs}, correct${v.next}.`, (v) => `${v.cs}, readback is correct${v.next}.`],
   rbWrong: [(v) => `${v.cs}, negative, ${v.fix}.`, (v) => `${v.cs}, correction, ${v.fix}.`, (v) => `${v.cs}, check readback, ${v.fix}.`],
@@ -308,6 +312,7 @@ export class AtcBrain {
     const words = c.name.split(' ').map((w) => SPOKEN[w] || w[0].toUpperCase() + w.slice(1)).join(' '), n = c.num ? ' ' : '';
     this.f.cs = { display: words + n + c.num.toUpperCase(), say: S(words) + n + (c.num ? c.num.split(' ').map((p) => (/^\d+$/.test(p) ? dig(p) : S(p[0].toUpperCase() + p.slice(1)))).join(' ') : ''), num: c.num };
   }
+  intentOf(t) { const k = INTENTS.find(([, re]) => re.test(t))?.[0]; return PLAIN.has(k) ? k : null; }
   setName(t) { const c = parseCallsign(t); if (!c) return false; this.setCs(c); return true; }
   // "change my callsign to Indigo 245", "call me Maverick", or simply calling in as somebody else -> { say }, or null when it is about something else
   rename(raw) {
@@ -447,11 +452,11 @@ export class AtcBrain {
     return { act: 'tko' };
   }
   giveTko(d) {
-    const f = this.f; f.phase = 'takeoff'; f.res = this.R().id; f.tkoT = Date.now(); f.toHeld = 0;
+    const f = this.f; f.phase = 'takeoff'; f.gave = null; f.res = this.R().id; f.tkoT = Date.now(); f.toHeld = 0;
     this.expect('tko', [['runway', f.rwy, RW(f.rwy), 'num'], ['take-off clearance', 'cleared', '\\bcleared\\b|\\btakeoff\\b', false]]);
     return { say: this.line(d.act === 'now' ? 'tkoNow' : 'tko', this.vars('tower', { mi: d.mi })) };
   }
-  giveLuw(d) { const f = this.f; f.phase = 'luw'; f.res = this.R().id; f.luwT = Date.now(); this.expect('luw', [['runway', f.rwy, RW(f.rwy), 'num']]); return { say: this.line(d.why ? 'luwWhy' : 'luw', this.vars('tower', { why: d.why })) }; }
+  giveLuw(d) { const f = this.f; f.phase = 'luw'; f.gave = null; f.res = this.R().id; f.luwT = Date.now(); this.expect('luw', [['runway', f.rwy, RW(f.rwy), 'num']]); return { say: this.line(d.why ? 'luwWhy' : 'luw', this.vars('tower', { why: d.why })) }; }
   giveHold(d) { const f = this.f, was = f.phase; f.phase = 'holdShort'; if (f.res === this.R().id) f.res = null; if (was !== 'holdShort') this.expect('holdShort', [['hold short', 'hold', '\\bhold|\\bshort', false]]); return { say: this.line('hold', this.vars('tower', { why: d.why })) }; }
   depart() { const d = this.decide(); return d.act === 'hold' ? this.giveHold(d) : d.act === 'luw' ? this.giveLuw(d) : this.giveTko(d); }
 
@@ -477,7 +482,7 @@ export class AtcBrain {
     return { say: this.line('taxi', v) };
   }
   taxiIn(line = 'arrival') {
-    const f = this.f, c = this.ctl, st = c.freeStand(this.c.p), rt = c.taxiToStand(this.c.p, this.c.hdg, st.id); if (!rt) return { say: this.line('unreadable', this.vars('ground')) };
+    const f = this.f, c = this.ctl, st = c.freeStand(this.c.p), rt = c.taxiToStand(this.c.p, this.c.hdg, st.id); if (!rt) { f.stand = this.gen.stand(st.id); return { say: `${f.cs?.say || 'Station calling'}, taxi to ${f.stand} at your own discretion, no traffic on your way.` }; }
     f.rt = rt; f.phase = 'taxiIn'; f.res = null; f.gave = null; f.stand = this.gen.stand(st.id); f.route = this.routeSay(rt); const x = rt.cross[0]; if (x) x.told = true;
     this.expect('stand', [['stand', f.stand, `\\bstand\\b|\\bgate\\b|\\bbay\\b|\\bvia\\b`, false], ...(x ? [['hold short', 'runway ' + rwy(x.end), '\\bshort\\b', true]] : [])]);
     return { say: this.line(line, this.vars('ground', { stand: f.stand, route: f.route + this.hs(rt) })) };
@@ -554,13 +559,19 @@ export class AtcBrain {
     this.c = ctx; const f = this.f; if (!f.cs || !ctx.p) { this.ctl.sim.ownRes = f.cs ? f.res || null : null; return null; }
     const r = this.run(() => this.watch(Date.now(), ctx)); this.ctl.sim.ownRes = f.res || null;
     this.ctl.sim.ownArr = !ctx.onGround && ['vector', 'inbound', 'final', 'land'].includes(this.f.phase) ? { r: runway(this.f.arr || this.f.rwy).id, run: this.f.phase === 'vector' ? this.vector().run : this.final().D } : null;
-    if (r) this.save(); return r;
+    this.clearWay(ctx); if (r) this.save(); return r;
+  }
+  // the way you are taxiing is kept free of anybody coming towards you (trafficSim.js)
+  clearWay(x) {
+    const f = this.f, s = this.ctl.sim, now = Date.now(); if (!x.onGround || !f.rt) { if (s.ownWay) s.setOwnWay(null); this._wid = null; return; } const fresh = this._wid !== f.rt.id || s !== this._ws; if (!fresh && now - this._wt < 4000) return;
+    this._wid = f.rt.id; this._wt = now; this._ws = s; const P = this.path(), W = []; for (let q = P.nearest(x.p); q < P.len && W.length < 45; q += 26) W.push({ p: P.at(q), h: P.hdg(q) }); if (fresh) s.setOwnWay(W); else s.ownWay = W;
   }
   watch(now, x) {
     const f = this.f, c = this.ctl, say = (stn, key, v) => ({ stn, say: this.line(key, this.vars(stn, v)) }), once = (k, ms) => { f.said ||= {}; if (now - (f.said[k] || 0) < ms) return false; f.said[k] = now; return true; };
     const gs = x.v * 0.5144, GT = f.stn === 'tower' ? 'tower' : 'ground', before = ['new', 'cleared', 'startup', 'push', 'taxi', 'tower', 'handoff', 'holdShort', 'luw'].includes(f.phase);
     // the page was opened again with the flight back at the gate: it starts over with the same callsign
-    if (x.onGround && x.gate && (f.rt || ['departed', 'vector', 'inbound', 'final', 'land', 'takeoff', 'luw', 'holdShort'].includes(f.phase)) && !['taxiIn', 'landed'].includes(f.phase)) { const { cs, dest, mem } = f; Object.assign((this.f = this.fresh()), { cs, dest, mem }); return null; }
+    if (f.rt && !x.gate && (!x.onGround || (once('left', 2000) && ((q) => q && Math.hypot(x.p[0] - q[0], x.p[1] - q[1]) > 60)(STANDS.find((q) => q.id === OWN_STAND)?.stop)))) f.left = true;   // he has really been away from the gate
+    if (x.onGround && x.gate && x.v < 1 && ((f.rt && f.left) || ['departed', 'vector', 'inbound', 'final', 'land', 'takeoff', 'luw', 'holdShort'].includes(f.phase)) && !['taxiIn', 'landed'].includes(f.phase)) { const { cs, dest, mem } = f; Object.assign((this.f = this.fresh()), { cs, dest, mem }); return null; }
     if (x.onGround && x.gate && f.phase === 'taxiIn' && x.engines === 0) { const { cs, mem } = f; Object.assign((this.f = this.fresh()), { cs, mem }); return null; }
     // take-off power without a clearance
     if (x.onGround && x.thrustTO && before && !f.stopCalled) { f.stopCalled = true; return say(GT, 'notCleared'); }
@@ -622,7 +633,7 @@ export class AtcBrain {
     if (f.phase === 'departed' && f.radar && f.stn === 'approach' && f.up && !f.req && !f.arrv && x.to && x.to.icao !== APT) {
       const cap = x.to.d < 280000 ? 17000 : x.to.d < 600000 ? 24000 : 35000;
       if (!f.tod && ft > 12500 && x.to.d / 1852 < (ft - 10000) / 300 + 38) { f.tod = true; f.up = 11000; this.expect('alt', [['altitude', '11000', '\\b11000\\b|level 110\\b', 'num']]); return say('approach', 'pilotD', { lv: lvl(11000), city: S(x.to.city), mi: nm(x.to.d) }); }
-      if (!f.tod && ft > f.up - 1500 && f.up < cap && x.vs > 300 && once('clb', 20000)) { f.up = [10000, 12000, 17000, 24000, 35000].find((q) => q > f.up && q <= cap) || cap; const own = f.ownNav ? '' : ', resume own navigation'; f.ownNav = true; this.expect('alt', [['altitude', String(f.up), `\\b${f.up}\\b|level ${f.up / 100}\\b`, 'num']]); return say('approach', 'lvl', { verb: 'climb', lv: lvl(f.up) + own }); }
+      if (!f.tod && ft > f.up - 1500 && f.up < cap && x.vs > 300 && once('clb', 20000)) { f.up = [10000, 12000, 17000, 24000, 35000].find((q) => q > Math.max(f.up, ft + 500) && q <= cap) || Math.max(cap, Math.ceil(ft / 1000) * 1000); const own = f.ownNav ? '' : ', resume own navigation'; f.ownNav = true; this.expect('alt', [['altitude', String(f.up), `\\b${f.up}\\b|level ${f.up / 100}\\b`, 'num']]); return say('approach', 'lvl', { verb: 'climb', lv: lvl(f.up) + own }); }
     }
     const { D, y } = this.final(f.arr || f.rwy), lined = Math.abs(y) < 900 && Math.abs(angDiff(x.hdg, runwayEnd(f.arr || f.rwy).hdg)) < 25;
     if (f.phase === 'vector' && f.stn === 'approach' && !(f.dev > now) && once('vec', 3000)) {
@@ -643,8 +654,8 @@ export class AtcBrain {
     if (f.phase === 'final' && f.stn === 'approach' && D > 0 && D < 8500 && once('twr2', 30000)) return say('approach', 'toTwrAir', { mi: nm(D) });
     if (['inbound', 'final', 'land'].includes(f.phase) && D > 3500 && D < 15000 && x.vs < -300 && x.alt < D * 0.0524 * 0.5 && once('low', 25000)) return say(f.stn === 'tower' ? 'tower' : 'approach', 'lowAlt');
     const again = () => Object.assign(f, { phase: 'departed', res: null, leg: null, ils: false, va: null, up: LOW + 1000, radar: false, req: { kind: 'approach', rwy: f.rwy } });
-    if (f.phase === 'final' && f.stn === 'tower' && once('look', 2500)) { const L = this.landing(); if (D < 12500 && D > 0 && L.ok) return { stn: 'tower', ...this.clearLand() }; if (D < 900 && D > 0 && !L.ok) { again(); return say('tower', 'goAroundCmd', { why: L.why, alt: lvl(LOW + 1000) }); } }
-    if (f.phase === 'land') { const u = c.user(this.R(), 0); if (u && D < 1500 && D > 150) { again(); return say('tower', 'goAroundCmd', { why: c.reason(u, f.rwy), alt: lvl(LOW + 1000) }); } }
+    if (f.phase === 'final' && f.stn === 'tower' && once('look', 2500)) { const L = this.landing(); if (D < 12500 && D > 0 && L.ok) return { stn: 'tower', ...this.clearLand() }; if (D < 900 && D > 0 && !L.ok) { again(); return say('tower', 'goAroundCmd', { why: L.why, alt: lvl(Math.max(LOW + 1000, Math.ceil(x.ft / 1000) * 1000)) }); } }
+    if (f.phase === 'land') { const u = c.user(this.R(), 0); if (u && D < 1500 && D > 150) { again(); return say('tower', 'goAroundCmd', { why: c.reason(u, f.rwy), alt: lvl(Math.max(LOW + 1000, Math.ceil(x.ft / 1000) * 1000)) }); } }
     return null;
   }
   // coming in: your gate, the exit that suits you and the way between them, known before you land (the airport map shows it: f.plan)
@@ -680,7 +691,7 @@ export class AtcBrain {
   }
 }
 const RW = (e) => `\\b0?${parseInt(e)} ?(left|right|center|centre|l|r|c)?\\b`;
-export const lvl = (ft) => (!US && ft >= 10000) || ft >= 18000 ? `flight level ${dig(String(Math.round(ft / 100)).padStart(3, '0'))}` : (ft >= 10000 ? dig(String(Math.floor(ft / 1000))) : { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine' }[Math.floor(ft / 1000)] || '') + (ft >= 1000 ? ' thousand' : '') + (ft % 1000 ? ` ${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][Math.round((ft % 1000) / 100) % 10]} hundred` : '') + (US ? '' : ' feet');
+export const lvl = (ft) => (!US && ft >= 10000) || ft >= 18000 ? `flight level ${dig(String(Math.round(ft / 100)).padStart(3, '0'))}` : (ft >= 10000 ? dig(String(Math.floor(ft / 1000))) : { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six', 7: 'seven', 8: 'eight', 9: 'nine' }[Math.floor(ft / 1000)] || '') + (ft >= 1000 ? ' thousand' : '') + (ft % 1000 ? `${ft >= 1000 ? ' ' : ''}${['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'][Math.round((ft % 1000) / 100) % 10]} hundred` : '') + (US ? '' : ' feet');
 export const nm = (m) => (m < 1.5 * 1852 ? miles(m) : `${dig(Math.round(m / 1852))} miles`);   // "one two miles"
 export const firstAlt = () => ((PLACE.elev || 0) < 1500 ? (US ? 5000 : 6000) : Math.ceil(((PLACE.elev || 0) + 4500) / 1000) * 1000);   // the first height after take-off
 export const metres = (d) => (US ? `${dig(Math.max(100, Math.round(d * 3.28 / 100) * 100) >= 1000 ? Math.round(d * 3.28 / 1000) : Math.max(1, Math.round(d * 3.28 / 100)))} ${d * 3.28 >= 950 ? 'thousand' : 'hundred'} feet` : d >= 950 ? 'one kilometre' + (d >= 1500 ? ' or more' : '') : `${dig(Math.max(1, Math.round(d / 100)))} hundred metres`);
@@ -688,7 +699,7 @@ export const mins = (s) => (s < 50 ? 'less than a minute' : s < 90 ? 'one minute
 
 // what the controller does with each kind of call (this = AtcBrain)
 export const H = {
-  unknown(t, stn) { return { say: this.line('unreadable', this.vars(stn)) }; },
+  unknown(t, stn) { return { say: this.line('unreadable', this.vars(stn)) }; },   // never heard any more: atcSense.js answers with the next instruction instead
   contact(t, stn) {
     if (stn === 'approach') return H.radar.call(this, t, stn);
     if (stn === 'tower' && this.c.onGround && ['handoff', 'taxi', 'tower'].includes(this.f.phase)) return H.readyDep.call(this, t, stn);
@@ -843,7 +854,9 @@ export const H = {
     if (['inbound', 'final', 'land'].includes(f.phase)) return { say: this.line('isNow', this.vars(stn, { now: this.nowFull() })) };
     // coming in, or an approach already asked for: straight on with it, nothing to ask you twice
     if (f.arrv || f.phase === 'new' || (f.req && !f.req.icao) || (f.up && c.to?.icao === APT)) return this.startVectors(f.req?.rwy || ARR[0]);
-    f.radar = true; const at = lvl(Math.round(c.ft / 100) * 100); if (f.phase === 'departed' && !f.up) { f.up = firstAlt() >= 9000 ? 12000 : 10000; return { say: this.line('radar', this.vars(stn, { alt: lvl(f.up), at })) }; }
+    f.radar = true; const at = lvl(Math.round(c.ft / 100) * 100); if (f.phase === 'departed' && !f.up && c.ft > (firstAlt() >= 9000 ? 11500 : 9500)) return { say: `${f.cs?.say || ''}, ${PLACE.departure}, radar contact at ${at}, continue on course${c.to && c.to.icao !== APT ? `, ${S(c.to.city)} is ${nm(c.to.d)} ahead` : ''}.` };
+    if (f.phase === 'departed' && !f.up) { f.up = firstAlt() >= 9000 ? 12000 : 10000; return { say: this.line('radar', this.vars(stn, { alt: lvl(f.up), at })) }; }
+    if (f.phase === 'departed' && f.up && f.up > c.ft + 300 && c.to && c.to.icao !== APT) return { say: this.line('radar', this.vars(stn, { alt: lvl(f.up), at })) };
     return { say: this.line('radarIn', this.vars(stn, { mi: nm(Math.hypot(...c.p)), dir: compass(hdgOf(...c.p)), at })) };
   },
   level(t, stn) {
@@ -875,7 +888,7 @@ export const H = {
     if (!L.ok) return { say: this.line('cont', this.vars(stn, { n: dig(L.n), why: L.why })) };
     return { say: this.line('landFar', this.vars(stn, { n: dig(L.n) })) };
   },
-  goAround(t, stn) { const f = this.f; if (this.c.onGround) return H.unknown.call(this, t, stn); Object.assign(f, { phase: 'departed', up: LOW + 1000, visual: false, leg: null, ils: false, va: null, res: null, pending: null, radar: false, req: { kind: 'approach', rwy: f.rwy } }); return { say: this.line('goAroundAck', this.vars(stn, { alt: lvl(f.up) })) }; },
+  goAround(t, stn) { const f = this.f; if (this.c.onGround) return H.unknown.call(this, t, stn); Object.assign(f, { phase: 'departed', up: Math.max(LOW + 1000, Math.ceil(this.c.ft / 1000) * 1000), visual: false, leg: null, ils: false, va: null, res: null, pending: null, radar: false, req: { kind: 'approach', rwy: f.rwy } }); return { say: this.line('goAroundAck', this.vars(stn, { alt: lvl(f.up) })) }; },
 
   readback(t, stn) {
     const f = this.f, p = f.pending, r = this.checkReadback(t);
@@ -892,7 +905,7 @@ export const H = {
 AtcBrain.prototype.nowSay = function () { const f = this.f; return { new: 'call when ready to copy your clearance', cleared: 'call for push when ready', startup: 'call for push when ready', push: 'call for taxi when ready', taxi: 'continue as cleared', handoff: 'continue to the runway', tower: 'continue to the runway', luw: 'stand by for take off', takeoff: 'you are cleared for take off', land: 'you are cleared to land' }[f.phase] || 'continue'; };
 
 // clearance details, kept for the flight
-AtcBrain.prototype.clrVars = function () { const f = this.f; return { dest: S(f.dest), sid: f.sidSay, alt: f.alt, sq: dig(f.sq) }; };
+AtcBrain.prototype.clrVars = function () { const f = this.f; return { dest: S(f.dest), sid: f.sidSay || `flight plan route`, alt: f.alt || lvl(firstAlt()), sq: dig(f.sq) }; };
 AtcBrain.prototype.giveClearance = function (stn) {
   const f = this.f; const [fx, n, l] = this.gen.sid();
   f.sidSay = US ? `${fx} ${dig(n)}` : `${fx} ${dig(n)} ${l}`; f.alt = lvl(firstAlt());

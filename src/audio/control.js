@@ -4,26 +4,29 @@
 //    frequency as the simulation decides it, to the aircraft that then does it;
 //  - the questions atcBrain.js asks before it answers you (is the runway free, who is ahead, which way to taxi...).
 import { AtcGen, crewVoice, dig, rwy, freq, S, GROUND, TOWER, DEPARTURE } from './atcPhrases.js';
-import { HOLD, Path, findRoute, routePts, entries, laneNodeOf, standOf, rwyNodes, fwd, hdgOf, angDiff } from '../world/trafficSim.js';
+import { crossesAt, HOLD, Path, findRoute, routePts, entries, laneNodeOf, standOf, rwyNodes, fwd, hdgOf, angDiff } from '../world/trafficSim.js';
 import { NET, STANDS, RUNWAYS, OWN_STAND, runwayEnd, runway, DEP, ARR, PLACE, routeNames, APT, onAirport } from '../world/airport.js';
 
 let US; onAirport(() => { US = PLACE.style === 'us'; });
 const NM = 1852, RAD = Math.PI / 180;
-const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), pick = (a) => a[(Math.random() * a.length) | 0], chance = (p) => Math.random() < p;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), pick = (a) => a[(Math.random() * a.length) | 0], chance = (p) => Math.random() < p;
 const NATO = Object.fromEntries('Alpha Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliet Kilo Lima Mike November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-ray Yankee Zulu'.split(' ').map((w) => [w[0], w]));
 export const twy = (n) => S(/^[A-Z]{1,2}\d*$/.test(n) ? n.replace(/^([A-Z]+)(\d*)$/, (_, l, d) => [...l].map((c) => NATO[c]).join(' ') + (d ? ' ' + dig(d).slice(1, -1) : '')) : n.replace(/ (\d+)$/, (_, d) => ' ' + dig(d).slice(1, -1)));
 const COMPASS = ['north', 'north east', 'east', 'south east', 'south', 'south west', 'west', 'north west'];
 export const compass = (h) => COMPASS[Math.round((((h % 360) + 360) % 360) / 45) % 8];
 export const cardinal = (h) => ['north', 'east', 'south', 'west'][Math.round((((h % 360) + 360) % 360) / 90) % 4];
 const MILES = ['less than one', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-export const miles = (m) => MILES[Math.min(10, Math.round(m / NM))] + (m < 1.5 * NM && m >= 0.5 * NM ? ' mile' : ' miles');
+export const miles = (m) => MILES[Math.max(0, Math.min(10, Math.round(m / NM)))] + (m < 1.5 * NM && m >= 0.5 * NM ? ' mile' : ' miles');
 const fin = AtcGen.fin;
 
 // where a runway is entered from a taxiway asked for by name (an intersection take-off), with enough of it left for an A320
 const goalsAt = (E, name) => NET.nodes.map((n) => { const [s, d] = E.r.S(n.p); return { id: n.id, along: (s - E.sStart) * E.dir, d: Math.abs(d), n }; }).filter((g) => g.d < 8 && g.along > -130 && E.r.len - g.along > 1500 && g.n.edges.some((e) => String(NET.edges[e].name || '').replace(/ ?\d+$/, '') === name && NET.edges[e].kind !== 'runway')).map((g) => ({ id: g.id, cost: 0, left: E.r.len - g.along }));
 export class Control {
   // env(): { from, kt, gust, vis (km), base (m), mmh, wet 0..1 }
-  constructor(sim, gen, env) { this.sim = sim; this.gen = gen; this.env = env; this.ids = new WeakMap(); this.q = { ground: [], tower: [], approach: [] }; sim.on = (ev, a, x) => this.heard(ev, a, x); }
+  constructor(sim, gen, env) { this.gen = gen; this.env = env; this.ids = new WeakMap(); this.attach(sim); }
+  // the traffic he looks at. An airport's traffic starts afresh when it is built (handover.js), so this is asked for again: a
+  // controller left with the last airport's list would be blind here, and the aircraft here would not know of you
+  attach(sim) { if (this.sim === sim) return; if (this.sim && this.sim.on === this.ear) this.sim.on = null; this.sim = sim; this.q = { ground: [], tower: [], approach: [] }; this.exits = null; this.ear = (ev, a, x) => this.heard(ev, a, x); sim.on = this.ear; }
 
   // ------------------------------------------------------------------ who is who
   id(a) {
@@ -32,7 +35,7 @@ export class Control {
     i = { say: cs.say, name: cs.name, crew: crewVoice(cs.grp), type: a.id % 2 ? 'A three twenty' : 'seven three seven' }; this.ids.set(a, i); return i;
   }
   who(a) { const i = this.id(a); return `${S(i.name)} ${S(i.type)}`; }
-  windNow() { const e = this.env(); return { d: ((Math.round(e.from / 10) * 10 + 359) % 360) + 1, kt: Math.round(e.kt), gust: e.gust }; }
+  windNow() { const e = this.env(); return { d: ((Math.round(e.from / 10) * 10 + 359) % 360) + 1, kt: Math.round(e.kt), gust: Math.round(e.gust || 0) }; }
   wind() { const w = this.windNow(); if (w.kt < 3) return 'wind calm'; const d = dig(String(w.d).padStart(3, '0')); return US ? `wind ${d} at ${dig(w.kt)}${w.gust > 6 ? ` gusts ${dig(w.kt + w.gust)}` : ''}` : `wind ${d} degrees, ${dig(w.kt)} knots`; }
   // tailwind on a runway end, knots (negative: a headwind)
   tail(end) { const w = this.windNow(), E = runwayEnd(end); return -Math.cos((w.d - E.hdg) * RAD) * w.kt; }
@@ -71,7 +74,7 @@ export class Control {
     else if (ev === 'takeoff') this.put('tower', a, ev, [A(`${c}, ${this.wind()}, runway ${r}, cleared for take off`), P(pick([`Cleared for take off runway ${r}, ${c}`, `Cleared take off ${r}, ${c}`]))], 14);
     else if (ev === 'final') { const n = this.sequence(a); this.put('tower', a, ev, [P(`${T}, ${c}, ` + pick([`established I L S runway ${r}`, `${miles(a.d)} final runway ${r}`])), A(`${c}, ${T}, continue approach, number ${dig(n)}, ${this.wind()}`), P(`Continue approach, ${c}`)], 18); }
     else if (ev === 'land') this.put('tower', a, ev, [A(`${c}, ${this.wind()}, runway ${r}, cleared to land`), P(pick([`Cleared to land runway ${r}, ${c}`, `Cleared to land ${r}, ${c}`]))], 25);
-    else if (ev === 'goaround') { const w = x === 'atc' ? 'priority traffic has the runway' : x === 'you' ? 'traffic on the runway' : x ? 'preceding traffic has not vacated' : 'no stand available'; this.q.tower.length = 0; this.put('tower', a, ev, [A(`${c}, go around, I say again, go around, ${w}`), P(`Going around, ${c}`), A(`${c}, climb ${US ? 'and maintain two thousand' : 'four thousand feet'}, runway heading`), P(`Runway heading, climbing, ${c}`)]); }
+    else if (ev === 'goaround') { const w = x === 'near' ? 'traffic ahead of you on the approach' : x === 'atc' ? 'priority traffic has the runway' : x === 'you' ? 'traffic on the runway' : x ? 'preceding traffic has not vacated' : 'no stand available'; this.q.tower.length = 0; this.put('tower', a, ev, [A(`${c}, go around, I say again, go around, ${w}`), P(`Going around, ${c}`), A(`${c}, climb ${US ? 'and maintain two thousand' : 'four thousand feet'}, runway heading`), P(`Runway heading, climbing, ${c}`)]); }
     else if (ev === 'vacated') {
       const st = this.gen.stand(a.stand), n = this.names(a), via = n.length ? ` via ${n.join(', ')}` : '', v = n[0];
       this.put('ground', a, ev, [P(`${pick([G, 'Ground'])}, ${c}, clear of runway ${r}${v ? ` on ${v}` : ''}`), A(`${c}, taxi to ${st}${via}`), P(`${st}${via}, ${c}`)]);
@@ -86,7 +89,15 @@ export class Control {
   finals(r) { return this.sim.ac.filter((a) => a.state === 'final' && (!r || a.E.r === r)).sort((x, y) => x.d - y.d); }
   sequence(a) { return 1 + this.finals(a.E.r).filter((o) => o !== a && o.d < a.d).length; }
   // who else has the runway (not you), with landings closer than `arr` metres
-  user(r, arr, me = null) { return this.sim.busyAc(r, me, arr); }
+  user(r, arr, me = null) {
+    for (const o of this.sim.ac) { if (o === me) continue; if (o.lock === r.id || o.lockX?.includes(r.id)) return o;
+      if (o.state === 'final') { if (o.E.r === r && o.d < arr) return o; continue; } if (o.state === 'goaround' || o.state === 'parked' || o.alt > 90) continue;
+      // on it, or not yet clear of it with the tail. Beside it, on a taxiway next to it or at its holding point, he is not in your way
+      const f = fwd(o.hdg); for (const k of [16, 0, -21]) { const [s, d] = r.S([o.m[0] + f[0] * k, o.m[1] + f[1] * k]); if (s > -60 && s < r.len + 60 && Math.abs(d) < r.w / 2 + 14) return o; } }
+    // a runway that crosses this one: somebody rolling on it, or about to touch down
+    for (const q of RUNWAYS) if (q !== r && crossesAt(r, q)) for (const o of this.sim.ac) if (o !== me && o.E?.r === q && ((o.state === 'takeoff' && o.alt < 60) || (o.state === 'lineup' && o.tko) || (o.state === 'rollout' && o.v > 12) || (o.state === 'final' && o.d < 2200))) { const [s] = q.S(o.m), k = (crossesAt(q, r) - s) * o.E.dir; if (o.state === 'final' || k > -60) return o; }
+    return null;
+  }
   // that aircraft, as a reason to wait
   reason(o, end, crossing = false) {
     const ah = crossing ? '' : ' ahead of you';
@@ -143,14 +154,24 @@ export class Control {
     const own = STANDS.find((s) => s.id === OWN_STAND); return own || this.sim.freeStands().sort((a, b) => dist(a.stop, p) - dist(b.stop, p))[0] || STANDS[0];
   }
   taxiToStand(p, hdg, id) { const st = standOf.get(id), g = [{ id: laneNodeOf(st) }]; const P = this.plan(p, hdg, g, null, null, [st.stop]); if (P) P.stand = id; return P; }
+  // the taxiways he stands on or beside, and along them to either end: a route starts there, never straight across stands and grass
+  joins(p, hdg) {
+    const L = []; for (const e of NET.edges) { if (e.kind === 'stand' || e.kind === 'runway') continue; let b = null, s = 0; for (let i = 1; i < e.pts.length; i++) { const a = e.pts[i - 1], q = e.pts[i], dx = q[0] - a[0], dy = q[1] - a[1], l = Math.hypot(dx, dy), t = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (l * l || 1), 0, 1), x = [a[0] + dx * t, a[1] + dy * t], d = dist(x, p); if (!b || d < b.d) b = { e, i, x, d, s: s + l * t }; s += l; } if (b && b.d < 75) L.push(b); }
+    const m = Math.min(...L.map((b) => b.d)), out = []; for (const b of L.filter((q) => q.d < m + 6)) for (const fwdWay of [true, false]) {
+      const P = b.e.pts, pre = fwdWay ? P.slice(b.i) : P.slice(0, b.i).reverse(), pts = [b.x, ...pre].filter((q, i, A) => dist(q, i ? A[i - 1] : p) > 2), n = NET.nodes[fwdWay ? b.e.b : b.e.a], run = fwdWay ? b.e.len - b.s : b.s, a = b.x, z = pre[0] || n.p, out0 = dist(a, z) > 4 ? hdgOf(z[0] - a[0], z[1] - a[1]) : hdg, u = P.at(fwdWay ? -2 : 1), w = n.p, turn = Math.abs(angDiff(hdg, out0));
+      out.push({ n, pts, e: b.e, run, w: b.d + run + (run > 25 && turn > 100 ? 160 + turn : 0), h: run > 8 && dist(u, w) > 1 ? hdgOf(w[0] - u[0], w[1] - u[1]) : hdg, back: run > 25 && turn > 118 });
+    }
+    return out.sort((a, b) => a.w - b.w);
+  }
   plan(p, hdg, goals, r, E, tail = [], { like = null, avoid = null } = {}) {
     if (!goals.length) return null;
     // where to join: the junctions around, the ones ahead first
     const N = NET.nodes.filter((n) => n.edges.some((e) => !['stand', 'runway'].includes(NET.edges[e].kind)) && dist(n.p, p) < 700).map((n) => { const d = dist(n.p, p), b = Math.abs(angDiff(hdg, hdgOf(n.p[0] - p[0], n.p[1] - p[1]))); return { n, w: d + (d > 25 && b > 70 ? 160 + b : 0), h: d > 25 ? hdgOf(n.p[0] - p[0], n.p[1] - p[1]) : hdg }; }).sort((a, b) => a.w - b.w);
     const booked = this.sim.booked(), block = (e, from) => booked.has(e) && booked.get(e) !== from; let best = null;
-    for (const [strict, n] of [[true, 5], [false, 5], [false, 60]]) { for (const c of N.slice(0, n)) { const R = findRoute(c.n.id, goals, { h0: strict ? c.h : null, block: strict ? block : null, like, avoid }); if (!R) continue; const len = c.w + R.reduce((s, x) => s + NET.edges[x.edge].len, 0); if (!best || len < best.len) best = { len, R }; } if (best) break; }
+    const J = this.joins(p, hdg), G = new Map(goals.map((g) => [g.id, g.cost || 0]));
+    for (const [strict, C, any] of [[true, J.filter((c) => !c.back)], [false, J], [true, J.length ? [] : N.slice(0, 5)], [false, N.slice(0, 5)], [false, N.slice(0, 60)], [false, N.slice(0, 8), true]]) { for (const c of C) { if (c.pts && G.has(c.n.id) && (!best || c.w + G.get(c.n.id) < best.len)) best = { len: c.w + G.get(c.n.id), R: [], c }; const R = findRoute(c.n.id, goals, { h0: strict ? c.h : null, block: strict ? block : null, like, avoid, ...(any && { any, maxTurn: 178 }) }); if (!R) continue; const len = c.w + R.reduce((s, x) => s + NET.edges[x.edge].len, 0) + (G.get(R.at(-1).to) || 0); if (!best || len < best.len) best = { len, R, c }; } if (best) break; }
     if (!best) return null;
-    return this.build(best.R, [p, ...routePts(best.R), ...tail], r, E);
+    const { c } = best, first = c.pts && c.run > 40 ? routeNames([{ edge: c.e.id }])[0] : null, out = this.build(best.R, [p, ...(c.pts || []), ...routePts(best.R), ...tail], r, E); if (first && out.names[0] !== first) { out.names = [first, ...out.names]; if (out.steps[0]?.name !== first) out.steps.unshift({ s: 0, name: first, dir: 'straight ahead' }); } return out;
   }
   // the way off the runway for an A320 that is at p (or will touch down there) at v m/s, and on to its gate: the first exit it
   // can comfortably make - braking gently, more gently on a wet runway, slower still for a sharp turn. The crew may take another
@@ -168,12 +189,15 @@ export class Control {
     if (!last || warm) return null; const out = this.build(last.R, [p, ...last.pts, st.stop], null, null, r); out.stand = id; out.exit = { name: last.name, dir: last.dir, s: last.s, left: last.left }; return out;
   }
   build(R, pts, r, E, off = null) {
+    if (pts.every((q) => dist(q, pts[0]) < 0.6)) { const [x, y] = pts[0], g = r ? r.P(r.S(pts[0])[0], 0) : [x + 1, y], d = dist(g, pts[0]) || 1; pts = [pts[0], [x + (g[0] - x) / d || x + 1, y + (g[1] - y) / d]]; }   // already there: a route of one step
     const path = new Path(pts), out = { id: Math.random(), names: routeNames(R), pts, len: path.len, end: E?.end || null, cross: [] };
     out.holdS = path.len; if (r) { let h = path.len; while (h > 0 && Math.abs(r.S(path.at(h))[1]) < HOLD(r)) h -= 4; out.holdS = Math.max(0, h); }
     for (const x of RUNWAYS) { if (x === r || x === off) continue; let last = null;
       for (let q = 0; q <= path.len; q += 8) { const [rs, d] = x.S(path.at(q)), inX = rs > -40 && rs < x.len + 40;
         if (last != null && inX && Math.sign(d) !== Math.sign(last) && Math.abs(d) < 60) { let h = q, c = q; while (h > 0 && Math.abs(x.S(path.at(h))[1]) < HOLD(x)) h -= 5; while (c < path.len && Math.abs(x.S(path.at(c))[1]) < HOLD(x)) c += 5; out.cross.push({ id: x.id, end: this.near(x, path.at(q)), hold: Math.max(0, h), clear: c + 30 }); }
         last = d; } }
+    if (r) out.cross = out.cross.filter((k) => k.hold < out.holdS - 1);   // what lies behind the holding point belongs to the take-off, not to the taxi
+    if (r) for (const k of out.cross) k.clear = Math.min(k.clear, out.holdS - 5);   // two runways close together: he is across the first when he holds short of the second
     out.cross.sort((a, b) => a.hold - b.hold); for (let i = 1; i < out.cross.length; i++) { const u = out.cross.slice(0, i).reverse().find((k) => k.id === out.cross[i].id), v = out.cross[i]; if (u && v.hold <= u.clear + 5) { u.clear = Math.max(u.clear, v.clear); out.cross.splice(i--, 1); } }   // along a runway for a while: one crossing, not several
     out.steps = this.steps(R, path); return out;
   }
@@ -201,6 +225,6 @@ export class Control {
   }
   // moving or waiting traffic near you, nearest first
   around(p, hdg, max = 900) { return this.sim.ac.filter((a) => a.alt < 300 && a.state !== 'parked' && dist(a.m, p) < max).map((a) => ({ a, d: dist(a.m, p), side: this.side(p, hdg, a.m) })).sort((x, y) => x.d - y.d); }
-  doing(a) { return ({ push: 'pushing back', start: 'starting engines', taxi: `taxiing for runway ${a.E ? rwy(a.E.end) : ''}`, taxiIn: 'taxiing to the gate', dock: 'parking', lineup: 'lining up', takeoff: 'on the take off roll', final: `landing runway ${a.E ? rwy(a.E.end) : ''}`, rollout: 'just landed', goaround: 'going around' })[a.state] || 'parked'; }
+  doing(a) { return ({ push: 'pushing back', start: 'starting engines', taxi: `taxiing for runway ${a.E ? rwy(a.E.end) : ''}`, taxiIn: 'taxiing to the gate', dock: 'parking', lineup: 'lining up', takeoff: a.alt > 8 ? 'climbing out' : 'on the take off roll', final: `landing runway ${a.E ? rwy(a.E.end) : ''}`, rollout: 'just landed', goaround: 'going around' })[a.state] || 'parked'; }
 }
 export { DEP, ARR, runwayEnd, runway, RUNWAYS, HOLD, Path, fwd, hdgOf, angDiff, dist };
