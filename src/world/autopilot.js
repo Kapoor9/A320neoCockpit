@@ -179,8 +179,8 @@ export class Autopilot {
     // ---- on the ground after an autoland: roll out on the centreline, then the autopilot lets go at taxi speed
     if (onGround && (this.vert === 'FLARE' || this.lat === 'ROLL OUT')) { this.lat = 'ROLL OUT'; this.vert = 'ROLL OUT'; gammaCmd = null; bank = null;
       if (ils) pedal = clamp(-ils.lat * 0.015 - angDiff(trueTrk, ils.crs) * 0.06 - (own.fm.w[2] * 57.3) * 0.12, -1, 1);
-      this.rollBrake = I.gs > 12 ? 0.38 : 0;   // autobrake (MED) until taxi speed
-      if (I.gs < 15) { this.disconnect('Autoland complete: autopilot off. Thrust levers to IDLE (A), then taxi clear.'); this.reset(); this.holdIdle = true; } }
+      this.rollBrake = I.gs > 60 ? 0.38 : 0;   // braked down to 60 kt, like the autobrake; from there the brakes are yours
+      if (I.gs < 15 || (I.gs < 60 && Math.abs(own.pedal || 0) > 0.3)) { this.disconnect('Autoland complete: autopilot off. Thrust levers to IDLE (A), then taxi clear.'); this.reset(); this.holdIdle = true; } }
     if (this.lat !== 'ROLL OUT') this.rollBrake = 0;
     if (onGround && this.lat !== 'ROLL OUT' && this.phase !== 'to') { if (this.apOn()) this.disconnect('Autopilot off: on the ground.'); if (this.vert || this.lat) this.reset(); }
     F.vsSel = this.vert === 'V/S'; this.prev.vsSel = F.vsSel; this.prev.vsVal = F.vs;   // the V/S window follows the mode

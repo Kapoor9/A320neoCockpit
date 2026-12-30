@@ -232,11 +232,12 @@ export class Systems {
     const yEl = this.v('hyd.yellowElec') && E.ac2;
     const bEl = this.v('hyd.blueElec') && E.ac1 && (this.v('maint.bluePumpOvrd') || S.eng.some((o) => o.running));
     const gEng = this.v('hyd.eng1Pump') && S.eng[0].n2 > 20, yEng = this.v('hyd.eng2Pump') && S.eng[1].n2 > 20;
-    H.Y = approach(H.Y, yEl || yEng ? 3000 : 0, yEl || yEng ? 1.6 : 0.08, dt);
     H.B = approach(H.B, bEl ? 3000 : 0, bEl ? 1.6 : 0.08, dt);
-    const ptuOk = this.v('hyd.ptu') && E.dc2;
-    const ptuDrive = ptuOk && H.Y > 1500; H.ptu = ptuDrive && H.Y - H.G > 200;
-    H.G = approach(H.G, gEng ? 3000 : ptuDrive ? H.Y * 0.98 : 0, gEng ? 1.6 : ptuDrive ? 0.5 : 0.08, dt);
+    // the transfer unit works both ways: whichever of green and yellow has a pump running drives the other. So on one engine,
+    // either one, everything stays alive: nose wheel steering (yellow), brakes and gear (green)
+    const ptuOk = this.v('hyd.ptu') && E.dc2, gP = gEng, yP = yEl || yEng, side = (own, other, p) => { const by = !own && other && ptuOk && p > 1500; return [own ? 3000 : by ? p * 0.98 : 0, own ? 1.6 : by ? 0.5 : 0.08, by]; };
+    const g = side(gP, yP, H.Y), y = side(yP, gP, H.G); H.G = approach(H.G, g[0], g[1], dt); H.Y = approach(H.Y, y[0], y[1], dt); H.ptu = (g[2] || y[2]) && Math.abs(H.G - H.Y) > 200;
+
     // --- fuel: pumps need AC; crossfeed valve takes ~2 s
     S.fuel.xfeedOpen = clamp(S.fuel.xfeedOpen + (this.v('fuel.xfeed') && E.dcEss ? dt / 2 : -dt / 2), 0, 1);
     S.fuel.pumps = ['ltk1', 'ltk2', 'ctr1', 'ctr2', 'rtk1', 'rtk2'].map((p) => this.v('fuel.' + p) && E.ac);

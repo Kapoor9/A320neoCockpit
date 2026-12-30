@@ -3,6 +3,7 @@
 // taxiways and aprons lie is the photo ground pressed flat just under them, so the pavement, paint and lights stay
 // sharp and the taxi logic still matches what you see. The Scenery button switches it off.
 // If the tiles cannot load (no internet, token refused), nothing changes: the hand-built scenery stays.
+import { settle } from './tileRun.js';
 import * as THREE from 'three';
 import { CITY_MAP, CITY_SPAN, loadCityRoads } from './cityRoads.js';
 import { ORIGIN, toEN, RUNWAYS, APT, geoid, BOUNDARY } from './airport.js';
@@ -230,7 +231,7 @@ export class PhotoScenery {
       // all at once in the very picture that first showed them, which held that picture up
       this.up = []; tiles.registerPlugin({ name: 'A320_SMOOTH', processTileModel: (scene) => new Promise((done) => { const maps = []; scene.traverse((o) => { const m = o.material; if (o.isMesh && m && !Array.isArray(m) && m.map) maps.push(m.map); }); if (maps.length) this.up.push({ maps, done }); else done(); }) });
       // and the unpacking of downloaded tiles starts a few at a time (up to 32 began in one picture)
-      { const Q = tiles.parseQueue, run = Q._run ??= Q.tryRunJobs; Q.tryRunJobs = () => { const m = Q.maxJobs; Q.maxJobs = Math.min(m, Q.currJobs + (this.calib.done ? 3 : 32)); try { run.call(Q); } finally { Q.maxJobs = m; } if (Q.items.length && Q.currJobs < m) Q.scheduleJobRun(); }; }
+      { const Q = tiles.parseQueue, run = Q._run ??= Q.tryRunJobs; Q.tryRunJobs = () => { const m = Q.maxJobs; Q.maxJobs = Math.min(m, Q.currJobs + (this.calib.done && !(performance.now() < this.rush) ? 3 : 32)); try { run.call(Q); } finally { Q.maxJobs = m; } if (Q.items.length && Q.currJobs < m) Q.scheduleJobRun(); }; }
       this.lib = lib; this.tiles = tiles; this.frameAt(ORIGIN.lat, ORIGIN.lon, 0, 0, 0);
       tiles.addEventListener('load-model', ({ scene }) => {
         scene.traverse((c) => { if (c.material) { c.isMesh ? shareTile(c, renderer) : c.material = photoMaterial(c.material); c.castShadow = c.receiveShadow = false; c.layers.enable(PHOTO_LAYER); } });
@@ -355,8 +356,8 @@ export class PhotoScenery {
   // the pictures of new tiles, to the graphics chip: a few in each picture. The copy in the computer's memory is then let go
   // (the city was held twice, some 1.5 GB more than needed)
   _upload() {
-    const U = this.up; if (!U?.length) return; const t0 = performance.now(); let n = this.calib.done ? (U.length > 40 ? 5 : 3) : 16;
-    while (U.length && n > 0 && performance.now() - t0 < (this.calib.done ? 3 : 12)) {
+    const U = this.up; if (!U?.length) return; const t0 = performance.now(); const calm = this.calib.done && !(t0 < this.rush); let n = calm ? (U.length > 40 ? 5 : 3) : 16;   // (after a leap to somewhere else, as in a replay, the new place comes first)
+    while (U.length && n > 0 && performance.now() - t0 < (calm ? 3 : 12)) {
       const j = U.shift(); for (const m of j.maps) { try { m.anisotropy = 8; this.renderer.initTexture(m); const b = m.image; if (typeof ImageBitmap !== 'undefined' && b instanceof ImageBitmap) { m.source.data = { width: b.width, height: b.height }; b.close(); } } catch (e) { console.warn('tile picture', e); } n--; } j.done();
     }
   }
@@ -365,7 +366,7 @@ export class PhotoScenery {
   _trim() {
     const t = this.tiles, L = t.lruCache; if (t._busy) return; const over = () => L.cachedBytes > L.minBytesSize || L.itemList.length > L.minSize; if (!over()) { this.drop = null; return; }
     if (!this.drop?.length || performance.now() - this.dropT > 4000) { const now = performance.now(); if (now - (this.dropT || 0) < 1200) return; this.dropT = now; const g = L.unloadPriorityCallback, S = L.loadedSet; this.drop = L.itemList.filter((x) => !L.isUsed(x)).sort((a, b) => { const p = S.has(a); return p === S.has(b) ? -g(a, b) : p ? 1 : -1; }).slice(0, 500).reverse(); }
-    const t0 = performance.now(); for (let i = 0; i < 8 && this.drop.length && over() && performance.now() - t0 < 2;) { const x = this.drop.pop(); if (!L.has(x) || L.isUsed(x) || t.visibleTiles.has(x)) continue; L.remove(x); t.activeTiles.delete(x); i++; }   // (the library can still list a tile it has just let go of)
+    const t0 = performance.now(); const hurry = t0 < this.rush; for (let i = 0; i < (hurry ? 40 : 8) && this.drop.length && over() && performance.now() - t0 < (hurry ? 6 : 2);) { const x = this.drop.pop(); if (!L.has(x) || L.isUsed(x) || t.visibleTiles.has(x)) continue; L.remove(x); t.activeTiles.delete(x); i++; }   // (the library can still list a tile it has just let go of)
   }
   // each frame, after the world camera is placed
   update(viewW, viewH) {
@@ -385,7 +386,7 @@ export class PhotoScenery {
     // choosing the tiles (thousands of boxes to measure) is work for the processor: 10 times a second is plenty, as the ones
     // all round you are loaded anyway; at once when you zoom or jump
     { const c = this.world.camera, P = this._up ??= { n: 0, fov: 0, p: new THREE.Vector3() }, q = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld), jump = q.distanceToSquared(P.p) > 90000 || Math.abs(c.fov - P.fov) > 4;
-      if (jump || tz - (P.t || 0) > 180) { P.t = tz; P.fov = c.fov; P.p.copy(q); if (jump || !t.root) { P.run = null; t._busy = false; t.update(); } else if (!P.run) { P.run = t.updateParts(); t._busy = true; } }
+      if (jump || tz - (P.t || 0) > 180) { P.t = tz; P.fov = c.fov; (P.was ??= new THREE.Vector3()).copy(P.p); P.p.copy(q); if (jump || !t.root) { settle(P.run); P.run = null; t._busy = false; if (jump && P.t && q.distanceToSquared(P.was ?? q) > 4e6) this.rush = tz + 10000; t.update(); } else if (!P.run) { P.run = t.updateParts(); t._busy = true; } }
       if (P.run && P.run.next().done) { P.run = null; t._busy = false; } }   // (a fifth of the work in each picture: no hitch)
     const now = performance.now(); if (this.at && now - (this.farT || 0) > 700) { this.farT = now; this._sortFar(); }
     if (this.loaded && !this.lift && (this.cal || now - this.calib.last > (this.calib.done ? 15000 : 1500))) { this.calib.last = now; this.calibrate(); }

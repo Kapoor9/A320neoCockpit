@@ -38,7 +38,9 @@ export class Ownship {
   }
   key(e, down) {
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName) || e.target?.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
-    const D = this.world.drone; if (D?.active && !D.cab) return;   // the keys fly the drone camera then (a window seat still flies)
+    // you go on flying and steering whichever way you look (on foot or in the car the keys are for that; the free camera takes
+    // only the few it needs itself: W A S D, arrows, R F E Q, Shift). While a replay runs they are not for the live aircraft
+    const D = this.world.drone; if ((D?.active && (D.foot || D.ride)) || (down && this.sys?.replaying)) return;
     const k = e.key.toLowerCase();
     // Shift alone, held, is the toe brakes: the longer you hold it the harder they press (light to full over ~3.5 s);
     // Shift used with another key (Shift+B park brake, Shift+F, Shift+A ...) is just a modifier and doesn't brake

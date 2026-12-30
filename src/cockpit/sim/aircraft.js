@@ -115,7 +115,9 @@ export class Aircraft {
     // ---- autobrake: armed, it brakes from ground spoiler extension at a steady deceleration (MAX: rejected take-off, everything)
     const ab = this.v('gearBrake.abrkLO') ? 'LO' : this.v('gearBrake.abrkMED') ? 'MED' : this.v('gearBrake.abrkMAX') ? 'MAX' : null; S.autobrk = ab;
     if (own && N) { const act = ab && N.onGround && fm?.gndSpl > 0.5 && (ab !== 'MAX' || this.abGo || N.gs > 72) && N.gs > 1; if (act && !this.abGo) this.abT = t; this.abGo = act;
-      if (act && ((own.shiftDown && !own.shiftUsed && own.brake > 0.35))) { for (const k of ['abrkLO', 'abrkMED', 'abrkMAX']) { const c = sim.get('gearBrake.' + k); if (c?.value) sim.set(c, false); } this.say('Autobrake off: you are braking.'); this.abGo = false; own.autoBrake = 0; }
+      const drop = () => { for (const k of ['abrkLO', 'abrkMED', 'abrkMAX']) { const c = sim.get('gearBrake.' + k); if (c?.value) sim.set(c, false); } this.abGo = false; own.autoBrake = 0; S.decel = false; };
+      if (act && N.gs <= 60) { drop(); this.say('Autobrake off at 60 knots: braking is yours (Shift).'); }   // LO, MED or MAX alike
+      else if (act && ((own.shiftDown && !own.shiftUsed && own.brake > 0.35))) { drop(); this.say('Autobrake off: you are braking.'); }
       else if (act && t - this.abT > (ab === 'LO' ? 4 : ab === 'MED' ? 2 : 0)) { const want = { LO: 1.7, MED: 3.0, MAX: 9 }[ab], dec = Math.max(0, -(fm.fs?.[0] ?? 0)); own.autoBrake = clamp((own.autoBrake ?? 0.1) + (want - dec) * 0.35 * dt, 0, 1); if (ab === 'MAX') own.autoBrake = 1; S.decel = dec > want * 0.8 || ab === 'MAX' && dec > 2.6; } else { own.autoBrake = 0; S.decel = false; } }
     // ---- pull up / glideslope lights
     const co = this.sys.sound?.co, L = N?.fma?.ils, now = co?.a?.ctx?.currentTime ?? 0; S.pullUp = !!(co && co.v && co.prio === 3 && now < co.until); S.gsLow = !!(air && L && N.ra < 1000 && N.ra > 30 && L.gsDots < -1.5 && L.along > 0 && N.gear > 0.5 && this.v('gpws.gpws352') !== false && t - (S.gsCancel ?? -99) > 60);

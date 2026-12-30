@@ -5,6 +5,7 @@
 //  - the aircraft's own lights light up its skin: beacon and strobe flashes, nav lights (see ownLights.js)
 //  - gear that swings up about its real hinge lines
 import { reversers } from './reverser.js';
+import { buildFan } from './fan.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { worldMaterial } from './shade.js';
@@ -242,6 +243,7 @@ export function loadOwnModel(url) {
       const m = o.material, lens = /^navglass/i.test(o.name) || /^navglass/i.test(o.parent?.name || '')   // both clear covers on the wingtip
        , kind = lens ? 0 : kindOf(o), key = m.name + (lens ? '#lens' : '#' + kind);
       if (!mats.has(key)) mats.set(key, shadeFrom(m, lens, kind));
+      if (/^Fan/.test(o.name) || /^Fan/.test(o.parent?.name || '')) o.userData.src = m;
       o.material = mats.get(key); o.frustumCulled = false; o.layers.set(1);
     });
     // gear: each leg hangs from a hinge node whose local X axis is the real hinge line; it swings about that axis
@@ -255,35 +257,13 @@ export function loadOwnModel(url) {
       if (links) links.visible = u < 0.35;   // side stays and actuators: tucked away with the legs
     };
     root.userData.SWING = SWING;
-    // engine fans: the blades turn about the engine's axis with N1 (100 % = 3,894 rpm on the LEAP-1A, 18 blades).
-    // A screen shows the fan as a camera or your eye does: at start-up the blades visibly creep round and speed up;
-    // past a few hundred rpm the 18 blades alias against the frame rate, so as the thrust rises the pattern slows,
-    // stands still, runs backwards, then forwards again - the "wagon wheel" look of a real fan spooling up. It's
-    // computed for a steady 30 Hz view so it looks the same on any screen, and a slight blur builds with speed.
-    const fans = {};
-    for (const side of ['L', 'R']) {
-      const f = { blades: root.getObjectByName('FanLEAP' + side), disc: root.getObjectByName('FanSpinningLEAP' + side), a: Math.random() * 6, app: 0 };
-      for (const o of [f.blades, f.disc]) {
-        if (!o) continue; const m = o.isMesh ? o : o.getObjectByProperty('isMesh', true); if (!m) continue;
-        m.geometry.computeBoundingBox(); const c = m.geometry.boundingBox.getCenter(new THREE.Vector3()); c.z = 0;
-        m.geometry.translate(-c.x, -c.y, 0); m.position.add(c.clone().multiply(m.scale).applyQuaternion(m.quaternion));
-        if (o === f.blades) f.bm = m; else f.dm = m;
-      }
-      if (f.dm) f.dm.visible = false;
-      fans[side] = f;
-    }
-    const NB = 18, FV = 30, PER = (2 * Math.PI) / NB, OM = PER * FV;   // blade pitch (rad) and the rate at which the pattern repeats
-    root.userData.setFans = (n1L, n1R, dt) => {
-      for (const [side, n1] of [['L', n1L], ['R', n1R]]) {
-        const f = fans[side]; if (!f.bm) continue;
-        const w = Math.max(0, n1) * 0.649 * 2 * Math.PI;        // true rad/s
-        // apparent rate: true below ~1 blade step per view frame, folded (aliased) above it
-        const wa = w < OM * 0.5 ? w : w - OM * Math.round(w / OM);
-        f.app += (wa - f.app) * Math.min(1, dt * 1.5);           // eased between the folds: smooth, never jumpy
-        f.a += f.app * dt;
-        f.bm.rotation.z = -f.a;
-      }
-    };
+    // the engine fans (fan.js)
+    const fans = ['L', 'R'].map((side) => {
+      const mesh = (n) => { const o = root.getObjectByName(n); return !o || o.isMesh ? o : o.getObjectByProperty('isMesh', true); }, m = mesh('FanLEAP' + side), d = mesh('FanSpinningLEAP' + side); if (d) d.visible = false; if (!m) return null;
+      m.geometry.computeBoundingBox(); const c = m.geometry.boundingBox.getCenter(new THREE.Vector3()); c.z = 0; m.geometry.translate(-c.x, -c.y, 0); m.position.add(c.clone().multiply(m.scale).applyQuaternion(m.quaternion));
+      return buildFan(m, m.userData.src, shadeFrom);
+    });
+    root.userData.setFans = (l, r, dt) => { fans[0]?.set(l, dt); fans[1]?.set(r, dt); };
     root.userData.setFans(0, 0, 0);
     root.userData.setReversers = reversers(root, shadeFrom);
     root.userData.setSurfaces = surfaces(root); lampUnits(root);
