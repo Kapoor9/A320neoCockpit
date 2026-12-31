@@ -6,6 +6,7 @@
 import { CITY_SUN, setCitySun } from '../world/cityLight.js';
 import { AIRPORTS, APT } from '../world/airport.js';
 import { dist } from '../world/nav.js';
+import { paint } from '../world/paint.js';
 import { openAtcTest } from './atcTest.js';
 
 const I = {   // 24 x 24 line icons
@@ -130,7 +131,13 @@ export function makeMenu({ own, drone, simRate, fmap, flyPanel, handover, taxiMa
     for (const id of ['wx', 'cloud-box', 'rain-amt-box', 'ground-wet-box']) { const e = $(id); p.appendChild(e); } }
   // ---------------------------------------------------------------- the aircraft
   { const p = page('ac', 'Aircraft', 'panel'); let g = grid(p); add(g, 'Controls panel', 'gear', () => { open(false); flyPanel.open(true); }, { key: 'K', title: 'Thrust, engines, flaps, gear, brakes and lights' }).classList.add('wide'); take(g, by(/^Checklist/), 'check').addEventListener('click', () => open(false)); take(g, $('wiper-btn'), 'wiper'); take(g, $('ckpt-lt-btn'), 'lamp').classList.add('wide');
-    g = grid(p, 'Set the aircraft to'); take(g, by(/^Cold/), 'power', null, 'Cold and dark'); take(g, by(/^Ready/), 'key'); take(g, by(/^Engines/), 'engine').classList.add('wide'); }
+    g = grid(p, 'Set the aircraft to'); take(g, by(/^Cold/), 'power', null, 'Cold and dark'); take(g, by(/^Ready/), 'key'); take(g, by(/^Engines/), 'engine').classList.add('wide');
+    // your own paint, kept in this browser only
+    g = grid(p, 'Paint'); const note = say(p, ''), tell = () => { const on = ['body', 'engine'].filter((k) => paint.has(k)); note.textContent = on.length ? `Your paint is on the ${on.join(' and the ').replace('engine', 'engines')}. It is kept in this browser only.` : 'Save a sheet, paint on it, load it back. It is kept in this browser only: nobody else sees it.'; off.hidden = !on.length; off.style.display = on.length ? '' : 'none'; };
+    const pick = (k) => { const f = document.createElement('input'); f.type = 'file'; f.accept = 'image/png,image/jpeg,image/webp'; f.onchange = async () => { if (!f.files[0]) return; note.textContent = 'Painting…'; let bad; try { bad = await paint.load(k, f.files[0]); } catch (e) { console.warn(e); bad = 'The paint could not be put on.'; } if (bad) note.textContent = bad; }; f.click(); };
+    const save = (k) => { if (!paint.save(k)) note.textContent = 'The aircraft is still loading. Look at it from outside once, then try again.'; };
+    add(g, 'Load my body paint', 'plane', () => pick('body'), { cls: 'wide' }); add(g, 'Load my engine paint', 'engine', () => pick('engine'), { cls: 'wide' }); add(g, 'Save body sheet', null, () => save('body')); add(g, 'Save engine sheet', null, () => save('engine'));
+    const off = add(g, 'Back to the standard paint', 'close', () => paint.clear().catch((e) => console.warn(e)), { cls: 'wide' }); paint.listen.add(tell); tell(); }
   // ---------------------------------------------------------------- settings
   { const p = page('set', 'Settings', 'gear'); const g = grid(p); for (const [re, ic] of [[/^Sound/, 'sound'], [/^Quality/, 'quality'], [/^Scenery/, 'scenery']]) take(g, by(re), ic)?.classList.add('wide'); add(g, 'Smart ATC', 'sound', () => { open(false); openAtcTest(atc); }, { cls: 'wide' }); { const nm = () => 'City sunlight: ' + (CITY_SUN.value ? 'On' : 'Off'), b = add(g, nm(), 'scenery', () => { setCitySun(!CITY_SUN.value); b.textContent = nm(); }, { cls: 'wide' }); } const h = document.createElement('h3'); h.textContent = 'Keys'; p.appendChild(h);
     const k = say(p, ''); k.innerHTML = 'Q and A thrust, F flaps, G gear, S speed brake<br>Shift brakes, Shift+B parking brake, Z and X steer<br>P push-back, Space talk to ATC<br>1 to 0 cameras, C drone, V mouse sidestick<br>Y ATC transcript, T airport map, K controls, M flight map, H this menu, ] and [ sim speed'; say(p, `Build ${build}. Press I for scenery details.`); }

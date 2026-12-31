@@ -9,6 +9,7 @@ import { buildPavement } from './pavement.js';
 import { buildSky, buildGround, buildRoads, buildBuildings, buildTrees, buildFence, buildSigns, buildParked } from './scenery.js';
 import { airlinerGeometry, airlinerMaterial } from './models.js';
 import { loadOwnModel, CABIN_CUT, FLEX } from './ownModel.js';
+import { paint } from './paint.js';
 import { Clouds } from './clouds.js';
 import { OwnLights } from './ownLights.js';
 import { buildCabin, buildWindowFrame, SEATS, WIN_C, FROST } from './cabin.js';
@@ -163,7 +164,7 @@ export class World {
   // cache after the first visit), so it's ready before you step outside; the simple shape stands in only until then
   loadOwn() {
     if (this.ownLoading) return; this.ownLoading = true;
-    loadOwnModel('./assets/models/a320neo.glb').then((m) => { this.ownModel = m; this.own.remove(this.ownSimple); this.own.add(m); this.placeOwn(); this.showOwn(!!this.ownShown); }).catch((e) => { console.warn('own model', e); this.ownLoading = false; });
+    loadOwnModel('./assets/models/a320neo.glb').then((m) => { this.ownModel = m; this.own.remove(this.ownSimple); this.own.add(m); this.placeOwn(); this.showOwn(!!this.ownShown); paint.attach(m); }).catch((e) => { console.warn('own model', e); this.ownLoading = false; });
   }
   // quality preset: shadow map sizes (none on Low) and the 3D grass
   setQuality(q) {
