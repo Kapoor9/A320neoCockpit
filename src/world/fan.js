@@ -5,23 +5,25 @@
 //  - Then they are only a veil: you look through them at the vanes and the core behind, with a faint trace of the blades in
 //    it. The veil is not a painted disc: it is the twisted blades themselves, smeared over the space they sweep, so it keeps
 //    their depth and catches the light as they do. It thins a little with thrust.
-//  - The white swirl on the spinner turns true too, and washes out into soft rings.
+//  - No two blades reflect alike, so light and dark patches run round in the veil, and the white swirl on the spinner turns
+//    with them, drawn out into arcs. That is how the eye tells idle from take-off: both keep getting faster with every % N1.
 // A screen shows a limited number of pictures a second, and a fan turning faster than that would seem to stand still or run
-// backwards (the cartwheels in old films). What is still visible never moves more than a third of a blade gap per picture.
+// backwards (the cartwheels in old films). So above some 65 turns a minute what is still visible turns slower than the
+// metal, but always in step with N1: about 115 turns a minute at idle, 310 at take-off, never a fixed speed.
 import * as THREE from 'three';
 
 export const FAN = { NB: 18, RPS: 0.649, COPIES: 8 };   // blades, turns a second per % N1, copies that make the smear
 const PITCH = (2 * Math.PI) / FAN.NB, step = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 // what the eye makes of a fan at n1 (%): w true speed (rad/s), smear (rad), solid: how much of the plain blades is left,
-// veil: strength of each smeared copy, swirl: the angle over which the spinner's mark is washed out
+// veil: strength of each smeared copy, see: speed of what can still be seen (rad/s), swirl: the angle over which the spinner's mark is washed out
 export function fanLook(n1) {
   const w = Math.max(0, n1) * FAN.RPS * 2 * Math.PI, sm = Math.min(PITCH, w * 0.024), solid = 1 - step(4.2, 14.5, w), fast = 1 - solid;
-  return { w, smear: sm, solid, fast, veil: step(2.5, 7, w) * (0.10 - 0.03 * fast - 0.018 * step(25, 95, n1)), swirl: Math.min(2 * Math.PI, w / 24) };
+  return { w, see: w < 7 ? w : 7 + (w - 7) * 0.0688, smear: sm, solid, fast, veil: step(2.5, 7, w) * (0.10 - 0.03 * fast - 0.018 * step(25, 95, n1)), swirl: Math.min(w / 24, 1.2 + 0.03 * n1) };
 }
-// how far the visible pattern moves in this picture: the true angle, but never so far that it could be taken for standing
-// still or turning back; the traces in the veil lie closer together than the blades, so they get smaller steps
-export const fanStep = (L, dt) => Math.min(L.w * dt, L.solid > 0.01 ? PITCH / 3 : PITCH / 3 / FAN.COPIES);
+// how far the visible pattern moves in this picture; never so far that it could be taken for standing still or turning back:
+// the blades repeat every 20 degrees, the patches in the veil only every half turn
+export const fanStep = (L, dt) => Math.min(L.see * dt, L.solid > 0.01 ? PITCH / 3 : 0.36 * Math.PI);
 
 export function buildFan(mesh, src, shade) {   // mesh: blades and spinner in one, centred on its own axis; src: its material in the file
   const g = mesh.geometry, P = g.attributes.position, I = g.index.array, n = P.count, up = new Int32Array(n).map((_, i) => i), find = (i) => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
@@ -31,7 +33,7 @@ export function buildFan(mesh, src, shade) {   // mesh: blades and spinner in on
   const rMin = new Map(); for (let i = 0; i < n; i++) { const k = find(id[i]), r = Math.hypot(P.getX(i), P.getY(i)); if (!(rMin.get(k) <= r)) rMin.set(k, r); }
   const blade = [], hub = []; for (let i = 0; i < I.length; i += 3) (rMin.get(find(id[I[i]])) < 0.05 ? hub : blade).push(I[i], I[i + 1], I[i + 2]);
   const part = (idx) => { const q = new THREE.BufferGeometry(); for (const k in g.attributes) q.setAttribute(k, g.attributes[k]); q.setIndex(idx); q.computeBoundingSphere(); return q; }, gb = part(blade), gh = part(hub);
-  const veiled = () => { const m = shade(src, false, 0); m.uniforms.fanA = { value: 1 }; m.fragmentShader = 'uniform float fanA;\n' + m.fragmentShader.replace('gl_FragColor = vec4(c, alpha);', 'gl_FragColor = vec4(c, fanA);'); m.transparent = true; return m; };
+  const veiled = () => { const m = shade(src, false, 0); m.uniforms.fanA = { value: 1 }; m.uniforms.fanS = { value: 0 }; m.fragmentShader = 'uniform float fanA; uniform float fanS;\n' + m.fragmentShader.replace('gl_FragColor = vec4(c, alpha);', 'float fq = atan(vPl.y, vPl.x) + length(vPl.xy) * 0.7; gl_FragColor = vec4(c, fanA * (1.0 + fanS * (0.42 * cos(2.0 * fq) + 0.24 * cos(fq + 0.9))));'); m.transparent = true; return m; };
   const mSolid = mesh.material, mFade = veiled(), mVeil = veiled(); mVeil.depthWrite = false;
   // the spinner's mark, averaged along its circle in the picture
   const uv = g.attributes.uv, lo = [1, 1], hi = [0, 0]; for (const i of hub) { lo[0] = Math.min(lo[0], uv.getX(i)); hi[0] = Math.max(hi[0], uv.getX(i)); lo[1] = Math.min(lo[1], uv.getY(i)); hi[1] = Math.max(hi[1], uv.getY(i)); }
@@ -45,12 +47,13 @@ export function buildFan(mesh, src, shade) {   // mesh: blades and spinner in on
   const veil = Array.from({ length: FAN.COPIES }, () => { const o = like(gb, mVeil); o.visible = false; o.renderOrder = 1; return o; }); mesh.renderOrder = 0;
   // behind the fixed vanes the duct bends away: dark, no daylight from the back of the engine
   { const r = like(new THREE.RingGeometry(0.27, 1.02, 48), shade(new THREE.MeshStandardMaterial({ name: 'duct', color: 0x07080a, roughness: 0.9 }), false, 0)); r.material.side = THREE.DoubleSide; r.position.z += 8.32; }
-  const F = { a: Math.random() * 6, h: Math.random() * 6, look: null };
+  const F = { a: Math.random() * 6, k: 0, look: null };
   F.set = (n1, dt) => {
-    const L = (F.look = fanLook(n1)); F.a = (F.a + fanStep(L, dt)) % (2 * Math.PI); F.h = (F.h + L.w * dt) % (2 * Math.PI);
-    mesh.rotation.z = -F.a; h.rotation.z = -F.h; mHub.uniforms.swirl.value = L.swirl;
+    const L = (F.look = fanLook(n1)); F.a = (F.a + fanStep(L, dt)) % (2 * Math.PI); F.k = (F.k + 0.618034) % 1;
+    mesh.rotation.z = -F.a; h.rotation.z = -F.a; mHub.uniforms.swirl.value = L.swirl;
     const m = L.solid > 0.995 ? mSolid : mFade; if (mesh.material !== m) mesh.material = m; mFade.uniforms.fanA.value = L.solid; mFade.depthWrite = L.solid > 0.6; mesh.visible = L.solid > 0.01;
-    mVeil.uniforms.fanA.value = L.veil; for (let i = 0; i < veil.length; i++) { const o = veil[i]; o.visible = L.veil > 0.004; o.rotation.z = -F.a - ((i + 0.5) / veil.length - 0.5) * L.smear; }
+    mVeil.uniforms.fanA.value = L.veil; mVeil.uniforms.fanS.value = L.fast; const q = (F.k - 0.5) * L.fast;   // (q: the copies lie elsewhere in every picture, so their fine edges melt together and cannot crawl)
+    for (let i = 0; i < veil.length; i++) { const o = veil[i]; o.visible = L.veil > 0.004; o.rotation.z = -F.a - ((i + 0.5 + q) / veil.length - 0.5) * L.smear; }
   };
   F.set(0, 0); return F;
 }
